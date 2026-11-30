@@ -172,6 +172,7 @@ number-flow-vue { font-variant-numeric: tabular-nums; --number-flow-mask-height:
 .summary-change { justify-self: start; color: var(--muted); font-size: 12px; line-height: 18px; }
 .summary-change[data-direction=increase] { color: var(--usage-increase); }
 .summary-change[data-direction=decrease] { color: var(--usage-decrease); }
+.cost-comparison { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
 .summary-footer { display: grid; align-content: center; min-height: 55px; padding: 8px 16px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--secondary) 30%, var(--card)); color: var(--muted); font-size: 12px; line-height: 17px; }
 .summary-counts { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .summary-counts dd { color: var(--foreground); font-size: 14px; line-height: 20px; font-weight: 600; }

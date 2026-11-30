@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-28T03:07:24Z",
+  "generatedAt": "2026-11-30T01:47:43Z",
   "title": "Design System: Codex Quota",
   "extensions": {
     "colorMeta": {
@@ -1028,7 +1028,7 @@
       "refersTo": "button-ghost",
       "description": "在定价列表中编辑一行。",
       "html": "<button type=\"button\" class=\"ds-button\">编辑…</button>",
-      "css": ":host { color-scheme: light dark; }\n.ds-button {display:inline-flex;align-items:center;justify-content:center;height:28px;padding:3px 10px;border:0;border-radius:6px;font:500 12px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;cursor:pointer;background:transparent;color:var(--foreground, light-dark(#252629, #e9eaed))}\n.ds-button:hover {background:var(--accent, light-dark(#e6e9ed, #32353b))}\n.ds-button:focus-visible {outline:2px solid var(--primary, light-dark(#286fae, #3178b7));outline-offset:-2px}\n.ds-button:disabled {opacity:.5;pointer-events:none}"
+      "css": ":host { color-scheme: light dark; }\n.ds-button {display:inline-flex;align-items:center;justify-content:center;height:28px;padding:3px 10px;border:0;border-radius:6px;font:500 12px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;cursor:pointer;background:transparent;color:var(--foreground, light-dark(#252629, #e9eaed))}\n.ds-button:hover {background:var(--accent, light-dark(#e6e9ed, #32353b))}\n.ds-button:focus-visible {outline:2px solid var(--primary, light-dark(#286fae, #3178b7));outline-offset:-2px}\n.ds-button:disabled {opacity:.5;pointer-events:none}\n@media (prefers-color-scheme: dark) {.ds-button:hover {background:color-mix(in srgb,var(--accent, light-dark(#e6e9ed, #32353b)) 50%,transparent)}}"
     },
     {
       "name": "确认清除",
@@ -1043,7 +1043,7 @@
       "kind": "input",
       "refersTo": "input",
       "description": "原生数字输入保留步进和内侧焦点。",
-      "html": "<label class=\"ds-field\">刷新间隔（秒）<input class=\"ds-input\" type=\"number\" min=\"30\" value=\"60\"></label>",
+      "html": "<label class=\"ds-field\">刷新间隔（秒）<input class=\"ds-input\" type=\"number\" min=\"30\" step=\"1\" required value=\"60\"></label>",
       "css": ":host { color-scheme: light dark; }\n.ds-field {display:grid;gap:7px;color:var(--foreground, light-dark(#252629, #e9eaed));font:12px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif}\n.ds-input {height:32px;padding:4px 9px;border:1px solid var(--input, light-dark(#d7d9dd, #424650));border-radius:6px;background:var(--card, light-dark(#fff, #202125));color:var(--foreground, light-dark(#252629, #e9eaed));font:13px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif}\n.ds-input:focus-visible {outline:2px solid var(--primary, light-dark(#286fae, #3178b7));outline-offset:-2px;border-color:var(--primary, light-dark(#286fae, #3178b7))}"
     },
     {
