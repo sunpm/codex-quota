@@ -8,6 +8,8 @@ mod platform;
 mod session_titles;
 mod state;
 mod updates;
+#[cfg(any(target_os = "macos", windows))]
+mod upgrade;
 
 use monitor::{controller, Controller};
 use state::{AppSnapshot, Settings};
@@ -341,6 +343,19 @@ fn quit_app(app: AppHandle) {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(any(target_os = "macos", windows))]
+    let (context, import_error) = {
+        let mut context = context;
+        let error = upgrade::import_webview_settings(&context.config().identifier).err();
+        if error.is_some() {
+            // 导入失败时避免用默认偏好占用新目录，下次启动仍可重试。
+            for window in &mut context.config_mut().app.windows {
+                window.incognito = true;
+            }
+        }
+        (context, error)
+    };
     let window_state_directory = std::env::var_os("CODEX_QUOTA_DATA_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| dirs::data_dir().map(|path| path.join("CodexQuotaDock")))
@@ -390,18 +405,23 @@ pub fn run() {
         ])
         .setup(move |app| {
             let state = Arc::new(Controller::new(app.handle()).map_err(std::io::Error::other)?);
+            #[cfg(any(target_os = "macos", windows))]
+            if let Some(error) = import_error {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog().message(format!("旧版界面偏好导入失败，本次筛选和表格设置仅临时生效。请退出旧版并检查数据目录权限后重试。\n{error}"))
+                    .title("无法导入界面偏好").show(|_| {});
+            }
             // The plugin creates its default config directory, not a custom file's parent.
             if std::fs::create_dir_all(&window_state_directory).is_err() {
                 state.store.lock().unwrap().snapshot.error
                     .get_or_insert_with(|| "无法创建窗口状态保存目录。".into());
             }
-            state
-                .store
-                .lock()
-                .unwrap()
-                .snapshot
-                .settings
-                .launch_at_login = platform::autostart_enabled(app.handle());
+            {
+                let mut store = state.store.lock().unwrap();
+                #[cfg(target_os = "macos")]
+                upgrade::restore_login_item(app.handle(), &mut store);
+                store.snapshot.settings.launch_at_login = platform::autostart_enabled(app.handle());
+            }
             app.manage(state.clone());
             platform::setup(app.handle())?;
             #[cfg(target_os = "macos")]
@@ -463,7 +483,7 @@ pub fn run() {
                 });
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("无法启动 Codex Quota")
         .run(|app, event| match event {
             #[cfg(target_os = "macos")]

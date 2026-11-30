@@ -8,7 +8,7 @@
 
 旧版使用 Sparkle 2.10.1、XML appcast 和 Ed25519 更新签名；历史 Release 中的安装包与 appcast 保留。旧 Sparkle 签名配置不用于 Tauri，本次源码清理未修改历史 Release、仓库 secret 或本机钥匙串。
 
-从旧版升级仍需退出旧应用并手动安装一次 Tauri 版本。当前 Rust 实现保留原 Bundle ID、数据目录、旧偏好与历史迁移；详见 [迁移说明](../updating.md#从-swift--sparkle-版本迁移)。
+从旧版升级需退出旧应用并手动安装一次 Tauri 版本。应用沿用原数据目录并导入旧偏好，详见 [迁移说明](../updating.md#从-swift--sparkle-版本迁移)。
 
 ## 2026-10-29 验收记录
 

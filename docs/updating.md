@@ -1,6 +1,6 @@
 # 打包、更新与发布
 
-跨平台版本使用 Tauri 2 updater，在 macOS 和 Windows 上检查、下载、验签、安装与重启。默认每天检查最新正式版；用户确认安装后才下载与安装，后台检查不自行安装。更新保留原有设置与用量历史。
+跨平台版本使用 Tauri 2 updater。默认开启“自动检查更新”，启动应用或重新打开主窗口时检查最新正式版。应用持续运行时，距上次检查满 24 小时会再次检查。确认安装后，应用下载并验证更新，安装完成后重启。更新保留原有设置与用量历史。
 
 自动检查与手动检查发现新版本时均弹窗，并展示服务返回的更新说明；长说明可滚动阅读。后台发现的新版保留待提示，回到主窗口后显示；若首次打开的版本说明或通知引导尚未关闭，则等其关闭后再提示。点击“稍后”、关闭按钮或按 Esc 后，同一次运行中不再自动提示该版本，手动检查仍可再次打开；点击弹窗外部不会关闭提示。已是最新版本或检查失败时，在设置页更新区域显示结果。
 
@@ -85,11 +85,17 @@ Mac 双架构构建前用 `rustup target add aarch64-apple-darwin x86_64-apple-d
 
 提交、推送和版本标签仍需用户授权。修改或运行只打包工作流不代表已发布；编译和产物检查不能代替安装与真实升级验收。
 
+## 从旧应用标识升级
+
+使用 Tauri 的旧版可以直接在应用内更新到 `local.codexquota.app`。手动覆盖安装前请先退出旧版。设置、窗口位置、模型价格和用量历史继续从原 `CodexQuotaDock` 数据目录读取。首次打开新版时，会从旧标识 `local.codexquotadock.app` 导入 WebView 保存的筛选、列宽和分页偏好。
+
+macOS 会按新标识管理通知和登录项。原先开启了登录启动时，应用会向系统重新注册；如系统要求批准，请在系统设置中允许。Windows 安装器沿用旧发布者和产品名，以便找到原安装目录。
+
 ## 从 Swift / Sparkle 版本迁移
 
 旧版使用 Sparkle XML appcast，新版使用 Tauri 的 JSON 清单与 minisign 更新签名。**需要退出旧版并手动安装一次 Tauri 版本。** 不把 Tauri `.app.tar.gz` 或 Windows 安装器写进旧 Sparkle 清单，也不假定两套密钥可互换。
 
-保留 Bundle ID `local.codexquotadock.app`、`CodexQuotaDock` 数据目录及旧偏好键。首次启动从 macOS 原偏好域导入设置、定价、额度趋势与通知基线，旧偏好域和原始 Codex 登录态不被改写。已采集用量继续使用原历史文件。
+首次启动时，如果尚无 Tauri 设置文件，应用从 macOS 旧偏好域 `local.codexquotadock.app` 导入设置、定价、额度趋势与通知基线。已采集用量继续使用原历史文件。
 
 历史 Release 中的 Sparkle 包和 appcast 保留；新 Release 不生成 Sparkle appcast。旧客户端因最新 Release 不含旧清单而无法自动更新时，应从发布页手动安装。后续 Tauri 版本通过 `latest.json` 更新。旧版源码、签名配置与 2026-10-29 的实际验收记录见 [Swift / Sparkle 归档](archive/updating-sparkle.md)，不适用于新更新器；当前仓库已移除旧构建与 appcast 工具。
 
