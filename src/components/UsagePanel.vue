@@ -49,7 +49,10 @@ const range = computed(() => {
   const today = startOfDay(new Date(props.clock.now * 1000))
   if (period.value === 'all') return { from: 0, to: props.clock.now + 1, days: 0 }
   if (period.value === '24h') return { from: props.clock.now - 86400, to: props.clock.now, days: 0 }
-  if (period.value === 'custom') return { from: customRange.value?.from ?? 0, to: Math.min(customRange.value?.to ?? 0, props.clock.now + 1), days: 0 }
+  if (period.value === 'custom') {
+    if (!customRange.value) return null
+    return { from: customRange.value.from, to: Math.min(customRange.value.to, props.clock.now + 1), days: 0 }
+  }
   let from = today, to = shiftDay(today, 1)
   if (period.value === 'yesterday') { from = shiftDay(today, -1); to = today }
   else if (period.value === '7' || period.value === '30') from = shiftDay(today, 1 - Number(period.value))
@@ -59,35 +62,40 @@ const range = computed(() => {
   return { from: from.getTime() / 1000, to: Math.min(to.getTime() / 1000, cutoff), days }
 })
 const rangeText = computed(() => {
-  if (period.value === 'all') return ''
-  if (period.value === 'custom') return customRange.value ? `${dateTimeKey(new Date(range.value.from * 1000), true).replace('T', ' ')} — ${dateTimeKey(new Date(range.value.to * 1000), true).replace('T', ' ')}` : ''
+  if (!range.value || period.value === 'all') return ''
+  if (period.value === 'custom') return `${dateTimeKey(new Date(range.value.from * 1000), true).replace('T', ' ')} — ${dateTimeKey(new Date(range.value.to * 1000), true).replace('T', ' ')}`
   if (period.value === '24h') return `${dateTimeKey(new Date(range.value.from * 1000)).replace('T', ' ')} — ${dateTimeKey(new Date(range.value.to * 1000)).replace('T', ' ')}`
   const first = dayKey(new Date(range.value.from * 1000))
   const last = dayKey(shiftDay(new Date(range.value.from * 1000), Math.max(0, range.value.days - 1)))
   return first === last ? first : `${first} — ${last}`
 })
 const availableRecords = computed(() => props.state.usage.records.filter(record => (usageService.value === 'all' || record.service === usageService.value) && record.date <= props.clock.now))
-const hasReadableUsage = computed(() => props.state.usage.scannedAt !== null)
+const hasUsageResult = computed(() => props.state.usage.scannedAt !== null && range.value !== null)
 const models = computed(() => [...new Set([...availableRecords.value.map(record => record.model), ...(model.value === 'all' ? [] : [model.value])])].sort())
 const inModel = (record: UsageRecord) => model.value === 'all' || record.model === model.value
-const records = computed(() => availableRecords.value.filter(record => record.date >= range.value.from && record.date < range.value.to && inModel(record)))
+const records = computed(() => {
+  if (!range.value) return []
+  const { from, to } = range.value
+  return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
+})
 const total = computed(() => summarize(records.value))
 const tokenBreakdown = computed(() => [
   { label: '新增输入', value: total.value.input, known: total.value.inputKnown },
   { label: '输出', value: total.value.output, known: total.value.outputKnown },
   { label: '缓存命中', value: total.value.cached, known: total.value.cachedKnown },
   { label: '缓存写入', value: total.value.cacheWrite, known: total.value.cacheWriteKnown },
-].map(({ label, value, known }) => ({ label, value: hasReadableUsage.value && (known || value > 0) ? value : null })))
+].map(({ label, value, known }) => ({ label, value: hasUsageResult.value && (known || value > 0) ? value : null })))
 const previous = computed(() => {
-  if (period.value === 'all' || range.value.to <= range.value.from) return null
+  if (!range.value || period.value === 'all' || range.value.to <= range.value.from) return null
   const duration = period.value === 'custom' ? customRange.value!.to - customRange.value!.from : 86400
   const from = range.value.days ? shiftDay(new Date(range.value.from * 1000), -range.value.days).getTime() / 1000 : range.value.from - duration
   const to = range.value.days ? shiftDay(new Date(range.value.to * 1000), -range.value.days).getTime() / 1000 : range.value.to - duration
   return { from, to, total: summarize(availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))) }
 })
 const byHour = computed(() => period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value !== null && customRange.value.to - customRange.value.from <= 86400)
-const hourlyAcrossDays = computed(() => byHour.value && dayKey(new Date(range.value.from * 1000)) !== dayKey(new Date((range.value.to - 0.001) * 1000)))
+const hourlyAcrossDays = computed(() => byHour.value && range.value && dayKey(new Date(range.value.from * 1000)) !== dayKey(new Date((range.value.to - 0.001) * 1000)))
 const buckets = computed(() => {
+  if (!range.value) return []
   const values = groupRecords(records.value, record => {
     const date = new Date(record.date * 1000)
     if (!byHour.value) return dayKey(date)
@@ -146,9 +154,9 @@ function trendTooltip(params: { dataIndex: number } | { dataIndex: number }[]) {
 }
 
 // Use the elapsed part of each hour for both its bar and its hover area.
-function todayTrend() {
+function todayTrend(midnight: number) {
   const hours = buckets.value.length
-  const elapsed = (props.clock.now - range.value.from) / 3600
+  const elapsed = (props.clock.now - midnight) / 3600
   const observed = buckets.value.filter(bucket => Number(bucket.key) <= props.clock.now)
   const spans = observed.map((_, index) => [index, Math.min(index + 1, elapsed)] as const)
   const series = selectedServices.value.map((service, serviceIndex): CustomSeriesOption => ({
@@ -170,7 +178,7 @@ function todayTrend() {
     }),
   }))
   return {
-    xAxis: { type: 'value', min: 0, max: hours, interval: 1, axisTick: { show: false }, axisLine: { show: false }, splitLine: { show: false }, axisLabel: { hideOverlap: true, formatter: (hour: number) => hour === hours ? '24:00' : dateTimeKey(new Date((range.value.from + hour * 3600) * 1000)).slice(11) } },
+    xAxis: { type: 'value', min: 0, max: hours, interval: 1, axisTick: { show: false }, axisLine: { show: false }, splitLine: { show: false }, axisLabel: { hideOverlap: true, formatter: (hour: number) => hour === hours ? '24:00' : dateTimeKey(new Date((midnight + hour * 3600) * 1000)).slice(11) } },
     series,
   }
 }
@@ -179,7 +187,7 @@ const trend = computed<EChartsCoreOption>(() => ({
   legend: { top: 0, selectedMode: false, icon: 'roundRect' },
   tooltip: { trigger: period.value === 'today' ? 'item' : 'axis', renderMode: 'html', appendTo: 'body', transitionDuration: 0, hideDelay: 0, formatter: trendTooltip },
   yAxis: { type: 'value', name: trendMetric.value === 'tokens' ? 'Tokens' : `${costLabel(total.value)} ($)`, min: 0, splitNumber: 3, axisLabel: { formatter: (value: number) => trendMetric.value === 'tokens' ? shortTokens(value) : money(String(value)) }, splitLine: { lineStyle: { color: '#88888820' } } },
-  ...(period.value === 'today' ? todayTrend() : {
+  ...(period.value === 'today' && range.value ? todayTrend(range.value.from) : {
     xAxis: { type: 'category', data: buckets.value.map(bucket => bucket.key), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { hideOverlap: true, formatter: (value: string) => byHour.value ? dateTimeKey(new Date(Number(value) * 1000)).slice(hourlyAcrossDays.value ? 5 : 11).replace('T', ' ').replace('-', '/') : value.slice(5).replace('-', '/') } },
     series: selectedServices.value.map(service => ({
       name: service.name, type: 'bar', stack: 'usage', barMaxWidth: 30, itemStyle: { color: service.color },
@@ -190,7 +198,7 @@ const trend = computed<EChartsCoreOption>(() => ({
     })),
   }),
 }))
-const showTrend = computed(() => hasReadableUsage.value && (
+const showTrend = computed(() => hasUsageResult.value && (
   total.value.count ? trendMetric.value === 'tokens' || total.value.priced > 0 : period.value === 'today'
 ))
 function grouped(kind: string) {
@@ -229,14 +237,25 @@ const matchingRecords = computed(() => {
 })
 const recordFilterKey = computed(() => JSON.stringify([usageService.value, period.value, model.value, start.value, end.value, search.value]))
 const summaryTotal = computed(() => recordView.value ? summarize(matchingRecords.value) : props.page === 'details' && search.value.trim() ? summarize(groups.value.flatMap(group => group.records)) : total.value)
-const currentCost = computed(() => hasReadableUsage.value ? summaryAmount(summaryTotal.value) : null)
+const currentCost = computed(() => hasUsageResult.value ? summaryAmount(summaryTotal.value) : null)
 const previousCost = computed(() => previous.value ? summaryAmount(previous.value.total) : null)
+function pricingCoverage(summary: Summary) {
+  return summary.count ? `已计价 ${summary.priced.toLocaleString('zh-CN')}/${summary.count.toLocaleString('zh-CN')} 条` : '无记录'
+}
+const costCoverage = computed(() => {
+  if (currentCost.value === null) return null
+  const current = summaryTotal.value
+  const prior = props.page === 'overview' && previousCost.value !== null ? previous.value?.total : null
+  if (!current.unpriced && !prior?.unpriced) return null
+  return { current: pricingCoverage(current), previous: prior ? pricingCoverage(prior) : null }
+})
 const shareMetrics = computed<Metric[]>(() => grouping.value === 'model' ? ['tokens', 'cost'] : [metric.value])
 const summaryRows = computed(() => pageRows.value.map(group => ({
   ...group, shares: shareMetrics.value.map(metric => ({ metric, value: metricShare(group.total, summaryTotal.value, metric) })),
 })))
 const tokenColumnWidth = computed(() => `calc(${groups.value.reduce((width, group) => Math.max(width, group.total.tokens.toLocaleString('zh-CN').length), 14)}ch + 26px)`)
 const heatmapDays = computed(() => {
+  if (!range.value) return []
   const earliest = period.value === 'all' ? records.value.reduce((date, record) => Math.min(date, record.date), range.value.to) : range.value.from
   const days = groupRecords(records.value, record => dayKey(new Date(record.date * 1000)))
   for (let day = startOfDay(new Date(earliest * 1000)); day.getTime() / 1000 < range.value.to; day = shiftDay(day, 1)) days[dayKey(day)] ??= []
@@ -246,6 +265,7 @@ const heatmapDays = computed(() => {
   })
 })
 const heatmap = computed<EChartsCoreOption>(() => {
+  if (!range.value) return {}
   const last = startOfDay(new Date((range.value.to - 0.001) * 1000))
   const earliest = heatmapDays.value[0]?.value[0] ?? dayKey(last)
   const first = new Date(Math.min(new Date(`${earliest}T00:00:00`).getTime(), shiftDay(last, -370).getTime()))
@@ -267,6 +287,7 @@ const heatmap = computed<EChartsCoreOption>(() => {
 function showDetail(name: string, items: UsageRecord[]) { detail.value = { title: name, records: items } }
 function openInDetails(targetView: 'session' | 'project') { syncOverviewToDetails(targetView); emit('navigate', 'details') }
 function openTimeRecords(from: number, to: number) {
+  if (!range.value) return
   const start = Math.max(from, range.value.from), end = Math.min(to, range.value.to)
   if (start >= end) return
   openChartRecords(start, end)
@@ -324,8 +345,8 @@ function openHeatmapRecords(index: number) {
       <div class="summary-card tokens-card">
         <div class="summary-reading">
           <span class="metric-label">总 Tokens</span>
-          <strong class="card-value" :title="hasReadableUsage ? undefined : '尚未读取本机日志'"><AnimatedNumber :value="hasReadableUsage ? summaryTotal.tokens : null" /></strong>
-          <UsageComparison v-if="hasReadableUsage && previous" kind="tokens" :current="summaryTotal.tokens" :previous="previous.total.tokens" :title="`上期：${previous.total.tokens.toLocaleString('zh-CN')} Tokens`" />
+          <strong class="card-value" :title="state.usage.scannedAt === null ? '尚未读取本机日志' : undefined"><AnimatedNumber :value="hasUsageResult ? summaryTotal.tokens : null" /></strong>
+          <UsageComparison v-if="hasUsageResult && previous" kind="tokens" :current="summaryTotal.tokens" :previous="previous.total.tokens" :title="`上期：${previous.total.tokens.toLocaleString('zh-CN')} Tokens`" />
         </div>
         <dl class="summary-footer summary-counts">
           <div v-for="item in tokenBreakdown" :key="item.label">
@@ -336,34 +357,37 @@ function openHeatmapRecords(index: number) {
       </div>
       <div class="summary-card" :title="costCardTitle(summaryTotal)">
         <div class="summary-reading">
-          <span class="metric-label">{{ costLabel(summaryTotal) }}</span>
-          <strong class="card-value" :class="{ 'unpriced-text': hasReadableUsage && summaryTotal.count && !summaryTotal.priced }"><AnimatedNumber :value="currentCost" kind="money" :empty="hasReadableUsage ? '未定价' : '—'" /></strong>
-          <UsageComparison v-if="currentCost !== null && previousCost !== null && previous" kind="money" :current="currentCost" :previous="previousCost" :title="`上期：${costTooltip(previous.total)}`" />
+          <span class="metric-label">{{ costLabel(summaryTotal) }}<template v-if="costCoverage"> · {{ costCoverage.current }}</template></span>
+          <strong class="card-value" :class="{ 'unpriced-text': hasUsageResult && summaryTotal.count && !summaryTotal.priced }"><AnimatedNumber :value="currentCost" kind="money" :empty="hasUsageResult ? '未定价' : '—'" /></strong>
+          <div v-if="currentCost !== null && previousCost !== null && previous" class="cost-comparison">
+            <UsageComparison kind="money" :current="currentCost" :previous="previousCost" :title="`上期：${costTooltip(previous.total)}`" />
+            <span v-if="costCoverage?.previous" class="metric-note">上期{{ costCoverage.previous }}</span>
+          </div>
         </div>
         <div class="summary-footer cost-notes">
           <span>API 等价估算</span>
-          <span v-if="hasReadableUsage && previous">上期 {{ dateText(previous.from) }} — {{ dateText(previous.to - (range.days ? 1 : 0)) }}</span>
+          <span v-if="range && hasUsageResult && previous">上期 {{ dateText(previous.from) }} — {{ dateText(previous.to - (range.days ? 1 : 0)) }}</span>
         </div>
       </div>
       <div class="summary-card">
         <div class="summary-reading">
           <span class="metric-label" title="缓存命中 ÷ 全部输入">缓存命中率</span>
-          <strong class="card-value"><AnimatedNumber :value="hasReadableUsage ? summaryTotal.hitRate : null" kind="rate" /></strong>
-          <div v-if="hasReadableUsage && summaryTotal.hitRate !== null" class="quota-track hit-rate-track" aria-hidden="true"><div :style="{ width: `${summaryTotal.hitRate * 100}%` }" /></div>
+          <strong class="card-value"><AnimatedNumber :value="hasUsageResult ? summaryTotal.hitRate : null" kind="rate" /></strong>
+          <div v-if="hasUsageResult && summaryTotal.hitRate !== null" class="quota-track hit-rate-track" aria-hidden="true"><div :style="{ width: `${summaryTotal.hitRate * 100}%` }" /></div>
         </div>
         <dl class="summary-footer summary-counts">
-          <div><dt>对话数</dt><dd>{{ hasReadableUsage ? summaryTotal.sessions.toLocaleString('zh-CN') : '—' }}</dd></div>
-          <div><dt>记录数</dt><dd>{{ hasReadableUsage ? summaryTotal.count.toLocaleString('zh-CN') : '—' }}</dd></div>
+          <div><dt>对话数</dt><dd>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString('zh-CN') : '—' }}</dd></div>
+          <div><dt>记录数</dt><dd>{{ hasUsageResult ? summaryTotal.count.toLocaleString('zh-CN') : '—' }}</dd></div>
         </dl>
       </div>
     </div>
     <div v-else class="surface summary-bar">
-      <div class="summary-bar-item"><span class="metric-label">总 Tokens</span><strong>{{ hasReadableUsage ? summaryTotal.tokens.toLocaleString('zh-CN') : '—' }}</strong></div>
-      <div class="summary-bar-item" :title="costCardTitle(summaryTotal)"><span class="metric-label">{{ costLabel(summaryTotal) }}</span><strong :class="{ 'unpriced-text': state.usage.scannedAt && summaryTotal.count && !summaryTotal.priced }">{{ hasReadableUsage ? summaryMoney(summaryTotal) : '—' }}</strong><small class="metric-note">API 等价估算</small></div>
-      <div class="summary-bar-item"><span class="metric-label">对话数</span><strong>{{ hasReadableUsage ? summaryTotal.sessions.toLocaleString('zh-CN') : '—' }}</strong></div>
-      <div class="summary-bar-item" title="缓存命中 ÷ 全部输入"><span class="metric-label">缓存命中率</span><strong>{{ hasReadableUsage ? percent(summaryTotal.hitRate) : '—' }}</strong></div>
+      <div class="summary-bar-item"><span class="metric-label">总 Tokens</span><strong>{{ hasUsageResult ? summaryTotal.tokens.toLocaleString('zh-CN') : '—' }}</strong></div>
+      <div class="summary-bar-item" :title="costCardTitle(summaryTotal)"><span class="metric-label">{{ costLabel(summaryTotal) }}</span><strong :class="{ 'unpriced-text': hasUsageResult && summaryTotal.count && !summaryTotal.priced }">{{ hasUsageResult ? summaryMoney(summaryTotal) : '—' }}</strong><small class="metric-note">API 等价估算<template v-if="costCoverage"> · {{ costCoverage.current }}</template></small></div>
+      <div class="summary-bar-item"><span class="metric-label">对话数</span><strong>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString('zh-CN') : '—' }}</strong></div>
+      <div class="summary-bar-item" title="缓存命中 ÷ 全部输入"><span class="metric-label">缓存命中率</span><strong>{{ hasUsageResult ? percent(summaryTotal.hitRate) : '—' }}</strong></div>
     </div>
-    <section v-if="page === 'overview'" class="surface chart-section">
+    <section v-if="range && page === 'overview'" class="surface chart-section">
       <div class="section-heading">
         <h2>用量趋势</h2>
         <div class="heading-actions">
@@ -375,7 +399,7 @@ function openHeatmapRecords(index: number) {
       <Chart v-if="showTrend" :option="trend" :label="`按服务堆叠的${trendMetric === 'tokens' ? 'Tokens' : '已定价费用'}趋势，${byHour ? '每小时' : '每日'}一柱，点击查看该时段记录`" :animations="state.settings.animations" @select="openTrendRecords" />
       <div v-else class="empty-state chart-empty">{{ state.usage.scannedAt === null ? '尚未读取本机日志' : !records.length ? '此时间范围没有用量记录' : '此时间范围的记录尚未定价' }}</div>
     </section>
-    <section class="surface table-surface" :class="{ 'overview-table': page === 'overview' }">
+    <section v-show="range" class="surface table-surface" :class="{ 'overview-table': page === 'overview' }">
       <div class="section-heading">
         <template v-if="page === 'overview'">
           <div class="summary-table-heading">
@@ -383,7 +407,7 @@ function openHeatmapRecords(index: number) {
             <SlidingSelection v-slot="{ highlight }" :selection="groupBy" class="segmented" role="group" aria-label="汇总分组">
               <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'model', label: '模型' }, { value: 'project', label: '项目' }, { value: 'session', label: '对话' }]" :key="item.value" class="segment-option" :data-selected="groupBy === item.value"><input v-if="!highlight" v-model="groupBy" class="sr-only" type="radio" name="overview-group" :value="item.value" />{{ item.label }}</component>
             </SlidingSelection>
-            <span class="count">{{ hasReadableUsage ? `${groups.length.toLocaleString('zh-CN')} 项` : '—' }}</span>
+            <span class="count">{{ hasUsageResult ? `${groups.length.toLocaleString('zh-CN')} 项` : '—' }}</span>
           </div>
           <Button v-if="groupBy !== 'model'" variant="ghost" size="sm" @click="openInDetails(groupBy)">在明细中查看<ChevronRight :size="13" /></Button>
         </template>
@@ -423,11 +447,11 @@ function openHeatmapRecords(index: number) {
       <TablePagination v-model:page="tablePage" v-model:page-size="pageSize" :total="groups.length" />
       </template>
     </section>
-    <section v-if="page === 'overview'" class="surface heatmap-section">
+    <section v-if="range && page === 'overview'" class="surface heatmap-section">
       <div class="section-heading"><h2>每日用量</h2></div>
-      <Chart v-if="hasReadableUsage && heatmapDays.length" :option="heatmap" label="当前时间范围内每日 Tokens 用量热力图，点击日期查看当天记录" :height="150" :animations="false" @select="openHeatmapRecords" />
-      <div v-else class="empty-state">{{ hasReadableUsage ? '此时间范围没有用量记录' : '尚未读取本机日志' }}</div>
-      <p v-if="hasReadableUsage && heatmapDays.length" class="heatmap-legend">低 <span class="heatmap-scale" /> 高</p>
+      <Chart v-if="hasUsageResult && heatmapDays.length" :option="heatmap" label="当前时间范围内每日 Tokens 用量热力图，点击日期查看当天记录" :height="150" :animations="false" @select="openHeatmapRecords" />
+      <div v-else class="empty-state">{{ hasUsageResult ? '此时间范围没有用量记录' : '尚未读取本机日志' }}</div>
+      <p v-if="hasUsageResult && heatmapDays.length" class="heatmap-legend">低 <span class="heatmap-scale" /> 高</p>
     </section>
     <UsageDetailDialog v-if="detail" :title="detail.title" :records="detail.records" :state="state" @close="detail = null" />
   </div>
