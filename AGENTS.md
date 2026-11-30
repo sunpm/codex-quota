@@ -30,7 +30,7 @@
 
 ## 实现与界面
 
-- 产品名为 `Codex Quota`，仓库为 `sunpm/codex-quota`；保留 Bundle ID `local.codexquotadock.app`、原配置键及 `CodexQuotaDock` 历史数据目录，更新检查兼容旧附件名。
+- 产品名为 `Codex Quota`，仓库为 `sunpm/codex-quota`，正式 Bundle ID 为 `local.codexquota.app`。从 `local.codexquotadock.app` 升级时导入界面偏好，沿用原配置键、`CodexQuotaDock` 数据目录与 Windows 安装记录。更新检查兼容旧附件名。
 - 界面使用 Vue 3 + shadcn-vue，优先复用库内现有组件或通过官方 CLI 引入适用组件，先检查 size、variant、主题接口与组件组合，避免用大量手写 CSS 重新实现控件。简单交互优先使用组件库提供的原生封装；没有适用组件时再使用原生控件或必要的自定义实现。保持紧凑桌面风格、系统字体与浅深色适配；不添加无关装饰或大面积自造背景。
 - 组件样式调整集中在主题层与调用层，生成组件通过源头或 CLI 更新，不手工改写。CSS 只补充必要的布局、尺寸和主题适配，不逐个堆叠覆盖规则。
 - 聚焦使用边框变色和内侧 ring / 描边，保留清晰的键盘焦点，不增加控件外轮廓或改变高度。检查默认、聚焦、失焦及键盘操作，并与相邻控件对照；不要把焦点外扩当作布局错位来修正。

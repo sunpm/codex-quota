@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::{watch, Mutex as AsyncMutex};
+use tokio::sync::{watch, Mutex as AsyncMutex, Notify};
 
 pub struct Controller {
     pub codex_home: std::path::PathBuf,
@@ -24,6 +24,7 @@ pub struct Controller {
     pub active: watch::Sender<bool>,
     pub antigravity_active: watch::Sender<bool>,
     pub paused: AtomicBool,
+    pub window_opened: Notify,
     pub preview: bool,
     pub updates: Mutex<crate::updates::UpdateRuntime>,
 }
@@ -147,6 +148,7 @@ impl Controller {
             active,
             antigravity_active,
             paused: AtomicBool::new(false),
+            window_opened: Notify::new(),
             preview,
             updates: Mutex::new(Default::default()),
         })
@@ -787,16 +789,27 @@ pub fn start(app: AppHandle) {
         }
         let mut interval = tokio::time::interval(Duration::from_secs(5));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut was_visible = false;
         loop {
-            interval.tick().await;
+            let explicitly_opened = tokio::select! {
+                biased;
+                _ = state.window_opened.notified() => {
+                    interval.reset();
+                    true
+                }
+                _ = interval.tick() => false,
+            };
             if state.paused.load(Ordering::Relaxed) {
                 continue;
             }
+            let visible = app.get_webview_window("main").is_some_and(|w| {
+                w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
+            });
+            // 从系统任务栏还原窗口时不会经过 open_window。
+            let opened = explicitly_opened || (visible && !was_visible);
+            was_visible = visible;
             let (quota, announcements, antigravity, antigravity_announcements, usage, prices, update) = {
                 let store = state.store.lock().unwrap();
-                let visible = app.get_webview_window("main").is_some_and(|w| {
-                    w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-                });
                 (
                     store.snapshot.settings.monitoring_enabled
                         && store.saved.schedule.can_refresh(false, now()),
@@ -815,7 +828,7 @@ pub fn start(app: AppHandle) {
                     store.snapshot.settings.automatic_updates && !store.snapshot.updating_prices
                         && store.saved.price_schedule.can_refresh(false, now()),
                     store.snapshot.settings.automatic_updates
-                        && now() >= store.saved.next_update_check,
+                        && (opened || now() >= store.saved.next_update_check),
                 )
             };
             if quota {

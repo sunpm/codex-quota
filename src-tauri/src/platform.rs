@@ -7,9 +7,13 @@ pub fn open_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(window) = app.get_webview_window("main") {
+        let opening = !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        if opening {
+            controller(app).window_opened.notify_one();
+        }
     }
 }
 
