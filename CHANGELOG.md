@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.28.3](https://github.com/sunpm/codex-quota/releases/tag/v0.28.3)
+
+<!-- Release notes generated using configuration in .github/release.yml at c78254e5641845dc6a10c5ada196788b9534bfc5 -->
+
+### What's Changed
+#### 更新内容
+* fix(额度): 修复 Antigravity 误报需要登录 by @sunpm in https://github.com/sunpm/codex-quota/pull/62
+* fix(用量): 标明费用计价范围并修正无效日期的读数 by @sunpm in https://github.com/sunpm/codex-quota/pull/63
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.28.2...v0.28.3
+
 ## [0.28.2](https://github.com/sunpm/codex-quota/releases/tag/v0.28.2)
 
 <!-- Release notes generated using configuration in .github/release.yml at 4caf3a8255b21d59fd97acbbd524be4475b0e382 -->
