@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.28.4](https://github.com/sunpm/codex-quota/releases/tag/v0.28.4)
+
+<!-- Release notes generated using configuration in .github/release.yml at 7b1edbd9bc27e78db6b243b80494d999017b5f1a -->
+
+### What's Changed
+#### 更新内容
+* feat(桌面): 打开窗口时检查更新，迁移应用标识并保留设置与用量历史 by @sunpm in https://github.com/sunpm/codex-quota/pull/64
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.28.3...v0.28.4
+
 ## [0.28.3](https://github.com/sunpm/codex-quota/releases/tag/v0.28.3)
 
 <!-- Release notes generated using configuration in .github/release.yml at c78254e5641845dc6a10c5ada196788b9534bfc5 -->
