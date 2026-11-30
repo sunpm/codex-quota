@@ -97,7 +97,7 @@ impl AntigravityClient {
             )
             .await?;
         decode_antigravity_usage(&output.stdout).map_err(|message| {
-            region_error(&output.stdout, &output.stderr)
+            classify_failure(&output.stdout, &output.stderr)
                 .unwrap_or_else(|| AntigravityError::new(&message, true))
         })
     }
@@ -136,11 +136,7 @@ impl AntigravityClient {
                         AntigravityError::new("无法准备 Antigravity 后台查询环境。", true)
                     })?,
                 )
-                .env("BROWSER", directory.join("open"))
-                .env(
-                    "CODEX_QUOTA_AGY_AUTH_BLOCKED",
-                    directory.join("auth-blocked"),
-                );
+                .env("BROWSER", directory.join("open"));
             // A separate session has no controlling terminal and owns its process group.
             unsafe {
                 command.pre_exec(|| {
@@ -193,21 +189,16 @@ impl AntigravityClient {
         })
         .await;
         self.stop_process().await;
-        let blocked = self
-            .directory
-            .as_ref()
-            .unwrap()
-            .path()
-            .join("auth-blocked")
-            .exists();
         let timed_out = result.is_err();
         match result {
-            Ok(Ok((status, (), ()))) if status.success() && !blocked => Ok(Output {
-                status,
-                stdout: output,
-                stderr: diagnostic,
-            }),
-            Ok(Err(error)) if !blocked => Err(AntigravityError::new(
+            Ok(Ok((status, (), ()))) if status.success() && !output.trim_ascii().is_empty() => {
+                Ok(Output {
+                    status,
+                    stdout: output,
+                    stderr: diagnostic,
+                })
+            }
+            Ok(Err(error)) => Err(AntigravityError::new(
                 if error.kind() == io::ErrorKind::InvalidData {
                     "Antigravity CLI 输出过大，已停止查询。请更新 agy 后重试。"
                 } else {
@@ -215,7 +206,14 @@ impl AntigravityClient {
                 },
                 true,
             )),
-            _ => Err(classify_failure(&output, &diagnostic, timed_out, blocked)),
+            _ => Err(classify_failure(&output, &diagnostic).unwrap_or_else(|| {
+                let message = if timed_out {
+                    "Antigravity CLI 读取超时。"
+                } else {
+                    "Antigravity CLI 未能返回额度。"
+                };
+                AntigravityError::new(message, false)
+            })),
         }
     }
 
@@ -321,14 +319,11 @@ fn prepare_directory() -> Result<TempDir, AntigravityError> {
             .map_err(|_| AntigravityError::new("无法保护 Antigravity 查询临时目录。", true))?;
         for name in ["open", "xdg-open"] {
             let path = directory.path().join(name);
-            std::fs::write(
-                &path,
-                b"#!/bin/sh\n: > \"$CODEX_QUOTA_AGY_AUTH_BLOCKED\"\nexit 1\n",
-            )
-            .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)))
-            .map_err(|_| {
-                AntigravityError::new("无法阻止 Antigravity 后台浏览器登录，未启动查询。", true)
-            })?;
+            std::fs::write(&path, b"#!/bin/sh\nexit 1\n")
+                .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)))
+                .map_err(|_| {
+                    AntigravityError::new("无法阻止 Antigravity 后台浏览器登录，未启动查询。", true)
+                })?;
         }
     }
     Ok(directory)
@@ -348,7 +343,7 @@ async fn read_output(mut reader: impl AsyncRead + Unpin, bytes: &mut Vec<u8>) ->
     }
 }
 
-fn region_error(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
+fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
     let unsupported = [stderr, stdout].into_iter().any(|stream| {
         let diagnostic = String::from_utf8_lossy(stream).to_ascii_lowercase();
         [
@@ -359,26 +354,11 @@ fn region_error(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
         .iter()
         .any(|reason| diagnostic.contains(reason))
     });
-    unsupported.then(|| AntigravityError::new(
-        "Antigravity 报告当前地区不受支持。请在终端用 agy 确认，恢复后重新读取。",
-        true,
-    ))
-}
-
-fn classify_failure(
-    stdout: &[u8],
-    stderr: &[u8],
-    timed_out: bool,
-    blocked: bool,
-) -> AntigravityError {
-    if let Some(error) = region_error(stdout, stderr) {
-        return error;
-    }
-    if blocked {
-        return AntigravityError::new(
-            "Antigravity 需要登录，已阻止后台打开浏览器。请在终端运行 agy 登录后重试。",
+    if unsupported {
+        return Some(AntigravityError::new(
+            "Antigravity 报告当前地区不受支持。请在终端用 agy 确认，恢复后重新读取。",
             true,
-        );
+        ));
     }
     let diagnostic = String::from_utf8_lossy(stderr);
     let text = diagnostic.to_ascii_lowercase();
@@ -408,11 +388,11 @@ fn classify_failure(
                 })
                 .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
         });
-        return AntigravityError {
+        return Some(AntigravityError {
             message: "Antigravity 请求受限，稍后重试。".into(),
             retry_after: Some(retry_after.unwrap_or(300.0).max(300.0)),
             requires_action: false,
-        };
+        });
     }
     // Transient network failures can also make the CLI request sign-in.
     if [
@@ -430,7 +410,10 @@ fn classify_failure(
     .iter()
     .any(|marker| text.contains(marker))
     {
-        return AntigravityError::new("Antigravity 网络连接失败，请检查网络。", false);
+        return Some(AntigravityError::new(
+            "Antigravity 网络连接失败，请检查网络。",
+            false,
+        ));
     }
     if [
         "authentication required",
@@ -444,13 +427,12 @@ fn classify_failure(
     .iter()
     .any(|marker| text.contains(marker))
     {
-        return AntigravityError::new("Antigravity 需要登录，请在终端运行 agy 登录后重试。", true);
+        return Some(AntigravityError::new(
+            "Antigravity 需要登录，请在终端运行 agy 登录后重试。",
+            true,
+        ));
     }
-    if timed_out {
-        AntigravityError::new("Antigravity CLI 读取超时。", false)
-    } else {
-        AntigravityError::new("Antigravity CLI 未能返回额度。", false)
-    }
+    None
 }
 
 #[cfg(windows)]
