@@ -273,6 +273,10 @@ fn locate_executable() -> Result<PathBuf, AntigravityError> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         candidates.push(PathBuf::from(local).join("agy/bin/agy.exe"));
     }
+    #[cfg(windows)]
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".gemini/bin/agy.exe"));
+    }
     candidates
         .into_iter()
         .find_map(executable_path)

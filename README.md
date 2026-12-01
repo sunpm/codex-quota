@@ -53,4 +53,4 @@ Codex 额度监测复用官方 CLI 登录态。Antigravity 监测默认关闭，
 
 Antigravity IDE 和独立桌面 App 来源均可手动或定时读取，无需安装 `agy`。独立 App 的额度面板关闭后，本次运行保留最后一次面板读数。更多条件见[使用说明](docs/usage.md#antigravity-额度)，实际验收结果与未验收平台见[开发说明](docs/development.md)。
 
-Antigravity 本地扫描覆盖 `~/.gemini/antigravity-cli/` 与 `~/.gemini/antigravity/`，可回溯安装前仍保留的记录，不需要 hook 或保持官方界面运行。重复目录按会话与生成记录去重，后续扫描修正重写步骤。缺少模型或价格时保留 Token、显示未知；旧 `.pb`、不支持格式与无法读取的数据会提示覆盖缺口，不承诺恢复全部历史。详见[数据口径](docs/usage.md#antigravity-本地历史)。
+Antigravity 本地扫描覆盖 `~/.gemini/` 下的 `antigravity-cli/`、`antigravity/` 和 `antigravity-acp/`，可回溯安装前仍保留的记录，不需要 hook 或保持官方界面运行。重复目录按会话与生成记录去重，后续扫描修正重写步骤。缺少模型或价格时保留 Token、显示未知；旧 `.pb`、不支持格式与无法读取的数据会提示覆盖缺口，不承诺恢复全部历史。详见[数据口径](docs/usage.md#antigravity-本地历史)。

@@ -47,6 +47,8 @@ Antigravity 费用拆分沿用其本地用量计价规则，不套用 Codex 档�
 
 Codex 每个额度窗口在标题旁显示“今日已用”。百分比以该窗口的一份完整额度为基准，从本地零点累计到最近一次成功读取。五小时窗口一天内可重置多次，因此累计值可以超过 100%。跨零点的增量无法拆分，首次监测、重置或采样中断后只能确认部分用量时，用 ≥ 标出下限。暂无可确认的读数时显示 —。
 
+Codex 的 7 天额度条用细线标出按时间均匀使用时应剩的比例，数值显示在刻度下方。彩条停在细线左侧，表示这周用得较快。悬停或用 Tab 聚焦额度条可查看差了多少个百分点。刻度与剩余读数使用同一次成功采样，窗口边界未知时隐藏刻度。
+
 Codex 额度详情显示官方返回的 Credits 余额，和可用重置卡分别列出。余额为零时显示 0，官方标为不限量时显示“不限量”，未返回余额时省略该行。
 
 Codex 额度趋势保留每个实测点，按历史已用百分比分段着色：不足 80% 为灰蓝色，80% 至不足 100% 为橙色，100% 为红色；当前读数变化不会改变历史区段的颜色。重置或观测中断处不连线，独立采样点也可见。悬停只读取附近的真实采样；空白时段显示“无采样”，不借用远处读数。Antigravity 首版不记录额度趋势。
@@ -63,7 +65,7 @@ Codex 额度趋势保留每个实测点，按历史已用百分比分段着色�
 | --- | --- |
 | Antigravity IDE | 读取 IDE 最近同步的本地模型额度。关闭 IDE 后仍可查看该快照，再次打开并同步后才会有新值。快照没有采样时间，只有实际观察到数字或重置时间变化后才显示变化时间。|
 | Antigravity 桌面 App | 在独立 App 中打开「设置 → 模型」（Models & Usage）。macOS 需在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Codex Quota。刷新读取面板上可见的剩余百分比；需要向服务端获取新值时，可点击官方面板的刷新按钮。关闭面板或退出独立 App 后，保留本次运行最后一次成功读数和读取时间。|
-| Antigravity CLI | 单独安装并登录[官方 CLI](https://github.com/google-antigravity/antigravity-cli)。macOS 需正式版 1.1.11 或更新，Windows 需原生 `agy.exe` 1.4.10 或更新。桌面界面关闭后也可查询。|
+| Antigravity CLI | 安装并登录[官方 CLI](https://github.com/google-antigravity/antigravity-cli)。macOS 需正式版 1.1.11 或更新，Windows 需原生 `agy.exe` 1.4.10 或更新。桌面安装器将 CLI 放在 `%USERPROFILE%\.gemini\bin\agy.exe` 时可自动找到。桌面界面关闭后也可查询。|
 
 IDE 和独立桌面 App 来源无需安装 `agy`。同时使用两个客户端时，选择想查看的那一个。IDE 按模型展示，缺少窗口类型时显示「额度」。独立 App 按面板显示的精度和窗口名称展示，无法确认的剩余比例或重置时间显示「未知」。倒计时归零后等待下次实际读数。个人额度不保存历史，也不触发个人额度恢复提醒。
 
@@ -91,7 +93,7 @@ Codex 低额度提醒默认关闭。5 小时与 7 天窗口可以分别设置剩
 
 默认读取 `~/.codex/sessions` 和 `~/.codex/archived_sessions`，Windows 的 `~` 为当前用户目录。支持 `.jsonl` 与 `.jsonl.zst`，压缩日志按块解码，不生成解压文件。
 
-- 按日志中的 `last_token_usage` 统计，使用累计签名去重；普通 / 压缩副本、归档迁移、分段和 fork 重放不会重复计数。缺少逐次用量的旧事件不从累计值倒推。
+- 按日志中的 `last_token_usage` 统计，使用累计签名去重。远程上下文压缩将本次用量明确记为零时，按配对响应的 ID 和真实用量计一次。普通 / 压缩副本、归档迁移及分段沿用同一记录。旧格式分支只扣除能够与父会话核对的连续重放记录，保留分支新增用量。缺少逐次用量的旧事件不从累计值倒推。
 - Codex 优先按单条用量记录报告的模型统计，缺少模型名时沿用会话当前模型。`codex-auto-review` 的 Token 计入本地用量，缺少对应 API 单价时显示“未定价”。使用 ChatGPT 账号登录时，官方自动审批免费，也不占套餐额度。[OpenAI 说明](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
 - 总 Tokens = 新增输入 + 输出 + 缓存命中 + 缓存写入。输入已扣除缓存，不重复加上推理 Token。缓存命中率分母为全部输入（含缓存），分母为零显示不可用。
 - 费用以 Rust `Decimal` 逐项计算，是美元 API 等价估算，**不代表订阅账单**。价格未知与真实零价分开；汇总仅累加已定价记录，统一显示“估算费用”；部分缺价时，用量页和明细页的费用汇总显示参与计价的条数与总条数；完全缺价显示“未定价”。费用占比按已定价金额计算；Tokens 占比按全部已知计数计算。
@@ -115,7 +117,7 @@ Codex 低额度提醒默认关闭。5 小时与 7 天窗口可以分别设置剩
 
 ### Antigravity 本地历史
 
-扫描 `~/.gemini/antigravity-cli/` 和 `~/.gemini/antigravity/`；Windows 的 `~` 为当前用户目录。`GEMINI_CLI_HOME` 可指定替代 `.gemini` 的绝对路径，只影响本地用量，不改变额度查询或登录态。
+扫描 `~/.gemini/` 下的 `antigravity-cli/`、`antigravity/` 和默认 ACP 会话目录 `antigravity-acp/`。Windows 的 `~` 为当前用户目录。`GEMINI_CLI_HOME` 可指定替代 `.gemini` 的绝对路径，只影响本地用量，不改变额度查询或登录态。
 
 - JSONL：读取 `brain/<会话>/.system_generated/logs/transcript_full.jsonl` 中已完成的 `PLANNER_RESPONSE`，使用 `step_index`、`created_at` 和真实 Token 计数。不要求状态栏脚本或 hook。
 - SQLite：只读 `conversations/<会话>.db`（兼容桌面根目录的 `<会话>.db`），关联 `steps` 与 `gen_metadata`，补全模型、计数和计时；项目取 `trajectory_metadata_blob` 中唯一可确认的工作目录。多目录无法唯一归属时保留未知项目。

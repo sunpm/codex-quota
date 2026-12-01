@@ -27,6 +27,14 @@ pub struct UsageTokens {
 }
 
 impl UsageTokens {
+    fn same_counts(&self, other: &Self) -> bool {
+        self.input == other.input
+            && self.output == other.output
+            && self.cached == other.cached
+            && self.cache_write == other.cache_write
+            && self.cache_write_long == other.cache_write_long
+    }
+
     pub fn complete(&self) -> bool {
         self.input_reported != Some(false)
             && self.output_reported != Some(false)
@@ -109,6 +117,8 @@ pub struct UsageScan {
 struct UsageHistory {
     version: u32,
     records: HistoryRecords,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    codex_fork_replays: BTreeMap<String, Vec<f64>>,
     #[serde(default)]
     project_roots: BTreeMap<String, String>,
     // 未接入服务的旧记录及其他元数据保持原值，不参与展示。
@@ -173,6 +183,7 @@ impl Default for UsageHistory {
         Self {
             version: 1,
             records: HistoryRecords::default(),
+            codex_fork_replays: BTreeMap::new(),
             project_roots: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
@@ -202,6 +213,7 @@ impl UsageHistory {
 struct CodexLogRecord {
     usage: UsageRecord,
     model_from_event: bool,
+    request: Option<(String, Option<String>)>,
 }
 
 #[derive(Clone)]
@@ -211,6 +223,7 @@ struct CachedFile {
     identifier: Option<file_id::FileId>,
     records: Vec<CodexLogRecord>,
     invalid_lines: usize,
+    complete_through: Option<f64>,
     continuation: Option<(String, String)>,
     offset: u64,
     complete_record_count: usize,
@@ -222,6 +235,8 @@ struct CachedFile {
 struct ParseContext {
     session: String,
     continuation: Option<(String, String)>,
+    legacy_fork: Option<(String, f64)>,
+    latest_event: Option<f64>,
     emitter: String,
     project: String,
     model: String,
@@ -260,6 +275,11 @@ impl LocalUsageReader {
             return Err("请选择要清除历史的服务。".into());
         }
         let mut history = UsageHistory::load(&self.history_path)?;
+        if service == "codex" {
+            history.codex_fork_replays.clear();
+        } else if self.history_loaded {
+            history.codex_fork_replays.clone_from(&self.history.codex_fork_replays);
+        }
         history.records.supported.retain(|_, record| record.service != service);
         history.records.other
             .retain(|_, value| value.get("service").and_then(Value::as_str) != Some(service));
@@ -325,32 +345,40 @@ impl LocalUsageReader {
         let alive: BTreeSet<_> = files.iter().cloned().collect();
         let mut invalid = 0;
         let mut continuations = BTreeMap::new();
-        for file in files {
-            let parsed = self.read_file(&file);
-            let saved = match parsed {
+        for file in &files {
+            match self.read_file(file) {
                 Ok(saved) => {
                     if let Some(saved) = saved {
                         self.cache.insert(file.clone(), saved);
                     }
                     result.file_count += 1;
-                    self.cache.get(&file)
                 }
-                Err(_) => {
-                    failures += 1;
-                    self.cache.get(&file)
-                }
-            };
-            if let Some(saved) = saved {
-                invalid += saved.invalid_lines;
-                if let Some((segment, thread)) = &saved.continuation {
-                    continuations.insert(segment.clone(), thread.clone());
-                }
-                for record in &saved.records {
+                Err(_) => failures += 1,
+            }
+        }
+        self.cache.retain(|file, _| alive.contains(file));
+        self.history_dirty |= update_legacy_fork_replays(
+            &self.cache, &self.codex_home.join("archived_sessions"), &mut self.history.codex_fork_replays,
+        );
+        for (id, dates) in &self.history.codex_fork_replays {
+            if records.get(id).is_some_and(|old| dates.contains(&old.date)) {
+                records.remove(id);
+                self.history_dirty = true;
+            }
+        }
+        for saved in files.iter().filter_map(|file| self.cache.get(file)) {
+            invalid += saved.invalid_lines;
+            if let Some((segment, thread)) = &saved.continuation {
+                continuations.insert(segment.clone(), thread.clone());
+            }
+            for record in &saved.records {
+                let replayed = self.history.codex_fork_replays.get(&record.usage.id)
+                    .is_some_and(|dates| dates.contains(&record.usage.date));
+                if !replayed {
                     self.history_dirty |= merge_record(&mut records, record);
                 }
             }
         }
-        self.cache.retain(|file, _| alive.contains(file));
         for record in records.values_mut() {
             if let Some(thread) = continuations.get(&record.session).filter(|_| record.service == "codex") {
                 if record.session != *thread {
@@ -494,6 +522,138 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usiz
     }
 }
 
+fn update_legacy_fork_replays(
+    cache: &HashMap<PathBuf, CachedFile>,
+    archive: &Path,
+    known: &mut BTreeMap<String, Vec<f64>>,
+) -> bool {
+    let mut parents = HashMap::<&str, Vec<(&Path, &CachedFile)>>::new();
+    for file in cache.values() {
+        if let Some((id, _)) = &file.context.legacy_fork {
+            parents.entry(id).or_default();
+        }
+    }
+    if parents.is_empty() {
+        return false;
+    }
+    for (path, file) in cache {
+        if let Some(sources) = parents.get_mut(file.context.session.as_str()) {
+            sources.push((path, file));
+        }
+    }
+    let mut observations = BTreeMap::new();
+    for child in cache.values() {
+        let Some((id, fork_time)) = &child.context.legacy_fork else {
+            continue;
+        };
+        let sources = &parents[id.as_str()];
+        // 历史汇总没有原响应 ID。父源已移除时只沿用先前确认的结果。
+        if sources.is_empty() || child.invalid_lines != 0 {
+            continue;
+        }
+        // 普通 / 压缩副本只采信每份父日志都能确认的前缀。
+        let prefix = sources
+            .iter()
+            .map(|(path, parent)| {
+                replay_prefix(child, *fork_time, parent, path.starts_with(archive))
+            })
+            .min()
+            .unwrap_or(0);
+        let child_key = format!("codex:{}:", child.context.session);
+        for (index, r) in child.records.iter().enumerate() {
+            let row = &r.usage;
+            if row.id.starts_with(&child_key) {
+                let key = (row.id.as_str(), row.date.to_bits());
+                // 同一行在任一子文件副本中属于自身用量时保留。
+                *observations.entry(key).or_insert(true) &= index < prefix;
+            }
+        }
+    }
+    let mut changed = false;
+    for ((id, stamp), replayed) in observations {
+        let date = f64::from_bits(stamp);
+        if replayed {
+            let dates = known.entry(id.to_owned()).or_default();
+            if !dates.contains(&date) {
+                dates.push(date);
+                changed = true;
+            }
+        } else if let Some(dates) = known.get_mut(id) {
+            if let Some(index) = dates.iter().position(|value| *value == date) {
+                dates.swap_remove(index);
+                if dates.is_empty() {
+                    known.remove(id);
+                }
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+fn replay_prefix(child: &CachedFile, fork_time: f64, parent: &CachedFile, archived: bool) -> usize {
+    fn signature(id: &str) -> Option<&str> {
+        id.splitn(3, ':')
+            .nth(2)
+            .filter(|key| key.starts_with('{') || key.starts_with("usage:"))
+    }
+    if parent.invalid_lines != 0 {
+        return 0;
+    }
+    let matching_prefix = |allow_rewritten_time| {
+        child
+            .records
+            .iter()
+            .zip(&parent.records)
+            .take_while(|(entry, original)| {
+                let record = &entry.usage;
+                let parent = &original.usage;
+                let Some(key) = signature(&record.id) else {
+                    return false;
+                };
+                if signature(&parent.id) != Some(key)
+                    || !record.tokens.same_counts(&parent.tokens)
+                    || parent.date > fork_time
+                {
+                    return false;
+                }
+                if let Some((response, owner)) = &entry.request {
+                    if owner.as_deref() == Some(child.context.session.as_str()) {
+                        return false;
+                    }
+                    if let Some((parent_response, parent_owner)) = &original.request {
+                        return response == parent_response
+                            && (owner.is_none()
+                                || parent_owner.is_none()
+                                || owner == parent_owner);
+                    }
+                }
+                // 活跃父日志只凭改写后的时间和相同计数，不能确认请求归属。
+                allow_rewritten_time || key.starts_with("usage:") || record.date == parent.date
+            })
+            .count()
+    };
+    if archived && parent.complete_through.is_some_and(|last| last < fork_time) {
+        let prefix = matching_prefix(true);
+        let own = &child.records[prefix..];
+        // 子日志可能刚写完一段与父日志相似的用量；等它出现明确分歧后再扣除。
+        if prefix > 0 && !own.is_empty() && own.iter().all(|r| r.usage.date > fork_time) {
+            let parent_keys: BTreeSet<_> = parent
+                .records
+                .iter()
+                .filter_map(|r| signature(&r.usage.id))
+                .collect();
+            if own
+                .iter()
+                .all(|r| signature(&r.usage.id).is_some_and(|key| !parent_keys.contains(key)))
+            {
+                return prefix;
+            }
+        }
+    }
+    matching_prefix(false)
+}
+
 fn merge_record(records: &mut BTreeMap<String, UsageRecord>, parsed: &CodexLogRecord) -> bool {
     let record = &parsed.usage;
     if let Some(old) = records.get_mut(&record.id) {
@@ -501,19 +661,7 @@ fn merge_record(records: &mut BTreeMap<String, UsageRecord>, parsed: &CodexLogRe
             return false;
         }
         if record.date == old.date {
-            if [
-                old.tokens.input,
-                old.tokens.output,
-                old.tokens.cached,
-                old.tokens.cache_write,
-                old.tokens.cache_write_long,
-            ] != [
-                record.tokens.input,
-                record.tokens.output,
-                record.tokens.cached,
-                record.tokens.cache_write,
-                record.tokens.cache_write_long,
-            ] {
+            if !old.tokens.same_counts(&record.tokens) {
                 return false;
             }
             let mut changed = false;
@@ -571,6 +719,8 @@ fn parse_file(
             emitter: session.clone(),
             session,
             continuation: None,
+            legacy_fork: None,
+            latest_event: None,
             project: String::new(),
             model: "未知模型".into(),
             saw_meta: false,
@@ -622,7 +772,8 @@ fn parse_file(
     let complete_record_count = records.len();
     let complete_invalid_lines = invalid;
     // 无换行但完整的 JSON 参与展示；续读回到末行起点恢复上下文。
-    if !pending.is_empty() && (compressed || serde_json::from_slice::<Value>(&pending).is_ok()) {
+    let complete_tail = pending.is_empty() || serde_json::from_slice::<Value>(&pending).is_ok();
+    if !pending.is_empty() && (compressed || complete_tail) {
         context.consume(
             &pending,
             filename,
@@ -638,6 +789,7 @@ fn parse_file(
         identifier,
         records,
         invalid_lines: invalid,
+        complete_through: context.latest_event.filter(|_| complete_tail),
         continuation: context.continuation,
         offset,
         complete_record_count,
@@ -677,6 +829,9 @@ impl ParseContext {
             .get("timestamp")
             .and_then(Value::as_str)
             .and_then(parse_timestamp);
+        if let Some(date) = date {
+            self.latest_event = Some(self.latest_event.unwrap_or(date).max(date));
+        }
         if kind == "session_meta" {
             if let Some(id) = payload
                 .get("id")
@@ -693,6 +848,17 @@ impl ParseContext {
                     .into();
                 if !valid_uuid {
                     self.session = self.emitter.clone();
+                }
+                if self.session == self.emitter
+                    && !payload.contains_key("history_base")
+                    && !payload.contains_key("forked_from_ordinal_exclusive")
+                    && !row.contains_key("ordinal")
+                {
+                    self.legacy_fork = payload.get("forked_from_id")
+                        .and_then(Value::as_str)
+                        .filter(|parent| is_uuid(parent) && *parent != self.session)
+                        .zip(date)
+                        .map(|(parent, date)| (parent.to_owned(), date));
                 }
                 let prefix = filename
                     .get(..filename.len().saturating_sub(37))
@@ -736,6 +902,10 @@ impl ParseContext {
             self.service_tier_reported = tier.is_some();
             return;
         }
+        if kind == "token_usage_record" {
+            self.timer.usage_record = date.and_then(|date| ResponseUsage::parse(date, payload));
+            return;
+        }
         if let Some(date) = date {
             if kind == "response_item" {
                 if event == "message"
@@ -749,14 +919,6 @@ impl ParseContext {
                     }
                 } else if event == "message" || event == "reasoning" || event.ends_with("_call") {
                     self.timer.observe_output(date, event.ends_with("_call"));
-                }
-            } else if kind == "token_usage_record" {
-                if let Some(tokens) = payload
-                    .get("usage")
-                    .and_then(Value::as_object)
-                    .and_then(token_counts)
-                {
-                    self.timer.usage_record = Some((date, tokens));
                 }
             } else if kind == "event_msg" {
                 match event {
@@ -785,6 +947,7 @@ impl ParseContext {
         if kind != "event_msg" || event != "token_count" {
             return;
         }
+        let response = self.timer.usage_record.take();
         let Some(info) = payload.get("info").and_then(Value::as_object) else {
             return;
         };
@@ -795,36 +958,68 @@ impl ParseContext {
             .get("total_token_usage")
             .filter(|v| v.is_object())
             .map(canonical_signature);
-        if signature.is_some() && signature == self.previous_signature {
-            return;
-        }
+        let duplicate = signature.is_some() && signature == self.previous_signature;
         self.previous_signature = signature.clone();
         let Some(tokens) = token_counts(usage) else {
             *invalid += 1;
             return;
         };
-        let timing = self.timer.finish(date, &tokens);
-        if tokens.total() == 0 {
-            return;
-        }
-        let Some(date) = date else {
-            *invalid += 1;
-            return;
+        let compacted = tokens.total() == 0;
+        let request = response
+            .as_ref()
+            .filter(|r| compacted || r.tokens.same_counts(&tokens))
+            .and_then(|r| r.response_id.clone().map(|id| (id, r.owner.clone())));
+        let (signature, date, tokens, event_model, timing) = if compacted {
+            // 远程压缩会保留累计数，并把本次 token_count 的用量清零。
+            if !duplicate || response.is_some() {
+                self.timer.finish(date, &tokens, None);
+            }
+            if ["total_tokens", "reasoning_output_tokens"]
+                .iter()
+                .any(|field| usage.get(*field).is_some_and(|value| value.as_u64() != Some(0)))
+            {
+                return;
+            }
+            let Some(response) = response.filter(|r| r.tokens.total() > 0) else {
+                return;
+            };
+            let Some(response_id) = response.response_id else {
+                return;
+            };
+            (
+                format!("usage:{response_id}"),
+                response.date,
+                response.tokens,
+                response.model,
+                None,
+            )
+        } else {
+            if duplicate {
+                return;
+            }
+            let timing = self.timer.finish(date, &tokens, response.as_ref());
+            let Some(date) = date else {
+                *invalid += 1;
+                return;
+            };
+            let signature =
+                signature.unwrap_or_else(|| format!("{}:{}", self.session, self.line_number));
+            let model = [info.get("model"), info.get("model_name"), payload.get("model")]
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .find(|model| !model.is_empty())
+                .map(str::to_owned);
+            (signature, date, tokens, model, timing)
         };
-        let signature =
-            signature.unwrap_or_else(|| format!("{}:{}", self.session, self.line_number));
-        let event_model = [info.get("model"), info.get("model_name"), payload.get("model")]
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::trim)
-            .find(|model| !model.is_empty());
+        let model_from_event = event_model.is_some();
         let usage = UsageRecord {
             id: format!("codex:{}:{signature}", self.emitter),
             service: "codex".into(),
             session: self.session.clone(),
             project: self.project.clone(),
-            model: event_model.unwrap_or(&self.model).to_owned(),
+            model: event_model.unwrap_or_else(|| self.model.clone()),
             date,
             tokens,
             service_tier: self.service_tier.to_lowercase(),
@@ -836,7 +1031,8 @@ impl ParseContext {
         };
         records.push(CodexLogRecord {
             usage,
-            model_from_event: event_model.is_some(),
+            model_from_event,
+            request,
         });
     }
 }
@@ -903,6 +1099,31 @@ fn token_counts(values: &Map<String, Value>) -> Option<UsageTokens> {
     })
 }
 
+#[derive(Clone)]
+struct ResponseUsage {
+    date: f64,
+    tokens: UsageTokens,
+    response_id: Option<String>,
+    owner: Option<String>,
+    model: Option<String>,
+}
+
+impl ResponseUsage {
+    fn parse(date: f64, payload: &Map<String, Value>) -> Option<Self> {
+        let text = |key: &str| payload.get(key)?.as_str().map(str::trim).filter(|s| !s.is_empty());
+        let owner = text("thread_id").filter(|id| {
+            payload.get("session_id").is_none_or(|session| session.as_str() == Some(*id))
+        });
+        Some(Self {
+            date,
+            tokens: token_counts(payload.get("usage")?.as_object()?)?,
+            response_id: text("response_id").map(str::to_owned),
+            owner: owner.map(str::to_owned),
+            model: text("model").map(str::to_owned),
+        })
+    }
+}
+
 // Timing boundaries adapted from farion1231/cc-switch (MIT).
 // Copyright (c) 2025 Jason Young. See Resources/ThirdPartyNotices/cc-switch-LICENSE.txt.
 #[derive(Clone, Default)]
@@ -912,7 +1133,7 @@ struct RequestTimer {
     start: Option<f64>,
     last_output: Option<f64>,
     tool_output_after_model: Option<f64>,
-    usage_record: Option<(f64, UsageTokens)>,
+    usage_record: Option<ResponseUsage>,
     first_output: Option<f64>,
     starts_with_tool_call: bool,
 }
@@ -936,14 +1157,20 @@ impl RequestTimer {
             ..Self::default()
         };
     }
-    fn finish(&mut self, date: Option<f64>, tokens: &UsageTokens) -> Option<(f64, Option<f64>)> {
+    fn finish(
+        &mut self,
+        date: Option<f64>,
+        tokens: &UsageTokens,
+        response: Option<&ResponseUsage>,
+    ) -> Option<(f64, Option<f64>)> {
         let timing = self.start.or(self.boundary).and_then(|start| {
-            let end = if let Some((stamp, record)) = &self.usage_record {
+            let end = if let Some(response) = response {
+                let record = &response.tokens;
                 if record.input + record.cache_write == tokens.input + tokens.cache_write
                     && record.cached == tokens.cached
                     && record.output == tokens.output
                 {
-                    Some(*stamp)
+                    Some(response.date)
                 } else if self
                     .tool_output_after_model
                     .is_some_and(|tool| date.is_none_or(|stamp| stamp - tool <= 0.1))
