@@ -41,14 +41,14 @@ fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
 }
 
 pub(crate) struct AntigravityUsageReader {
-    roots: [PathBuf; 2],
+    roots: [PathBuf; 3],
     cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Scan)>,
 }
 
 impl AntigravityUsageReader {
     pub fn new(home: PathBuf) -> Self {
         Self {
-            roots: [home.join("antigravity-cli"), home.join("antigravity")],
+            roots: ["antigravity-cli", "antigravity", "antigravity-acp"].map(|dir| home.join(dir)),
             cache: HashMap::new(),
         }
     }

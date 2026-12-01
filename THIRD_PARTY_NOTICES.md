@@ -73,6 +73,10 @@ Windows headless 环境变量与单进程 Job 设计参考 [hemsoft-dev/codexbar
 
 ## 界面与服务实现
 
+Codex 周额度的均匀使用刻度参考 [Magpie 的窗口进度计算](https://github.com/yetone/magpie/blob/0c901fd9dc69379816550a6769ae7c06ba370919/internal/provider/window_pace.go)。Copyright (c) 2026 yetone，MIT License，许可随包保存在 `Resources/ThirdPartyNotices/magpie-LICENSE.txt`。
+
+Codex 上下文压缩的逐次用量配对与旧格式分支重放识别分别参考 CC Switch [#8479](https://github.com/farion1231/cc-switch/pull/8479) 和 [#9638](https://github.com/farion1231/cc-switch/pull/9638)。Antigravity 默认 ACP 日志目录和 Windows 桌面安装器的 CLI 路径分别参考 [#9857](https://github.com/farion1231/cc-switch/pull/9857) 和 [#10105](https://github.com/farion1231/cc-switch/issues/10105)。沿用随包的 CC Switch MIT 许可。
+
 用量页的图标服务筛选、相对刷新时间、横排指标和分组表格参考 CC Switch `5a3d7f92ab696b9d35c08ac9bc81e4067de6f9bc` 的 `UsageDashboard.tsx`、`UsageHero.tsx`（2026-11-09），复用现有 Vue 组件与 Apache ECharts，未引入 React 或新增运行时依赖。先核对其 [#6302](https://github.com/farion1231/cc-switch/issues/6302) 跨年图表定位问题，保留完整日期作为桶键。
 
 服务筛选的 OpenAI 与 Antigravity SVG 原样取自该固定版本的 `src/icons/extracted/`，源于 [LobeHub Icons](https://github.com/lobehub/lobe-icons)，MIT License，Copyright (c) 2023 LobeHub。来源记录与完整许可分别保存在 `Resources/ThirdPartyNotices/usage-ui-NOTICE.txt`、`lobe-icons-LICENSE.txt`，沿用随包 CC Switch 许可；菜单栏 / 托盘图标取同一 OpenAI 路径与 Antigravity 轮廓蒙版改为单色模板图像；品牌标记仅用于服务识别。

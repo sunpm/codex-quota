@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RefreshCw } from '@lucide/vue'
+import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -37,6 +38,20 @@ const tone = (used: number) => used >= 100 ? 'exhausted' : used >= 80 ? 'warning
 const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime() / 1000)
 const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.quota.history)
   .map(([id, series]) => [id, dailyQuotaUsage(series, midnight.value)])))
+const quotaWindows = computed(() => props.state.quota.windows.map(window => {
+  const { durationMinutes, resetsAt } = window
+  const sampledAt = props.state.quota.lastSuccess
+  let pace = null
+  if (durationMinutes === 10080 && resetsAt !== null && sampledAt !== null) {
+    const remaining = (resetsAt - sampledAt) / (durationMinutes * 60) * 100
+    if (remaining > 0 && remaining <= 100) {
+      const difference = Math.round(remaining - (100 - window.usedPercent))
+      const comparison = difference === 0 ? '实际剩余与均匀进度基本持平。' : `实际比均匀进度${difference > 0 ? '少' : '多'} ${Math.abs(difference)} 个百分点。`
+      pace = { remaining, label: `均匀应剩 ${Math.round(remaining)}%`, comparison }
+    }
+  }
+  return { window, pace }
+}))
 const chartNow = computed(() => Math.floor(props.now / 60) * 60)
 const chartEnd = computed(() => Math.max(chartNow.value, props.state.quota.lastSuccess ?? 0))
 const visiblePoints = (series: QuotaSeries) => series.points.filter(point => point.date >= chartNow.value - period.value * 3600 && point.date <= chartEnd.value)
@@ -98,7 +113,7 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
         </div>
         <div v-if="!state.quota.windows.length && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? '正在读取 Codex 额度…' : state.settings.monitoringEnabled ? '尚无可用额度数据，请确认 Codex 已登录。' : '暂无额度数据' }}</div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
-          <div v-for="window in state.quota.windows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
+          <div v-for="{ window, pace } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
             <div class="quota-label-row">
               <div>
                 <div class="quota-window-title">
@@ -109,7 +124,17 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
               </div>
               <strong><AnimatedNumber :value="Math.floor(100 - window.usedPercent)" suffix="%" /></strong>
             </div>
-            <div class="quota-track" aria-hidden="true"><div :style="{ width: `${100 - window.usedPercent}%` }" /></div>
+            <div class="quota-track" :class="{ 'weekly-quota-track': pace }">
+              <div aria-hidden="true" :style="{ width: `${100 - window.usedPercent}%` }" />
+              <TooltipProvider v-if="pace" :delay-duration="200"><TooltipRoot>
+                <TooltipTrigger as-child>
+                  <span class="quota-pace" role="img" tabindex="0" :aria-label="`周额度${pace.label}`" :style="{ '--pace': `${pace.remaining}%` }">
+                    <span class="quota-pace-label">{{ pace.label }}</span>
+                  </span>
+                </TooltipTrigger>
+                <TooltipPortal><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ pace.comparison }}</TooltipContent></TooltipPortal>
+              </TooltipRoot></TooltipProvider>
+            </div>
             <div class="quota-time-row">
               <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="deadlineTone(window.resetsAt)" />
               <span v-if="window.resetsAt" class="muted">重置 · {{ dateText(window.resetsAt) }}</span>
