@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.29.0](https://github.com/sunpm/codex-quota/releases/tag/v0.29.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 989ef4894d3b52ad59cd24f00f333d7bf4373bbb -->
+
+### What's Changed
+#### 更新内容
+* feat(界面): 支持简体中文和英语切换 by @sunpm in https://github.com/sunpm/codex-quota/pull/67
+* 支持记录补价、筛选用量导出、子代理拆分与 Antigravity 目录导入 by @sunpm in https://github.com/sunpm/codex-quota/pull/68
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.28.6...v0.29.0
+
 ## [0.28.6](https://github.com/sunpm/codex-quota/releases/tag/v0.28.6)
 
 <!-- Release notes generated using configuration in .github/release.yml at 26ff91de8b18c7200a3d00d49003dcabe18f789e -->
