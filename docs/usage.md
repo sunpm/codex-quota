@@ -92,6 +92,7 @@ Codex 低额度提醒默认关闭。5 小时与 7 天窗口可以分别设置剩
 默认读取 `~/.codex/sessions` 和 `~/.codex/archived_sessions`，Windows 的 `~` 为当前用户目录。支持 `.jsonl` 与 `.jsonl.zst`，压缩日志按块解码，不生成解压文件。
 
 - 按日志中的 `last_token_usage` 统计，使用累计签名去重；普通 / 压缩副本、归档迁移、分段和 fork 重放不会重复计数。缺少逐次用量的旧事件不从累计值倒推。
+- Codex 优先按单条用量记录报告的模型统计，缺少模型名时沿用会话当前模型。`codex-auto-review` 的 Token 计入本地用量，缺少对应 API 单价时显示“未定价”。使用 ChatGPT 账号登录时，官方自动审批免费，也不占套餐额度。[OpenAI 说明](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
 - 总 Tokens = 新增输入 + 输出 + 缓存命中 + 缓存写入。输入已扣除缓存，不重复加上推理 Token。缓存命中率分母为全部输入（含缓存），分母为零显示不可用。
 - 费用以 Rust `Decimal` 逐项计算，是美元 API 等价估算，**不代表订阅账单**。价格未知与真实零价分开；汇总仅累加已定价记录，统一显示“估算费用”；部分缺价时，用量页和明细页的费用汇总显示参与计价的条数与总条数；完全缺价显示“未定价”。费用占比按已定价金额计算；Tokens 占比按全部已知计数计算。
 - 内置 [OpenAI](https://developers.openai.com/api/docs/pricing)、[Google](https://ai.google.dev/gemini-api/docs/pricing) 与 [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) 官方文字 Token 价格快照。开启设置中的“自动检查更新”后，应用每 24 小时从三家官方文档刷新一次价格，也可在“模型定价”中点击“更新官方价格”。三方均读取成功后才更新快照并重算费用，自定义价格优先。下载或解析失败时沿用上次价格，后台一小时后重试；服务端要求等待更久时按其要求重试。Google 使用付费 Standard 单价，按更新日期选择官方公布的促销价，排除免费层、Batch、缓存存储与工具费用。旧目录保留用于官方当前页面未列出的历史模型。

@@ -199,11 +199,17 @@ impl UsageHistory {
 }
 
 #[derive(Clone)]
+struct CodexLogRecord {
+    usage: UsageRecord,
+    model_from_event: bool,
+}
+
+#[derive(Clone)]
 struct CachedFile {
     size: u64,
     modified: SystemTime,
     identifier: Option<file_id::FileId>,
-    records: Vec<UsageRecord>,
+    records: Vec<CodexLogRecord>,
     invalid_lines: usize,
     continuation: Option<(String, String)>,
     offset: u64,
@@ -488,7 +494,8 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usiz
     }
 }
 
-fn merge_record(records: &mut BTreeMap<String, UsageRecord>, record: &UsageRecord) -> bool {
+fn merge_record(records: &mut BTreeMap<String, UsageRecord>, parsed: &CodexLogRecord) -> bool {
+    let record = &parsed.usage;
     if let Some(old) = records.get_mut(&record.id) {
         if record.date > old.date {
             return false;
@@ -509,8 +516,11 @@ fn merge_record(records: &mut BTreeMap<String, UsageRecord>, record: &UsageRecor
             ] {
                 return false;
             }
-            // All four fields can receive new information from a replay of the same event.
             let mut changed = false;
+            if parsed.model_from_event && old.model != record.model {
+                old.model.clone_from(&record.model);
+                changed = true;
+            }
             changed |= fill_missing(&mut old.estimated_duration, record.estimated_duration);
             changed |= fill_missing(&mut old.estimated_first_token, record.estimated_first_token);
             changed |= fill_missing(&mut old.service_tier_reported, record.service_tier_reported);
@@ -643,7 +653,7 @@ impl ParseContext {
         filename: &str,
         filename_id: &str,
         valid_uuid: bool,
-        records: &mut Vec<UsageRecord>,
+        records: &mut Vec<CodexLogRecord>,
         invalid: &mut usize,
     ) {
         self.line_number += 1;
@@ -803,12 +813,18 @@ impl ParseContext {
         };
         let signature =
             signature.unwrap_or_else(|| format!("{}:{}", self.session, self.line_number));
-        records.push(UsageRecord {
+        let event_model = [info.get("model"), info.get("model_name"), payload.get("model")]
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|model| !model.is_empty());
+        let usage = UsageRecord {
             id: format!("codex:{}:{signature}", self.emitter),
             service: "codex".into(),
             session: self.session.clone(),
             project: self.project.clone(),
-            model: self.model.clone(),
+            model: event_model.unwrap_or(&self.model).to_owned(),
             date,
             tokens,
             service_tier: self.service_tier.to_lowercase(),
@@ -817,6 +833,10 @@ impl ParseContext {
             estimated_duration: timing.map(|value| value.0),
             estimated_first_token: timing.and_then(|value| value.1),
             cost: None,
+        };
+        records.push(CodexLogRecord {
+            usage,
+            model_from_event: event_model.is_some(),
         });
     }
 }
