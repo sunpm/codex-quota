@@ -106,19 +106,31 @@ impl UsageRecord {
 #[serde(rename_all = "camelCase")]
 pub struct UsageScan {
     pub records: Vec<UsageRecord>,
+    #[serde(default)]
+    pub codex_thread_parents: BTreeMap<String, String>,
     pub project_roots: BTreeMap<String, String>,
     pub warnings: Vec<String>,
     pub history_error: Option<String>,
     pub file_count: usize,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityImportResult {
+    pub imported_records: usize,
+    pub skipped_sessions: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UsageHistory {
     version: u32,
     records: HistoryRecords,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     codex_fork_replays: BTreeMap<String, Vec<f64>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    antigravity_import_times: BTreeMap<String, SystemTime>,
     #[serde(default)]
     project_roots: BTreeMap<String, String>,
     // 未接入服务的旧记录及其他元数据保持原值，不参与展示。
@@ -126,7 +138,7 @@ struct UsageHistory {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct HistoryRecords {
     supported: BTreeMap<String, UsageRecord>,
     other: BTreeMap<String, Value>,
@@ -184,6 +196,7 @@ impl Default for UsageHistory {
             version: 1,
             records: HistoryRecords::default(),
             codex_fork_replays: BTreeMap::new(),
+            antigravity_import_times: BTreeMap::new(),
             project_roots: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
@@ -225,6 +238,7 @@ struct CachedFile {
     invalid_lines: usize,
     complete_through: Option<f64>,
     continuation: Option<(String, String)>,
+    thread_parent: Option<(String, String)>,
     offset: u64,
     complete_record_count: usize,
     complete_invalid_lines: usize,
@@ -235,6 +249,7 @@ struct CachedFile {
 struct ParseContext {
     session: String,
     continuation: Option<(String, String)>,
+    thread_parent: Option<(String, String)>,
     legacy_fork: Option<(String, f64)>,
     latest_event: Option<f64>,
     emitter: String,
@@ -286,8 +301,14 @@ impl LocalUsageReader {
         let mut history = UsageHistory::load(&self.history_path)?;
         if service == "codex" {
             history.codex_fork_replays.clear();
-        } else if self.history_loaded {
-            history.codex_fork_replays.clone_from(&self.history.codex_fork_replays);
+            if self.history_loaded {
+                history.antigravity_import_times.clone_from(&self.history.antigravity_import_times);
+            }
+        } else {
+            history.antigravity_import_times.clear();
+            if self.history_loaded {
+                history.codex_fork_replays.clone_from(&self.history.codex_fork_replays);
+            }
         }
         history.records.supported.retain(|_, record| record.service != service);
         history.records.other
@@ -321,6 +342,48 @@ impl LocalUsageReader {
         if service == "codex" { self.cache.clear(); }
         else { self.antigravity.clear_cache(); }
         Ok(())
+    }
+
+    pub fn import_antigravity(&mut self, root: &Path) -> Result<AntigravityImportResult, String> {
+        if !self.history_loaded {
+            self.history = UsageHistory::load(&self.history_path)?;
+            self.history_loaded = true;
+        }
+        let scan = crate::antigravity_usage::AntigravityUsageReader::read_instance(root)?;
+        let mut result = AntigravityImportResult { warnings: scan.warnings, ..Default::default() };
+        if scan.records.is_empty() {
+            return Ok(result);
+        }
+        let mut known = self.antigravity.known_sessions()?;
+        known.extend(self.history.records.supported.values()
+            .filter(|record| record.service == "antigravity").map(|record| record.session.clone()));
+        let mut imported = scan.source_times;
+        imported.retain(|session, _| {
+            if known.contains(session) {
+                result.skipped_sessions.push(session.clone());
+                return false;
+            }
+            if scan.ambiguous_sessions.contains(session) {
+                result.warnings.push(format!(
+                    "Antigravity：会话 {session} 的生成索引与步骤无法对应，已跳过整个会话。"
+                ));
+                return false;
+            }
+            true
+        });
+        if imported.is_empty() {
+            return Ok(result);
+        }
+        let mut history = self.history.clone();
+        for record in scan.records.into_iter().filter(|record| imported.contains_key(&record.session)) {
+            history.records.supported.insert(record.id.clone(), record);
+            result.imported_records += 1;
+        }
+        history.antigravity_import_times.extend(imported);
+        write_json_atomic(&self.history_path, &history)?;
+        self.history = history;
+        self.history_dirty = false;
+        Ok(result)
     }
     pub fn scan(&mut self, rescan: bool) -> UsageScan {
         if rescan {
@@ -380,6 +443,9 @@ impl LocalUsageReader {
             if let Some((segment, thread)) = &saved.continuation {
                 continuations.insert(segment.clone(), thread.clone());
             }
+            if let Some((child, parent)) = &saved.thread_parent {
+                result.codex_thread_parents.insert(child.clone(), parent.clone());
+            }
             for record in &saved.records {
                 let replayed = self.history.codex_fork_replays.get(&record.usage.id)
                     .is_some_and(|dates| dates.contains(&record.usage.date));
@@ -396,7 +462,13 @@ impl LocalUsageReader {
                 }
             }
         }
-        let antigravity = self.antigravity.scan(rescan);
+        let antigravity = self.antigravity.scan(rescan, &self.history.antigravity_import_times, &records);
+        for (session, modified) in antigravity.source_times {
+            if let Some(previous) = self.history.antigravity_import_times.get_mut(&session) {
+                *previous = modified;
+                self.history_dirty = true;
+            }
+        }
         result.file_count += antigravity.file_count;
         result.warnings.extend(antigravity.warnings);
         for id in antigravity.replaced_ids {
@@ -728,6 +800,7 @@ fn parse_file(
             emitter: session.clone(),
             session,
             continuation: None,
+            thread_parent: None,
             legacy_fork: None,
             latest_event: None,
             project: String::new(),
@@ -800,6 +873,7 @@ fn parse_file(
         invalid_lines: invalid,
         complete_through: context.latest_event.filter(|_| complete_tail),
         continuation: context.continuation,
+        thread_parent: context.thread_parent,
         offset,
         complete_record_count,
         complete_invalid_lines,
@@ -879,6 +953,15 @@ impl ParseContext {
                     && thread == self.emitter
                 {
                     self.continuation = Some((filename_id.into(), thread.into()));
+                }
+                // session_id may be shared across a family; only the header's own id identifies the child.
+                let thread = self.continuation.as_ref().map_or(self.session.as_str(), |(_, thread)| thread);
+                if payload.get("id").and_then(Value::as_str) == Some(thread) && !thread.is_empty() {
+                    self.thread_parent = payload.get("source")
+                        .and_then(|source| source.pointer("/subagent/thread_spawn/parent_thread_id"))
+                        .and_then(Value::as_str)
+                        .filter(|parent| !parent.trim().is_empty() && *parent != thread)
+                        .map(|parent| (thread.to_owned(), parent.to_owned()));
                 }
                 self.saw_meta = true;
             }

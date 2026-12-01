@@ -14,7 +14,13 @@ import UsageRecordDialog from './UsageRecordDialog.vue'
 
 const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string }>()
 const total = computed(() => summarize(props.records))
-const selected = ref<UsageRecord | null>(null)
+const selectedId = ref<string | null>(null)
+const selected = computed(() => selectedId.value ? props.records.find(record => record.id === selectedId.value) : undefined)
+let recordButton: HTMLButtonElement | null = null
+function openRecord(record: UsageRecord, event: MouseEvent) {
+  recordButton = event.currentTarget as HTMLButtonElement
+  selectedId.value = record.id
+}
 interface Column {
   id: string; label: string; width: number; min: number; numeric?: boolean; optional?: boolean
   value: (record: UsageRecord) => string; title?: (record: UsageRecord) => string
@@ -88,10 +94,10 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
 <template>
   <div class="record-table-content">
     <div v-if="!showIdentity" class="detail-toolbar"><slot name="toolbar" /><div class="heading-actions"><span class="muted">{{ t('可选列') }}</span><DetailColumnsMenu :selected="state.settings.detailColumns" /></div></div>
-    <div ref="tableScroll" class="table-scroll"><table class="detail-table" :style="{ width: `${tableWidth}px`, minWidth: widths.model === undefined ? '100%' : undefined }"><colgroup><col v-for="column in columns" :key="column.id" :style="{ width: column.id === 'model' && widths.model === undefined ? undefined : `${widths[column.id] ?? column.width}px` }" /></colgroup><thead><tr><th v-for="column in columns" :key="column.id" :class="{ number: column.numeric }" :aria-sort="column.sortValue ? sort === column.id ? direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined"><TableSortButton v-if="column.sortValue" :label="column.label" :active="sort === column.id" :direction="direction" @click="selectSort(column)" /><template v-else>{{ column.label }}</template><span class="column-resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('调整{column}列宽', { column: column.label })" :aria-valuenow="Math.round(widths[column.id] ?? column.width)" :aria-valuemin="column.min" :aria-valuemax="800" @pointerdown.prevent="resizeColumn($event, column)" @keydown.left.prevent="stepColumn($event, column, -10)" @keydown.right.prevent="stepColumn($event, column, 10)" /></th></tr></thead><tbody><tr v-for="record in pageRows" :key="record.id"><td v-for="column in columns" :key="column.id" :class="{ number: column.numeric, 'model-cell': column.id === 'model' }" :title="column.title ? column.title(record) : column.value(record)"><button v-if="column.id === 'time'" class="record-link" :aria-label="t('查看 {time} 的用量记录', { time: dateText(record.date, true) })" @click="selected = record">{{ column.value(record) }}<ChevronRight :size="12" /></button><template v-else>{{ column.value(record) }}</template></td></tr></tbody></table></div>
+    <div ref="tableScroll" class="table-scroll"><table class="detail-table" :style="{ width: `${tableWidth}px`, minWidth: widths.model === undefined ? '100%' : undefined }"><colgroup><col v-for="column in columns" :key="column.id" :style="{ width: column.id === 'model' && widths.model === undefined ? undefined : `${widths[column.id] ?? column.width}px` }" /></colgroup><thead><tr><th v-for="column in columns" :key="column.id" :class="{ number: column.numeric }" :aria-sort="column.sortValue ? sort === column.id ? direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined"><TableSortButton v-if="column.sortValue" :label="column.label" :active="sort === column.id" :direction="direction" @click="selectSort(column)" /><template v-else>{{ column.label }}</template><span class="column-resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('调整{column}列宽', { column: column.label })" :aria-valuenow="Math.round(widths[column.id] ?? column.width)" :aria-valuemin="column.min" :aria-valuemax="800" @pointerdown.prevent="resizeColumn($event, column)" @keydown.left.prevent="stepColumn($event, column, -10)" @keydown.right.prevent="stepColumn($event, column, 10)" /></th></tr></thead><tbody><tr v-for="record in pageRows" :key="record.id"><td v-for="column in columns" :key="column.id" :class="{ number: column.numeric, 'model-cell': column.id === 'model' }" :title="column.title ? column.title(record) : column.value(record)"><button v-if="column.id === 'time'" class="record-link" :aria-label="t('查看 {time} 的用量记录', { time: dateText(record.date, true) })" @click="openRecord(record, $event)">{{ column.value(record) }}<ChevronRight :size="12" /></button><template v-else>{{ column.value(record) }}</template></td></tr></tbody></table></div>
     <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="records.length" />
     <div v-if="!records.length" class="empty-state">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('没有匹配的记录') }}</div>
-    <UsageRecordDialog v-if="selected" :record="selected" :state="state" @close="selected = null" />
+    <UsageRecordDialog v-if="selected" :record="selected" :state="state" @close="selectedId = null" @restore-focus="(recordButton?.isConnected ? recordButton : tableScroll?.querySelector<HTMLButtonElement>('.record-link'))?.focus()" />
   </div>
 </template>
 <style scoped>

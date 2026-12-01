@@ -87,10 +87,24 @@ pub struct CostBreakdown {
     pub multiplier: Option<Decimal>,
     pub components: Vec<CostComponent>,
     pub total: Option<Decimal>,
+    pub unpriced_reason: Option<UnpricedReason>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnpricedReason {
+    UnknownModel,
+    MissingTokens,
+    UnknownCacheDuration,
+    UnsupportedTier,
+    MissingRates,
+    MissingLongContextRates,
+    MissingMultiplier,
 }
 
 fn cost_breakdown(record: &UsageRecord, price: Option<&ModelPricing>) -> CostBreakdown {
-    let price = price.filter(|price| record.service == price.service && record.model != "unknown");
+    let unknown_model = matches!(record.model.trim(), "" | "unknown" | "未知模型");
+    let price = price.filter(|price| record.service == price.service && !unknown_model);
     let incoming = record.tokens.input + record.tokens.cached + record.tokens.cache_write;
     let threshold = price.and_then(|price| price.context_threshold);
     let long_context = threshold.is_some_and(|threshold| incoming > threshold);
@@ -102,13 +116,17 @@ fn cost_breakdown(record: &UsageRecord, price: Option<&ModelPricing>) -> CostBre
         }
     });
     let multiplier = if record.service == "antigravity" {
-        Some(Decimal::ONE)
+        Ok(Decimal::ONE)
     } else {
         match record.service_tier.as_str() {
-            "standard" | "default" | "auto" => Some(Decimal::ONE),
-            "fast" | "priority" => price.and_then(|price| price.fast_multiplier),
-            "ultrafast" => price.and_then(|price| price.ultrafast_multiplier),
-            _ => None,
+            "standard" | "default" | "auto" => Ok(Decimal::ONE),
+            "fast" | "priority" => price
+                .and_then(|price| price.fast_multiplier)
+                .ok_or(UnpricedReason::MissingMultiplier),
+            "ultrafast" => price
+                .and_then(|price| price.ultrafast_multiplier)
+                .ok_or(UnpricedReason::MissingMultiplier),
+            _ => Err(UnpricedReason::UnsupportedTier),
         }
     };
     let parts = [
@@ -153,25 +171,25 @@ fn cost_breakdown(record: &UsageRecord, price: Option<&ModelPricing>) -> CostBre
         .collect();
     // Preserve the existing order: sum Decimal components, then apply the tier multiplier.
     let base_total: Option<Decimal> = components.iter().map(|component| component.amount).sum();
-    let total = rates
-        .filter(|rates| {
-            [
-                rates.input,
-                rates.output,
-                rates.cached,
-                rates.cache_write,
-                rates.cache_write_long,
-            ]
-            .iter()
-            .any(Option::is_some)
+    let cost = if unknown_model {
+        Err(UnpricedReason::UnknownModel)
+    } else if !record.tokens.complete() {
+        Err(UnpricedReason::MissingTokens)
+    } else if record.service == "antigravity" && record.tokens.cache_write > 0 {
+        Err(UnpricedReason::UnknownCacheDuration)
+    } else {
+        multiplier.and_then(|multiplier| {
+            base_total
+                .filter(|_| components.iter().any(|part| part.rate.is_some()))
+                .map(|total| total * multiplier)
+                .ok_or(if long_context {
+                    UnpricedReason::MissingLongContextRates
+                } else {
+                    UnpricedReason::MissingRates
+                })
         })
-        .filter(|_| {
-            record.tokens.complete()
-                && !(record.service == "antigravity" && record.tokens.cache_write > 0)
-        })
-        .and(base_total)
-        .zip(multiplier)
-        .map(|(total, multiplier)| total * multiplier);
+    };
+    let multiplier = multiplier.ok();
     for component in &mut components {
         let reported = match component.kind {
             "input" => record.tokens.input_reported != Some(false),
@@ -198,7 +216,8 @@ fn cost_breakdown(record: &UsageRecord, price: Option<&ModelPricing>) -> CostBre
         context_threshold: threshold,
         multiplier,
         components,
-        total,
+        total: cost.ok(),
+        unpriced_reason: cost.err(),
     }
 }
 

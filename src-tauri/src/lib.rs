@@ -9,6 +9,7 @@ mod platform;
 mod session_titles;
 mod state;
 mod updates;
+mod usage_export;
 #[cfg(any(target_os = "macos", windows))]
 mod upgrade;
 
@@ -77,6 +78,24 @@ async fn scan_usage(app: AppHandle, rescan: bool, service: Option<String>) -> Re
     }
     monitor::scan_usage(&app, rescan && service.is_none()).await;
     Ok(get_snapshot(app))
+}
+
+#[tauri::command]
+async fn import_antigravity_folder(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<quota_core::AntigravityImportResult>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let language = controller(&app).store.lock().unwrap().snapshot.language();
+    let folder = tauri::async_runtime::spawn_blocking(move || {
+        window.dialog().file().set_parent(&window).set_title(language.text(
+            "选择包含 brain/、conversations/ 或会话数据库的实例目录",
+            "Select the instance folder containing brain/, conversations/, or session databases",
+        )).blocking_pick_folder()
+    }).await.map_err(|error| error.to_string())?;
+    let Some(folder) = folder else { return Ok(None) };
+    let path = folder.into_path().map_err(|error| error.to_string())?;
+    monitor::read_usage(&app, false, Some(path)).await
 }
 
 #[tauri::command]
@@ -385,6 +404,8 @@ pub fn run() {
             get_snapshot,
             get_usage_details,
             usage_cost_detail,
+            usage_export::save_usage_csv,
+            import_antigravity_folder,
             refresh_quota,
             refresh_codex,
             refresh_antigravity,

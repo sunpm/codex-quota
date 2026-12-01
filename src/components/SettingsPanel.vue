@@ -48,6 +48,15 @@ function saveThresholds() {
 const pricingOpen = ref(false)
 const clearOpen = ref(false)
 const historyService = ref<UsageService>(usageService.value === 'antigravity' ? 'antigravity' : 'codex')
+type ImportResult = { importedRecords: number; skippedSessions: string[]; warnings: string[] }
+const importResult = ref<ImportResult | null>(null)
+const importing = ref(false)
+async function importFolder() {
+  importing.value = true
+  const result = await systemCommand<ImportResult | null>('import_antigravity_folder')
+  if (result !== null) importResult.value = result ?? null
+  importing.value = false
+}
 const intervals = [{ value: 30, label: '30 秒' }, { value: 60, label: '1 分钟' }, { value: 120, label: '2 分钟' }, { value: 300, label: '5 分钟' }, { value: 600, label: '10 分钟' }, { value: 1800, label: '30 分钟' }] as const
 const metrics = [{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '估算费用' }, { value: 'records', label: '用量记录数' }, { value: 'hitRate', label: '缓存命中率' }] as const
 const selectedMetrics = computed(() => new Intl.ListFormat(locale.value, { style: 'short', type: 'unit' }).format(metrics.filter(item => props.state.settings.todayMetrics.includes(item.value)).map(item => t(item.label))) || t('不显示'))
@@ -172,8 +181,18 @@ for (const { key } of thresholdFields) {
           <NativeSelectOption value="codex">Codex</NativeSelectOption>
           <NativeSelectOption value="antigravity">Antigravity</NativeSelectOption>
         </NativeSelect>
-        <Button variant="outline" size="sm" :disabled="state.usage.refreshing" @click="execute('scan_usage', { rescan: true, service: historyService })">{{ t('重新扫描 {service}', { service: serviceName(historyService) }) }}</Button>
+        <Button v-if="historyService === 'antigravity'" variant="outline" size="sm" :disabled="importing || state.usage.refreshing || isPreview" :title="isPreview ? backendText('请在 Codex Quota 桌面应用中操作。') : undefined" @click="importFolder">{{ t('从目录导入…') }}</Button>
+        <Button variant="outline" size="sm" :disabled="state.usage.refreshing || importing" @click="execute('scan_usage', { rescan: true, service: historyService })">{{ t('重新扫描 {service}', { service: serviceName(historyService) }) }}</Button>
         <Button variant="outline" size="sm" @click="clearOpen = true">{{ t('清除已保存历史…') }}</Button>
+      </div>
+      <div v-if="historyService === 'antigravity' && importResult" class="usage-scan-result" role="status">
+        <p v-if="importResult.importedRecords">{{ t('已导入 {count} 条记录', { count: importResult.importedRecords.toLocaleString(locale) }) }}</p>
+        <details v-if="importResult.skippedSessions.length" class="import-overlaps">
+          <summary>{{ t('已跳过 {count} 个重叠会话', { count: importResult.skippedSessions.length.toLocaleString(locale) }) }}</summary>
+          <ul><li v-for="session in importResult.skippedSessions" :key="session"><code>{{ session }}</code></li></ul>
+        </details>
+        <p v-if="!importResult.importedRecords && !importResult.skippedSessions.length && !importResult.warnings.length">{{ t('未找到支持的用量记录。') }}</p>
+        <ul v-if="importResult.warnings.length" class="usage-scan-warnings"><li v-for="warning in importResult.warnings" :key="warning">{{ backendText(warning) }}</li></ul>
       </div>
       <details class="usage-scan">
         <summary>{{ t('最近扫描结果（Codex 与 Antigravity）') }}</summary>

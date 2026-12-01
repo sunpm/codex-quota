@@ -6,7 +6,7 @@ const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail:
   {
     model: 'gpt-6.1-sol', tier: 'standard',
     tokens: { input: 2100, output: 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
-    detail: { pricingModel: 'gpt-6.1-sol', longContext: false, contextThreshold: null, multiplier: '1', total: '0.02535', components: [
+    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-sol', longContext: false, contextThreshold: null, multiplier: '1', total: '0.02535', components: [
       { kind: 'input', tokens: 2100, rate: '2.5', amount: '0.00525' },
       { kind: 'output', tokens: 1200, rate: '15', amount: '0.018' },
       { kind: 'cached', tokens: 8400, rate: '0.25', amount: '0.0021' },
@@ -17,7 +17,7 @@ const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail:
   {
     model: 'gpt-6.1-terra', tier: 'fast',
     tokens: { input: 200000, output: 1200, cached: 10000, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
-    detail: { pricingModel: 'gpt-6.1-terra', longContext: true, contextThreshold: 200000, multiplier: '2', total: '2.082', components: [
+    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-terra', longContext: true, contextThreshold: 200000, multiplier: '2', total: '2.082', components: [
       { kind: 'input', tokens: 200000, rate: '5', amount: '2' },
       { kind: 'output', tokens: 1200, rate: '30', amount: '0.072' },
       { kind: 'cached', tokens: 10000, rate: '0.5', amount: '0.01' },
@@ -28,7 +28,7 @@ const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail:
   {
     model: 'gpt-6-luna', tier: 'standard',
     tokens: { input: 2100, output: 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
-    detail: { pricingModel: 'gpt-6-luna', longContext: false, contextThreshold: null, multiplier: '1', total: null, components: [
+    detail: { unpricedReason: 'missingRates', pricingModel: 'gpt-6-luna', longContext: false, contextThreshold: null, multiplier: '1', total: null, components: [
       { kind: 'input', tokens: 2100, rate: '2.5', amount: '0.00525' },
       { kind: 'output', tokens: 1200, rate: null, amount: null },
       { kind: 'cached', tokens: 8400, rate: '0.25', amount: '0.0021' },
@@ -40,7 +40,7 @@ const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail:
 export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
   if (record.service === 'codex') return usageExamples.find(example => example.model === record.model)!.detail
   const unknown = record.model === 'unknown'
-  return { pricingModel: unknown ? null : record.model, longContext: false, contextThreshold: null, multiplier: '1', total: record.cost, components: [
+  return { unpricedReason: unknown ? 'unknownModel' : record.tokens.outputReported === false ? 'missingTokens' : null, pricingModel: unknown ? null : record.model, longContext: false, contextThreshold: null, multiplier: '1', total: record.cost, components: [
     { kind: 'input', tokens: 2100, rate: unknown ? null : '0.75', amount: unknown ? null : '0.001575' },
     { kind: 'output', tokens: record.tokens.output, rate: unknown ? null : '3.75', amount: unknown || record.tokens.outputReported === false ? null : '0.0045' },
     { kind: 'cached', tokens: 8400, rate: unknown ? null : '0.075', amount: unknown ? null : '0.00063' },
@@ -55,7 +55,7 @@ export function emptySnapshot(): AppSnapshot {
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
     antigravity: { groups: [], error: null, lastSuccess: null, refreshing: false, requiresAction: false },
     antigravityAnnouncements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
-    usage: { records: [], projectRoots: {}, sessionTitles: {}, warnings: [], scannedAt: null, fileCount: 0, refreshing: false, source: '' },
+    usage: { records: [], projectRoots: {}, sessionTitles: {}, codexThreadParents: {}, warnings: [], scannedAt: null, fileCount: 0, refreshing: false, source: '' },
     prices: [], priceDate: '', updatingPrices: false, priceUpdateError: null, version, platform: 'preview', update: { status: 'idle', version: null, notes: null, error: null, progress: null, canInstall: false }, installedReleaseNotes: null, notificationGuideShown: false,
   }
 }
@@ -79,7 +79,7 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
     const unknown = i % 3 === 0, incomplete = i % 3 === 2
     records.push({ ...base, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
   }
-  state.usage = { records, projectRoots: {}, sessionTitles, warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
+  state.usage = { records, projectRoots: {}, sessionTitles, codexThreadParents: { 'sample-0-1': 'sample-0-0', 'sample-0-2': 'sample-0-1' }, warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
   if (scanScene === 'unscanned' || scanScene === 'first-failure' || scanScene === 'empty') {
     state.usage.records = []
     state.usage.sessionTitles = {}
@@ -121,7 +121,9 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   state.quota.lastSuccess = now
   state.quota.credits = { kind: 'balance', balance: '125.5' }
   state.quota.resetCredits = { availableCount: 3, credits: [2400, 64800, 360000].map((remaining, index) => ({ id: `sample-credit-${index}`, resetType: 'codexRateLimits', status: 'available', expiresAt: now + remaining })) }
-  state.prices = Object.values(officialPrices)
+  state.prices = Object.values(officialPrices).map(price => price.service === 'codex' && price.model === 'gpt-6-luna'
+    ? { ...price, rates: { ...price.rates, input: '2.5', cached: '0.25', output: null } }
+    : price)
   state.prices.push({ model: 'unknown', service: 'antigravity', rates: { input: null, output: null, cached: null, cacheWrite: null, cacheWriteLong: null }, contextThreshold: null, longContextRates: null, fastMultiplier: null, ultrafastMultiplier: null })
   // Explicit offline scenes exercise the displayed states without starting a local CLI.
   if (quotaScene === 'individual-limit') {

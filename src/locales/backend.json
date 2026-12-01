@@ -1,4 +1,8 @@
 {
+  "无法保存 CSV 文件：{error}": "Could not save the CSV file: {error}",
+  "Antigravity：会话 {session} 的生成索引与步骤无法对应，已跳过整个会话。": "Antigravity skipped session {session} because its generation indices could not be matched to its steps.",
+  "Antigravity：{count} 个默认目录会话与导入历史的对应关系不完整，已保留原记录。": "Antigravity kept the imported records for {count} sessions because the default sources could not be fully matched.",
+  "当前无法导入，请在用量扫描结束后重试。": "Import is unavailable. Try again after the usage scan finishes.",
   "请在 Codex Quota 桌面应用中操作。": "Open the Codex Quota desktop app to use this feature.",
   "价格数据无效，已保留原有价格。": "Invalid pricing data. Your previous prices were kept.",
   "Antigravity：同一步骤的副本计数不同，采用最近修改的来源；统计可能不完整。": "Antigravity found conflicting counts in copies of the same step. The most recently modified source was used. Totals may be incomplete.",

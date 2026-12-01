@@ -545,29 +545,44 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
 }
 
 pub async fn scan_usage(app: &AppHandle, rescan: bool) {
+    let _ = read_usage(app, rescan, None).await;
+}
+
+pub async fn read_usage(
+    app: &AppHandle,
+    rescan: bool,
+    import_root: Option<PathBuf>,
+) -> Result<Option<quota_core::AntigravityImportResult>, String> {
     let state = controller(app);
     let codex_home = state.codex_home.clone();
     {
         let mut store = state.store.lock().unwrap();
         if state.preview || store.snapshot.usage.refreshing {
-            return;
+            return if import_root.is_some() {
+                Err("当前无法导入，请在用量扫描结束后重试。".into())
+            } else {
+                Ok(None)
+            };
         }
         store.snapshot.usage.refreshing = true;
     }
     state.emit(app);
     let reader = state.reader.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
-        let scan = reader.lock().unwrap().scan(rescan);
+        let mut reader = reader.lock().unwrap();
+        let imported = import_root.map(|root| reader.import_antigravity(&root)).transpose()?;
+        let scan = reader.scan(rescan);
+        drop(reader);
         let (mut titles, warnings) = crate::session_titles::read(&codex_home);
         let sessions: std::collections::BTreeSet<_> = scan.records.iter().filter(|record| record.service == "codex").map(|record| &record.session).collect();
         titles.retain(|session, _| sessions.contains(session));
-        (scan, titles, warnings)
+        Ok((scan, titles, warnings, imported))
     }).await;
-    {
+    let result = {
         let mut store = state.store.lock().unwrap();
         store.snapshot.usage.refreshing = false;
         match scan {
-            Ok((scan, titles, title_warnings)) => {
+            Ok(Ok((scan, titles, title_warnings, imported))) => {
                 let changed = store.usage_details.records.len() != scan.records.len()
                     || !store
                         .usage_details
@@ -580,11 +595,13 @@ pub async fn scan_usage(app: &AppHandle, rescan: bool) {
                     store.reprice();
                 } else if store.usage_details.project_roots != scan.project_roots
                     || store.usage_details.session_titles != titles
+                    || store.usage_details.codex_thread_parents != scan.codex_thread_parents
                 {
                     store.snapshot.usage.revision += 1;
                 }
                 store.usage_details.project_roots = scan.project_roots;
                 store.usage_details.session_titles = titles;
+                store.usage_details.codex_thread_parents = scan.codex_thread_parents;
                 store.snapshot.usage.warnings = scan.warnings;
                 store.snapshot.usage.warnings.extend(title_warnings);
                 if let Some(error) = scan.history_error {
@@ -592,11 +609,18 @@ pub async fn scan_usage(app: &AppHandle, rescan: bool) {
                 }
                 store.snapshot.usage.file_count = scan.file_count;
                 store.snapshot.usage.scanned_at = Some(now());
+                Ok(imported)
             }
-            Err(_) => store.snapshot.usage.warnings = vec!["用量扫描未完成，请重新扫描。".into()],
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                let error = "用量扫描未完成，请重新扫描。";
+                store.snapshot.usage.warnings = vec![error.into()];
+                Err(error.into())
+            }
         }
-    }
+    };
     state.emit(app);
+    result
 }
 
 fn retry_after(response: &reqwest::Response) -> Option<f64> {

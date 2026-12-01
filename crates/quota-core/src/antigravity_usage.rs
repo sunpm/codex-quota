@@ -17,6 +17,9 @@ use std::{
 pub(crate) struct Scan {
     pub records: Vec<UsageRecord>,
     pub replaced_ids: Vec<String>,
+    confirmed_replacements: BTreeSet<String>,
+    pub ambiguous_sessions: BTreeSet<String>,
+    pub source_times: BTreeMap<String, SystemTime>,
     pub warnings: Vec<String>,
     pub file_count: usize,
 }
@@ -41,7 +44,7 @@ fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
 }
 
 pub(crate) struct AntigravityUsageReader {
-    roots: [PathBuf; 3],
+    roots: Vec<PathBuf>,
     t3_home: Option<PathBuf>,
     cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Scan)>,
 }
@@ -49,7 +52,8 @@ pub(crate) struct AntigravityUsageReader {
 impl AntigravityUsageReader {
     pub fn new(home: PathBuf, t3_home: Option<PathBuf>) -> Self {
         Self {
-            roots: ["antigravity-cli", "antigravity", "antigravity-acp"].map(|dir| home.join(dir)),
+            roots: ["antigravity-cli", "antigravity", "antigravity-acp"]
+                .iter().map(|dir| home.join(dir)).collect(),
             t3_home,
             cache: HashMap::new(),
         }
@@ -60,7 +64,7 @@ impl AntigravityUsageReader {
     }
 
     fn scan_roots(&self, unreadable: &mut usize) -> Vec<PathBuf> {
-        let mut roots = self.roots.to_vec();
+        let mut roots = self.roots.clone();
         let Some(home) = &self.t3_home else {
             return roots;
         };
@@ -78,38 +82,43 @@ impl AntigravityUsageReader {
         roots
     }
 
-    pub fn scan(&mut self, rescan: bool) -> Scan {
+    pub fn known_sessions(&self) -> Result<BTreeSet<String>, String> {
+        let mut unreadable = 0;
+        let sessions = self.scan_roots(&mut unreadable).iter()
+            .flat_map(|root| session_names(root, &mut unreadable)).collect();
+        if unreadable > 0 {
+            return Err(format!("Antigravity：{unreadable} 处数据无法读取，统计不完整。"));
+        }
+        Ok(sessions)
+    }
+
+    pub fn read_instance(root: &Path) -> Result<Scan, String> {
+        fs::read_dir(root).map_err(|error| error.to_string())?;
+        let mut reader = Self {
+            roots: vec![root.to_owned()],
+            t3_home: None,
+            cache: HashMap::new(),
+        };
+        Ok(reader.scan(false, &BTreeMap::new(), &BTreeMap::new()))
+    }
+
+    pub fn scan(
+        &mut self,
+        rescan: bool,
+        imported: &BTreeMap<String, SystemTime>,
+        saved: &BTreeMap<String, UsageRecord>,
+    ) -> Scan {
         if rescan {
             self.clear_cache();
         }
         let mut result = Scan::default();
         let mut candidates = Vec::new();
+        let mut imported_copies = BTreeMap::new();
+        let mut unmatched = BTreeSet::new();
         let mut alive = BTreeSet::new();
         let mut unreadable = 0;
         for root in self.scan_roots(&mut unreadable) {
-            let mut sessions = BTreeSet::new();
-            for directory in [root.join("brain"), root.join("conversations"), root.clone()] {
-                for (kind, entry) in directory_entries(&directory, &mut unreadable) {
-                    let path = entry.path();
-                    if directory == root.join("brain") && kind.is_dir() {
-                        sessions.insert(entry.file_name().to_string_lossy().into_owned());
-                    } else if kind.is_file()
-                        && path.extension().is_some_and(|ext| ext == "db")
-                        && path
-                            .file_name()
-                            .is_none_or(|name| name != "conversation_summaries.db")
-                    {
-                        if let Some(id) = path
-                            .file_stem()
-                            .and_then(|v| v.to_str())
-                            .filter(|id| crate::usage::is_uuid(id))
-                        {
-                            sessions.insert(id.into());
-                        }
-                    }
-                }
-            }
-            for session in sessions {
+            for session in session_names(&root, &mut unreadable) {
                 let transcript = root
                     .join("brain")
                     .join(&session)
@@ -156,16 +165,37 @@ impl AntigravityUsageReader {
                     }
                     scan
                 };
-                candidates.push((modified, scan));
+                result.file_count += scan.file_count;
+                result.warnings.extend(scan.warnings.iter().cloned());
+                if let Some(previous) = imported.get(&session) {
+                    // A later default copy can take over only as one confirmed, complete snapshot.
+                    if modified <= *previous {
+                        continue;
+                    }
+                    if !covers_imported_session(&session, &scan, saved) {
+                        unmatched.insert(session);
+                    } else if imported_copies.get(&session).is_none_or(|(time, _, _)| modified > *time) {
+                        imported_copies.insert(session.clone(), (modified, session, scan));
+                    }
+                } else {
+                    candidates.push((modified, session, scan));
+                }
             }
         }
         self.cache.retain(|path, _| alive.contains(path));
-        candidates.sort_by_key(|(modified, _)| *modified);
+        let count = unmatched.iter().filter(|session| !imported_copies.contains_key(*session)).count();
+        if count > 0 {
+            result.warnings.push(format!("Antigravity：{count} 个默认目录会话与导入历史的对应关系不完整，已保留原记录。"));
+        }
+        candidates.extend(imported_copies.into_values());
+        candidates.sort_by_key(|(modified, _, _)| *modified);
         let mut records: BTreeMap<String, UsageRecord> = BTreeMap::new();
-        for (_, scan) in candidates {
-            result.file_count += scan.file_count;
-            result.warnings.extend(scan.warnings);
+        for (modified, session, scan) in candidates {
+            if !scan.records.is_empty() {
+                result.source_times.insert(session, modified);
+            }
             result.replaced_ids.extend(scan.replaced_ids);
+            result.ambiguous_sessions.extend(scan.ambiguous_sessions);
             for mut record in scan.records {
                 if let Some(old) = records.get(&record.id) {
                     if old.tokens.complete()
@@ -201,6 +231,37 @@ impl AntigravityUsageReader {
         result.warnings.dedup();
         result
     }
+}
+
+fn session_names(root: &Path, unreadable: &mut usize) -> BTreeSet<String> {
+    let mut sessions = BTreeSet::new();
+    let brain = root.join("brain");
+    for directory in [&brain, &root.join("conversations"), root] {
+        for (kind, entry) in directory_entries(directory, unreadable) {
+            if directory == brain && kind.is_dir() {
+                sessions.insert(entry.file_name().to_string_lossy().into_owned());
+            } else if kind.is_file() {
+                let path = entry.path();
+                if path.extension().is_some_and(|ext| ext == "db") {
+                    if let Some(id) = path.file_stem().and_then(|id| id.to_str()).filter(|id| crate::usage::is_uuid(id)) {
+                        sessions.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    sessions
+}
+
+fn covers_imported_session(session: &str, scan: &Scan, saved: &BTreeMap<String, UsageRecord>) -> bool {
+    if scan.records.is_empty() || !scan.warnings.is_empty() || scan.ambiguous_sessions.contains(session) {
+        return false;
+    }
+    let prefix = format!("antigravity:v2:{session}:");
+    let current: BTreeSet<_> = scan.records.iter().map(|record| &record.id).collect();
+    saved.range(prefix.clone()..).take_while(|(id, _)| id.starts_with(&prefix))
+        .filter(|(_, record)| record.session == session)
+        .all(|(id, _)| current.contains(id) || scan.confirmed_replacements.contains(id))
 }
 
 fn directory_entries<'a>(
@@ -295,6 +356,7 @@ fn read_session(
     invalid += native.invalid;
     let mut selected_model = None;
     let mut records = native.records;
+    let mut has_jsonl_only_steps = false;
     for (step, row) in rows {
         if row.kind == "USER_INPUT" {
             if let Some(content) = row.content.as_deref() {
@@ -377,7 +439,12 @@ fn read_session(
             estimated_first_token: old.and_then(|r| r.estimated_first_token),
             cost: None,
         };
+        has_jsonl_only_steps |= old.is_none();
         records.insert(key, record);
+    }
+    // A JSONL-only step may describe the same generation as an unlinked SQLite row.
+    if has_jsonl_only_steps && records.keys().any(|id| id.starts_with("g:")) {
+        scan.ambiguous_sessions.insert(session.to_owned());
     }
     let prefix = format!("antigravity:v2:{session}:");
     for (key, mut record) in records {
@@ -391,6 +458,8 @@ fn read_session(
         .into_iter()
         .map(|index| format!("{prefix}g:{index}"))
         .collect();
+    scan.confirmed_replacements = native.completed_generations.into_iter()
+        .map(|index| format!("{prefix}g:{index}")).collect();
     let missing = scan.records.iter().filter(|r| !r.tokens.complete()).count();
     if missing > 0 {
         scan.warnings.push(format!(
@@ -482,6 +551,7 @@ struct Workspace {
 struct NativeSession {
     records: BTreeMap<String, UsageRecord>,
     linked_generations: BTreeSet<u64>,
+    completed_generations: BTreeSet<u64>,
     project: String,
     invalid: usize,
 }
@@ -605,6 +675,9 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
             .map(|(a, b)| a + b)
             .filter(|v| *v > 0.0);
         let key = step.map_or_else(|| format!("g:{index}"), |(step, _)| format!("s:{step}"));
+        if step.is_some() {
+            result.completed_generations.insert(index);
+        }
         result.records.insert(
             key.clone(),
             UsageRecord {

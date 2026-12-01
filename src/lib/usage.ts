@@ -4,7 +4,8 @@ import type { UsageRecord, Metric, CostComponent, QuotaSeries } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
-export const modelName = (model: string) => model === 'unknown' || model === '未知模型' ? t('未知模型') : model
+export const isUnknownModel = (model: string) => model === 'unknown' || model === '未知模型'
+export const modelName = (model: string) => isUnknownModel(model) ? t('未知模型') : model
 export const knownTokens = (record: UsageRecord) => record.tokens.inputReported !== false && record.tokens.outputReported !== false && record.tokens.cachedReported !== false
 
 export function reportedTokenCount(record: UsageRecord, kind: CostComponent['kind']): number | null {
