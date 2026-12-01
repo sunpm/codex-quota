@@ -100,6 +100,7 @@ export default {
   '到期时间未知': 'Expiry unknown',
   '到期明细不完整': 'Some expiry dates are unavailable',
   'Codex 额度消耗趋势': 'Codex quota usage',
+  '查看本周期本机用量': 'View local usage this cycle',
   '查看同期本机用量': 'View local usage',
   '上次读数已过期。': 'Last reading is out of date.',
   '{error} {seconds} 秒后重试。': '{error} Retrying in {seconds}s.',

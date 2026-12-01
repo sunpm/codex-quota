@@ -103,7 +103,7 @@ function navigate(value: Page) {
   if (page.value === value) return
   const returningToQuota = value === 'quota' && chartReturn.value?.page === 'quota'
   if (page.value === 'quota' && value === 'details') quotaChartScroll = pageContent.value?.scrollTop ?? 0
-  if (value === 'overview' || returningToQuota) restoreChartOverview()
+  if ((page.value === 'details' && chartReturn.value?.cycle) || value === 'overview' || returningToQuota) restoreChartOverview()
   if (value === 'quota' && !returningToQuota) {
     quotaChartScroll = 0
     void execute('refresh_quota')

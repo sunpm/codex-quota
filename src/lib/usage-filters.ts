@@ -20,7 +20,9 @@ interface UsageFilters {
   end: string
 }
 
-export function parseUsageDateTime(value: string): number | null {
+export function parseUsageDateTime(value: string, original?: number): number | null {
+  // A local time occurs twice when clocks fall back. Keep the observed instant until edited.
+  if (original !== undefined && value === dateTimeKey(new Date(original * 1000), true)) return original
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:[0-5]\d(\.\d{1,3})?)?$/.test(value)) return null
   const date = new Date(value)
   return Number.isFinite(date.getTime()) && dateTimeKey(date) === value.slice(0, 16) ? date.getTime() / 1000 : null
@@ -66,42 +68,71 @@ const options = { writeDefaults: false, serializer: { read: (raw: string) => rea
 // Retain the original session preferences as the shared detail filters.
 const details = useLocalStorage('usage.filters.sessions.v1', { ...initialDefaults }, options)
 const overview = ref<UsageFilters>({ ...initialDefaults })
-export const usageService = useLocalStorage<UsageService | 'all'>('usage.service.v1', 'all', {
+type ServiceFilter = UsageService | 'all'
+const storedService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
   serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },
 })
 export const quotaService = useLocalStorage<QuotaService>('quota.service.v1', 'all', {
   serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },
 })
 // Apply the service reset before restoring the saved chart model.
-watch(usageService, () => { details.value.model = 'all'; overview.value.model = 'all' }, { flush: 'sync' })
+watch(storedService, () => { details.value.model = 'all'; overview.value.model = 'all' }, { flush: 'sync' })
 export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
 export const overviewTrendMetric = ref<Metric>('tokens')
-export const chartReturn = ref<{ page: 'overview' | 'quota'; service: UsageService | 'all'; filters: UsageFilters } | null>(null)
+export const chartReturn = ref<{
+  page: 'overview' | 'quota'
+  service: ServiceFilter
+  filters: UsageFilters
+  cycle?: { from: number; to: number; service: ServiceFilter; details: UsageFilters }
+} | null>(null)
+export const usageService = computed({
+  get: () => chartReturn.value?.cycle?.service ?? storedService.value,
+  set: (service: ServiceFilter) => {
+    const cycle = chartReturn.value?.cycle
+    if (!cycle) storedService.value = service
+    else if (cycle.service !== service) {
+      cycle.service = service
+      cycle.details.model = 'all'
+    }
+  },
+})
 
 export function syncOverviewToDetails(view: 'session' | 'project' = 'session') {
   chartReturn.value = null
   details.value = { ...overview.value, view, search: '' }
 }
 
-export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' = 'overview') {
-  chartReturn.value = { page: source, service: usageService.value, filters: { ...overview.value } }
+export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' | 'quota-cycle' = 'overview') {
+  const filters: UsageFilters = {
+    ...(source === 'quota-cycle' ? details.value : overview.value),
+    view: 'record', period: 'custom', model: source === 'overview' ? overview.value.model : 'all', search: '',
+    start: dateTimeKey(new Date(from * 1000), true), end: dateTimeKey(new Date(to * 1000), true),
+  }
+  chartReturn.value = {
+    page: source === 'overview' ? 'overview' : 'quota', service: usageService.value, filters: { ...overview.value },
+    cycle: source === 'quota-cycle' ? { from, to, service: 'codex', details: filters } : undefined,
+  }
+  if (source === 'quota-cycle') return
   if (source === 'quota') usageService.value = 'codex'
-  details.value = { ...overview.value, view: 'record', period: 'custom', model: source === 'quota' ? 'all' : overview.value.model, search: '', start: dateTimeKey(new Date(from * 1000), true), end: dateTimeKey(new Date(to * 1000), true) }
+  details.value = filters
 }
 
 export function restoreChartOverview() {
   if (!chartReturn.value) return
-  usageService.value = chartReturn.value.service
-  overview.value = { ...chartReturn.value.filters }
+  if (!chartReturn.value.cycle) {
+    usageService.value = chartReturn.value.service
+    overview.value = { ...chartReturn.value.filters }
+  }
   chartReturn.value = null
 }
 
 export function useUsageFilters(page: () => Page) {
   const current = computed({
-    get: () => page() === 'details' ? details.value : overview.value,
+    get: () => page() === 'details' ? chartReturn.value?.cycle?.details ?? details.value : overview.value,
     set: (value: UsageFilters) => {
-      if (page() === 'details') details.value = value
-      else overview.value = value
+      if (page() !== 'details') overview.value = value
+      else if (chartReturn.value?.cycle) chartReturn.value.cycle.details = value
+      else details.value = value
     },
   })
   return toRefs(current)

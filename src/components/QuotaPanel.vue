@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { quotaErrorText, locale, t } from '@/lib/i18n'
-import { RefreshCw } from '@lucide/vue'
+import { ChevronRight, RefreshCw } from '@lucide/vue'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
@@ -44,6 +44,12 @@ const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.
 const quotaWindows = computed(() => props.state.quota.windows.map(window => {
   const { durationMinutes, resetsAt } = window
   const sampledAt = props.state.quota.lastSuccess
+  let cycle = null
+  if (props.state.settings.monitoringEnabled && props.state.quota.error === null && window.bucket === 'codex'
+    && (durationMinutes === 300 || durationMinutes === 10080) && resetsAt !== null && resetsAt > props.now && sampledAt !== null) {
+    const from = resetsAt - durationMinutes * 60
+    if (from < sampledAt && sampledAt < resetsAt) cycle = { from, to: sampledAt }
+  }
   let pace = null
   if (durationMinutes === 10080 && resetsAt !== null && sampledAt !== null) {
     const remaining = (resetsAt - sampledAt) / (durationMinutes * 60) * 100
@@ -55,7 +61,7 @@ const quotaWindows = computed(() => props.state.quota.windows.map(window => {
       pace = { remaining, label: t('均匀应剩 {percent}%', { percent: Math.round(remaining) }), comparison }
     }
   }
-  return { window, pace }
+  return { window, pace, cycle }
 }))
 const chartEnd = computed(() => Math.max(Math.floor(props.now / 60) * 60, props.state.quota.lastSuccess ?? 0))
 const chartStart = computed(() => chartEnd.value - period.value * 3600)
@@ -109,8 +115,10 @@ const quotaCharts = computed(() => history.value.flatMap(series => {
 }))
 function showUsageAt(intervals: UsageInterval[], timeMs: number) {
   const interval = intervals.find(range => range.from * 1000 < timeMs && timeMs <= range.to * 1000)
-  if (!interval) return
-  openChartRecords(interval.from, interval.to, 'quota')
+  if (interval) showQuotaRecords(interval, 'quota')
+}
+function showQuotaRecords(range: { from: number; to: number }, source: 'quota' | 'quota-cycle') {
+  openChartRecords(range.from, range.to, source)
   emit('navigate', 'details')
 }
 </script>
@@ -143,11 +151,11 @@ function showUsageAt(intervals: UsageInterval[], timeMs: number) {
         </div>
         <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? t('正在读取 Codex 额度…') : state.settings.monitoringEnabled ? t('尚无可用额度数据，请确认 Codex 已登录。') : t('暂无额度数据') }}</div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
-          <div v-for="{ window, pace } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
+          <div v-for="{ window, pace, cycle } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
             <div class="quota-label-row">
               <div>
                 <div class="quota-window-title">
-                  <h3>{{ quotaLabel(window.durationMinutes, window.label) }}</h3>
+                  <h3 :id="`quota-window-${window.id}`">{{ quotaLabel(window.durationMinutes, window.label) }}</h3>
                   <span class="quota-daily-usage" :title="t('按本地日期累计该窗口的额度消耗。采样不全时显示已确认的下限，无法确定时显示 —。')">{{ t('今日已用 {used}', { used: dailyUsage[window.id] ?? '—' }) }}</span>
                 </div>
                 <small v-if="window.bucket !== 'codex'">{{ window.name }}</small>
@@ -169,6 +177,9 @@ function showUsageAt(intervals: UsageInterval[], timeMs: number) {
               <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="deadlineTone(window.resetsAt)" />
               <span v-if="window.resetsAt" class="muted">{{ t('重置 · {date}', { date: dateText(window.resetsAt) }) }}</span>
             </div>
+            <Button v-if="cycle" variant="ghost" size="xs" class="mt-1" :aria-describedby="`quota-window-${window.id}`" @click="showQuotaRecords(cycle, 'quota-cycle')">
+              {{ t('查看本周期本机用量') }}<ChevronRight aria-hidden="true" />
+            </Button>
           </div>
         </div>
         <div v-if="state.quota.individualLimit" class="credits section-heading">

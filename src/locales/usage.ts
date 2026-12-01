@@ -126,6 +126,7 @@ export default {
   '统计范围说明': 'About the usage data',
   '包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。': 'Includes usage collected on this device, possibly from several accounts. The current account may have additional usage elsewhere. The range uses local time and includes the start but excludes the end.',
   '返回额度趋势': 'Back to quota trend',
+  '返回额度': 'Back to quota',
   '返回图表': 'Back to chart',
   '总 Tokens': 'Total tokens',
   '上期：{value}': 'Previous: {value}',
