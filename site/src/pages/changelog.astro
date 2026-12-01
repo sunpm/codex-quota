@@ -1,0 +1,28 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { getEntry, render } from 'astro:content'
+
+const history = await getEntry('changelog', 'versions')
+if (!history) throw new Error('缺少 CHANGELOG.md 版本历史')
+const { Content, headings } = await render(history)
+---
+
+<StarlightPage
+  frontmatter={{
+    title: '更新日志',
+    description: '按版本查看 Codex Quota 的新功能、问题修复和历史安装包。',
+    tableOfContents: { maxHeadingLevel: 2 },
+  }}
+  headings={headings}
+>
+  <Content />
+</StarlightPage>
+
+<style>
+  :global(.release-tag-date) {
+    margin-block-start: 0.35rem;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

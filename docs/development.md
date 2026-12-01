@@ -69,9 +69,10 @@ bash scripts/test.sh
 
 ## 官网与使用文档
 
-`site/` 是独立的 Astro + Starlight 静态站点，使用 Node.js 22.23.4+ 和 pnpm 12.11.2+（12.x）。在仓库根目录执行：
+`site/` 是独立的 Astro + Starlight 静态站点，使用 Node.js 22.23.4+ 和 pnpm 12.11.2+（12.x）。在仓库根目录安装桌面前端与官网的锁定依赖，再启动站点。
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm --dir site install --frozen-lockfile
 pnpm --dir site dev
 ```
@@ -80,13 +81,15 @@ pnpm --dir site dev
 
 `main` 上的网站源码、引用的文档和图片或 Pages 工作流变更会触发 `.github/workflows/pages.yml`，构建并发布到 GitHub Pages。也可以从 Actions 手动运行 Pages 工作流。桌面应用沿用独立的构建和发布流程。
 
-首页直接引用 `docs/images/` 中的用量与额度截图。三个下载链接使用 GitHub 最新正式版的固定附件名，命名约定见[升级与发布](updating.md)。修改[使用说明](usage.md)或[首次打开指引](release-notes.md)后，重新构建即可更新网站对应页面。
+首页截图来自 `docs/images/`。网站的 `/demo/` 路由以示例数据运行同一套桌面前端，复用根目录 Vite 配置的插件和路径别名。三个安装包链接使用 GitHub 最新正式版的固定附件名，命名约定见[升级与发布](updating.md)。
+
+`/usage/` 和专题文档从[快速开始](usage.md)及各专题目录的 README 加载。专题 URL 由 frontmatter 的 `slug` 指定。`/install/` 与 GitHub Release 共用[安装说明](release-notes.md)。`/changelog/` 直接渲染仓库[版本历史](../CHANGELOG.md)，用本地 Git 标签提供日期，版本号链接到对应发行页。
 
 ## Codex 低额度提醒（2026-11-13）
 
 低额度判定位于 `quota-core::LowQuotaTracker`，只接收 Codex 成功读取后的已校验窗口。复用现有账号指纹、`SavedState` 原子保存及系统通知通道；先持久化观测和周期去重记录，再发送通知，保存失败不发送。观测基线与已消费周期分开保存，切换开关或修改阈值只重建基线；切换账号不比较不同账号的读数，同时保留仍未到期的各账号周期记录。
 
-`quota.lowNotifications` 控制提醒（默认关闭）。`quota.lowThreshold.fiveHour` 和 `quota.lowThreshold.weekly` 分别对应 300 分钟与 10080 分钟窗口。其他窗口使用 `quota.lowThreshold`。新键缺失时继承该旧键，未配置时用 20%；三项均接受 1–99 的整数百分比。修改阈值只清除对应时长窗口的观测基线。阈值在偏好读取和保存命令各自的入口校验，内部按类型传递。触发规则见[提醒与公开动态](usage.md#提醒与公开动态)。
+`quota.lowNotifications` 控制提醒（默认关闭）。`quota.lowThreshold.fiveHour` 和 `quota.lowThreshold.weekly` 分别对应 300 分钟与 10080 分钟窗口。其他窗口使用 `quota.lowThreshold`。新键缺失时继承该旧键，未配置时用 20%；三项均接受 1–99 的整数百分比。修改阈值只清除对应时长窗口的观测基线。阈值在偏好读取和保存命令各自的入口校验，内部按类型传递。触发规则见[提醒与公开动态](notifications/README.md)。
 
 本次 `bash scripts/test.sh` 的 TypeScript 检查、Vite 构建和本机 Rust 编译通过，保留既有 chunk 大小提示。Chrome 完成一次离线设置关键流程：默认关闭、开启后阈值 `20`、保存 `25` 并切页保留、输入 `100` 被原生校验阻止，以及关闭监测时的禁用状态。Tab、方向键及 Enter 操作通过；默认、聚焦、失焦状态和相邻控件对齐均已观察。界面复用现有 Switch、Button、原生数字输入和主题，未引入设计系统变更。
 

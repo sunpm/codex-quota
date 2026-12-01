@@ -1,15 +1,13 @@
 ---
-import { Image } from 'astro:assets'
-import { TabItem, Tabs } from '@astrojs/starlight/components'
+import { Icon } from '@astrojs/starlight/components'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
-import usage from '../../../docs/images/usage.png'
-import usageDark from '../../../docs/images/usage-dark.png'
-import quota from '../../../docs/images/quota.png'
-import quotaDark from '../../../docs/images/quota-dark.png'
+import Downloads from '../components/Downloads.astro'
 
-const screenshots = [
-  { label: '用量分析', alt: '按模型汇总的 Token 与估算费用，以及每日用量趋势', light: usage, dark: usageDark },
-  { label: '额度监测', alt: 'Codex 与 Antigravity 的剩余额度、重置倒计时，以及 Codex 额度趋势', light: quota, dark: quotaDark },
+const guides = [
+  { title: '用量与明细', detail: '按模型、对话或项目追溯 Token 和估算费用。', href: './usage/analysis/' },
+  { title: '额度监测', detail: '连接 Codex 或 Antigravity，查看额度窗口和重置时间。', href: './usage/quota/' },
+  { title: '提醒与公开动态', detail: '设置低额度、恢复和重置前提醒。', href: './usage/notifications/' },
+  { title: '数据与定价', detail: '核对本机日志来源、缓存计数和模型单价。', href: './usage/data/' },
 ]
 ---
 
@@ -19,27 +17,45 @@ const screenshots = [
   template: 'splash',
   hero: {},
 }}>
-  <figure>
-    <Tabs>
-      {screenshots.map(({ label, alt, light, dark }) => (
-        <TabItem label={label}>
-          <Image class="dark:sl-hidden" src={light} alt={alt} />
-          <Image class="light:sl-hidden" src={dark} alt={alt} />
-        </TabItem>
-      ))}
-    </Tabs>
-    <figcaption>应用截图使用离线示例数据。</figcaption>
-  </figure>
+  <div class="home-content not-content">
+    <section class="download-row" id="downloads" aria-labelledby="download-title">
+      <div>
+        <h2 id="download-title">下载 Codex Quota</h2>
+        <p>macOS 13+ · Windows 10 / 11</p>
+        <a class="more" href="./install/">安装与首次打开<Icon name="right-arrow" /></a>
+      </div>
+      <Downloads />
+    </section>
+    <section class="guide-row" aria-labelledby="guide-title">
+      <div>
+        <h2 id="guide-title">使用指南</h2>
+        <a class="more" href="./usage/">快速开始<Icon name="right-arrow" /></a>
+      </div>
+      <div>
+        <ul>
+          {guides.map(({ title, detail, href }) => (
+            <li><a href={href}><div><strong>{title}</strong><p>{detail}</p></div><Icon name="right-arrow" /></a></li>
+          ))}
+        </ul>
+        <div class="help"><a href="./usage/faq/">常见问题</a><a href="https://github.com/sunpm/codex-quota/issues">反馈问题<Icon name="external" size="0.9rem" /></a></div>
+      </div>
+    </section>
+  </div>
 </StarlightPage>
 
 <style>
-  figure { margin: 0; }
-  figure :global(img) {
-    width: 100%;
-    height: auto;
-    border: 1px solid var(--sl-color-hairline);
-    border-radius: 0.65rem;
-    margin: 0;
-  }
-  figcaption { margin-block-start: 0.75rem; color: var(--sl-color-gray-3); font-size: 0.875rem; }
+  section { border-top: 1px solid var(--sl-color-hairline); display: grid; grid-template-columns: minmax(14rem, 0.82fr) minmax(0, 1.5fr); gap: clamp(2rem, 4vw, 4rem); padding-block: clamp(1.75rem, 4vw, 3.5rem); }
+  .download-row { align-items: center; scroll-margin-block-start: calc(var(--sl-nav-height) + 0.5rem); }
+  h2 { color: var(--sl-color-white); font-size: clamp(1.45rem, 2.3vw, 2rem); line-height: 1.3; letter-spacing: -0.02em; }
+  p { color: var(--sl-color-gray-2); font-size: 0.95rem; line-height: 1.65; }
+  .download-row p { margin-block: 0.5rem 0.25rem; }
+  .more, .help a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; color: var(--sl-color-text-accent); text-underline-offset: 0.23em; }
+  .guide-row ul { list-style: none; padding: 0; margin: 0; }
+  .guide-row li { border-bottom: 1px solid var(--sl-color-hairline); }
+  .guide-row li a { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 1rem 0.25rem; color: var(--sl-color-text-accent); text-decoration: none; }
+  .guide-row li:first-child a { padding-top: 0; }
+  .guide-row li a:hover strong { text-decoration: underline; text-underline-offset: 0.23em; }
+  .guide-row strong { color: var(--sl-color-white); font-size: 1.1rem; }
+  .help { display: flex; gap: 1.5rem; margin-top: 0.5rem; }
+  @media (max-width: 53rem) { section { grid-template-columns: 1fr; gap: 1rem; } }
 </style>

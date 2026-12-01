@@ -15,7 +15,7 @@ import AnnouncementPanel from './AnnouncementPanel.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import DeadlineCountdown from './DeadlineCountdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
-import antigravityIcon from '@/assets/antigravity.svg'
+import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{ state: AppSnapshot; now: number }>()
 const emit = defineEmits<{ navigate: [page: 'details'] }>()

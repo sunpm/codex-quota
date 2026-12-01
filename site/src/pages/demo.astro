@@ -1,0 +1,53 @@
+---
+import { Icon } from '@astrojs/starlight/components'
+
+const home = import.meta.env.BASE_URL.replace(/\/?$/, '/')
+---
+
+<!doctype html>
+<html lang="zh-CN" data-quota-preview>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="用示例数据体验 Codex Quota 的用量分析、逐条明细与额度监测。" />
+    <link rel="icon" href={home + 'favicon.png'} />
+    <title>交互演示 · Codex Quota</title>
+  </head>
+  <body>
+    <header class="demo-header">
+      <a href={home}><Icon name="left-arrow" size="1rem" />返回 Codex Quota 官网</a>
+    </header>
+    <div id="app">
+      <noscript>请开启 JavaScript 以使用交互演示。</noscript>
+    </div>
+    <script>
+      import '../../../src/main'
+    </script>
+  </body>
+</html>
+
+<style>
+  body {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .demo-header {
+    display: flex;
+    padding-inline: 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+  }
+  .demo-header a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .demo-header a:hover { text-decoration: underline; }
+  #app { min-width: 0; overflow: auto; }
+  #app :global(.app-shell) { height: 100%; }
+</style>

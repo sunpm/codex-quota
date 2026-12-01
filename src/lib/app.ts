@@ -5,7 +5,9 @@ import type { AppSnapshot, NotificationStatus, Settings } from '@/types'
 import { emptySnapshot, previewSnapshot } from './preview'
 
 export const isDesktop = isTauri()
-export const isPreview = !isDesktop && new URLSearchParams(location.search).has('preview')
+export const isPreview = !isDesktop && (
+  document.documentElement.hasAttribute('data-quota-preview') || new URLSearchParams(location.search).has('preview')
+)
 export const snapshot = shallowRef<AppSnapshot>(isPreview ? previewSnapshot() : emptySnapshot())
 export const actionError = shallowRef<string | null>(null)
 export const manualUpdateCheck = shallowRef(false)

@@ -1,0 +1,33 @@
+---
+import { Icon } from '@astrojs/starlight/components'
+
+const release = 'https://github.com/sunpm/codex-quota/releases/latest/download/'
+const packages = [
+  { platform: 'macOS', arch: 'Apple Silicon', file: 'CodexQuota-macOS-AppleSilicon.dmg' },
+  { platform: 'macOS', arch: 'Intel', file: 'CodexQuota-macOS-Intel.dmg' },
+  { platform: 'Windows', arch: 'x64', file: 'CodexQuota-Windows-x64-setup.exe' },
+]
+---
+
+<ul class="packages not-content" aria-label="下载安装包">
+  {packages.map(({ platform, arch, file }) => (
+    <li><a href={release + file} aria-label={`下载 ${platform} ${arch} 安装包`}>
+      <span><strong>{platform}</strong>{arch}</span><Icon name="download" size="1.15rem" />
+    </a></li>
+  ))}
+</ul>
+
+<style>
+  .packages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
+  li + li { border-inline-start: 1px solid var(--sl-color-hairline); }
+  a { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; height: 100%; padding: 0.35rem 1.4rem; text-decoration: none; color: var(--sl-color-text-accent); }
+  a:hover, a:focus-visible { background: var(--sl-color-accent-low); }
+  a span { color: var(--sl-color-gray-2); font-size: 0.875rem; }
+  strong { display: block; color: var(--sl-color-white); font-size: 1.125rem; }
+  @media (max-width: 40rem) {
+    .packages { grid-template-columns: 1fr; }
+    li + li { border: 0; border-top: 1px solid var(--sl-color-hairline); }
+    a { padding: 0.7rem 0.25rem; }
+    a span { display: flex; align-items: baseline; gap: 0.6rem; }
+  }
+</style>

@@ -21,7 +21,7 @@ import AnimatedNumber from './AnimatedNumber.vue'
 import UsageComparison from './UsageComparison.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
-import antigravityIcon from '@/assets/antigravity.svg'
+import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{ state: AppSnapshot; page: Page; clock: { now: number; calendar: string } }>()
 const emit = defineEmits<{ navigate: [page: Page] }>()

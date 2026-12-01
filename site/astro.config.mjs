@@ -1,5 +1,6 @@
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
+import desktop from '../vite.config.ts'
 
 export default defineConfig({
   site: 'https://sunpm.github.io',
@@ -14,16 +15,30 @@ export default defineConfig({
       favicon: '/favicon.png',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/sunpm/codex-quota' }],
       sidebar: [
-        { label: '下载', link: '/' },
-        { label: '安装与首次打开', link: '/install/' },
-        { slug: 'usage' },
+        { label: '开始使用', items: [
+          { label: '下载与安装', link: '/install/' },
+          { slug: 'usage' },
+        ] },
+        { label: '使用指南', items: [
+          { slug: 'usage/analysis' },
+          { slug: 'usage/quota' },
+          { slug: 'usage/notifications' },
+          { slug: 'usage/data' },
+        ] },
+        { slug: 'usage/faq' },
+        { label: '更新日志', link: '/changelog/' },
       ],
-      components: { Hero: './src/components/DownloadHero.astro' },
+      components: {
+        Header: './src/components/Header.astro',
+        Hero: './src/components/DownloadHero.astro',
+      },
       customCss: ['./src/theme.css'],
     }),
   ],
   vite: {
-    server: { fs: { allow: ['.', '../docs', '../src-tauri/icons'] } },
+    plugins: desktop.plugins,
+    resolve: desktop.resolve,
+    server: { fs: { allow: ['.', '../docs', '../src-tauri/icons', '../src', '../node_modules', '../package.json', '../crates/quota-core/src/official-pricing.json'] } },
     build: { license: { fileName: 'licenses.md' } },
   },
 })

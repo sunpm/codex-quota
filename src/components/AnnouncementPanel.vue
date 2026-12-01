@@ -4,7 +4,7 @@ import { ArrowUpRight } from '@lucide/vue'
 import type { Announcement, AnnouncementSnapshot } from '@/types'
 import { dateText } from '@/lib/usage'
 import { openExternal } from '@/lib/app'
-import antigravityIcon from '@/assets/antigravity.svg'
+import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{
   feed?: AnnouncementSnapshot

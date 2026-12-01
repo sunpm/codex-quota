@@ -1,8 +1,17 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
-import { Content } from '../../../docs/release-notes.md'
+import Downloads from '../components/Downloads.astro'
+import { Content, getHeadings } from '../../../docs/release-notes.md'
 ---
 
-<StarlightPage frontmatter={{ title: '安装与首次打开', tableOfContents: false }}>
+<StarlightPage
+  frontmatter={{
+    title: '安装与首次打开',
+    description: '选择适合 Mac 或 Windows 的安装包，完成首次启动并从旧版升级。',
+  }}
+  headings={getHeadings()}
+>
+  <Downloads />
+  <a href="https://github.com/sunpm/codex-quota/releases/latest/download/SHA256SUMS.txt">查看安装包 SHA-256 校验值</a>
   <Content />
 </StarlightPage>

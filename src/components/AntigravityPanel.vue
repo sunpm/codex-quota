@@ -6,7 +6,7 @@ import { dateText } from '@/lib/usage'
 import { Button } from '@/components/ui/button'
 import DeadlineCountdown from './DeadlineCountdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
-import antigravityIcon from '@/assets/antigravity.svg'
+import antigravityIcon from '@/assets/antigravity.svg?url'
 
 defineProps<{ state: AppSnapshot; now: number }>()
 const windowLabel = (window: string | null) => window === '5h' ? '五小时额度' : window === 'weekly' ? '周额度' : '额度'

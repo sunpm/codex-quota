@@ -1,29 +1,41 @@
-Codex Quota 支持 Codex 与 Antigravity 的额度监测，以及本机可读取的 Token、会话、项目和 API 等价费用分析。Antigravity 旧加密 `.pb` 不在历史覆盖范围内，费用估算不代表订阅账单。
+## 在 macOS 上安装
 
-适用于 macOS 13+（Apple Silicon / Intel）与 Windows 10 / 11 x64。macOS 使用对应架构的 DMG；Windows 使用 NSIS 安装器，缺少 Microsoft Edge WebView2 Runtime 时由安装器引导安装。
+支持 macOS 13 或更高版本。从苹果菜单打开「关于本机」，按显示的芯片或处理器选择 DMG：
 
-从旧 Swift / Sparkle 版升级：退出旧应用，手动安装一次本版本。设置与用量历史保留；后续版本使用 Tauri 应用内更新。旧版 appcast 不用于安装 Tauri 更新包。
+| 关于本机 | 安装包 |
+| --- | --- |
+| 「芯片」显示 Apple 芯片 | `CodexQuota-macOS-AppleSilicon.dmg` |
+| 「处理器」显示 Intel | `CodexQuota-macOS-Intel.dmg` |
 
-更新包签名不等同于 Apple 公证或 Windows 代码签名。当前发行配置未提供这些平台证书，首次运行时系统可能要求确认来源。
+打开 DMG，将 **Codex Quota** 拖入「应用程序」，再从「应用程序」启动。
 
-**macOS 首次打开被阻止**：如果提示“无法验证开发者”或“Apple 无法检查其是否包含恶意软件”，确认应用来自本仓库后：
+### 首次打开时提示无法验证开发者
 
-1. 打开 DMG，将应用拖入“应用程序”，尝试启动并关闭拦截提示。
-2. 打开“系统设置 → 隐私与安全性”，向下找到该应用，点击“仍要打开”。
-3. 按系统提示确认，再点击“打开”。后续可正常启动。
-
-详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+当前 Mac 安装包未经 Apple 公证。如果系统提示无法验证开发者或无法检查 App，在确认安装包来自[项目发行页](https://github.com/sunpm/codex-quota/releases)后，关闭提示，打开「系统设置 → 隐私与安全性」，找到 Codex Quota 并选择「仍要打开」，再按系统提示确认。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 
 <details>
-<summary>备用方式：通过终端打开</summary>
+<summary>通过终端打开</summary>
 
-确认应用来自本仓库且已放入 `/Applications` 后，在终端执行：
+确认安装包来源后，也可以在终端移除该应用的下载隔离标记并启动。以下命令适用于已将应用拖入「应用程序」的情况。
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Codex Quota.app"
 open "/Applications/Codex Quota.app"
 ```
 
-这只移除该应用的下载隔离标记，不代表已通过 Apple 公证。如果安装在其他目录，请替换命令中的应用路径。
-
 </details>
+
+## 在 Windows 上安装
+
+在 Windows 10 或 11 x64 上，运行 `CodexQuota-Windows-x64-setup.exe`，按提示完成安装。当前安装器未提供 Windows 代码签名，如果系统提示发布者未知，请核对下载来源。缺少 Microsoft Edge WebView2 Runtime 时，安装器会引导安装。
+
+## 第一次查看数据
+
+打开 Codex Quota，在「用量」查看本机已有的 Codex 或 Antigravity 会话记录。查看剩余额度时，前往「设置」，开启所需服务的额度监测。Codex 需要已登录的 Codex CLI。Antigravity 可以选择已同步额度的 IDE、已打开「设置 → 模型」面板的独立桌面 App，或已登录的 Antigravity CLI。
+
+## 更新已有版本
+
+- **跨平台版（0.23 起）** 默认自动检查更新，也可前往「设置 → 软件更新」点击「检查更新」。确认安装后，应用会下载更新并在安装完成后重启。
+- **旧 Mac 版（Swift / Sparkle）** 需要先按 `⌘Q` 退出应用，再手动安装对应芯片的 DMG。新版沿用原有设置和用量历史，之后可在应用内更新。
+
+如果安装或更新仍未完成，可附上系统版本、安装包名称和错误提示[反馈问题](https://github.com/sunpm/codex-quota/issues)。
