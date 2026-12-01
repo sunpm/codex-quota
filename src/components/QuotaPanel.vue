@@ -54,9 +54,9 @@ const quotaWindows = computed(() => props.state.quota.windows.map(window => {
   }
   return { window, pace }
 }))
-const chartNow = computed(() => Math.floor(props.now / 60) * 60)
-const chartEnd = computed(() => Math.max(chartNow.value, props.state.quota.lastSuccess ?? 0))
-const visiblePoints = (series: QuotaSeries) => series.points.filter(point => point.date >= chartNow.value - period.value * 3600 && point.date <= chartEnd.value)
+const chartEnd = computed(() => Math.max(Math.floor(props.now / 60) * 60, props.state.quota.lastSuccess ?? 0))
+const chartStart = computed(() => chartEnd.value - period.value * 3600)
+const visiblePoints = (series: QuotaSeries) => series.points.filter(point => point.date >= chartStart.value && point.date <= chartEnd.value)
 const hovered = ref<Record<string, { date: number; used: number | null } | null>>({})
 function inspectSample(series: QuotaSeries, hover: ChartTimeHover | null) {
   if (!hover) { hovered.value[series.window.id] = null; return }
@@ -74,7 +74,11 @@ function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreO
   return {
     grid: { left: 42, right: 12, top: 14, bottom: 28 },
     tooltip: { trigger: 'axis', showContent: false, axisPointer: { type: 'line', snap: false } },
-    xAxis: { type: 'time', min: (chartNow.value - period.value * 3600) * 1000, max: chartEnd.value * 1000, axisPointer: { triggerEmphasis: false }, axisTick: { show: false }, axisLine: { show: false }, axisLabel: { hideOverlap: true, showMinLabel: false, showMaxLabel: false, formatter: (value: number) => new Date(value).toLocaleString('zh-CN', period.value === 24 ? { hour: '2-digit', minute: '2-digit' } : { month: '2-digit', day: '2-digit' }) } },
+    xAxis: {
+      type: 'time', min: chartStart.value * 1000, max: chartEnd.value * 1000,
+      axisPointer: { triggerEmphasis: false }, axisTick: { show: false }, axisLine: { show: false },
+      axisLabel: { hideOverlap: true, showMinLabel: false, showMaxLabel: false, formatter: period.value === 24 ? '{MM}/{dd} {HH}:{mm}' : '{MM}/{dd}' },
+    },
     yAxis: { type: 'value', min: 0, max: 100, interval: 50, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: '#88888820' } } },
     visualMap: {
       type: 'piecewise', show: false, dimension: 1,
@@ -85,8 +89,11 @@ function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreO
 }
 const intervalDate = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 interface UsageInterval { from: number; to: number; label: string }
-const quotaCharts = computed(() => Object.values(props.state.quota.history).map(series => {
+const history = computed(() => Object.values(props.state.quota.history))
+const quotaCharts = computed(() => history.value.flatMap(series => {
   const points = visiblePoints(series)
+  const latest = points.at(-1)
+  if (!latest) return []
   const intervals: UsageInterval[] = []
   for (let i = 1; i < points.length; i++) {
     const before = points[i - 1]!, after = points[i]!
@@ -94,7 +101,7 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
       intervals.push({ from: before.date, to: after.date, label: intervalDate.formatRange(before.date * 1000, after.date * 1000) })
     }
   }
-  return { series, option: trend(series, points), latest: points.at(-1), intervals: intervals.reverse() }
+  return [{ series, option: trend(series, points), latest, intervals: intervals.reverse() }]
 }))
 function showUsageAt(intervals: UsageInterval[], timeMs: number) {
   const interval = intervals.find(range => range.from * 1000 < timeMs && timeMs <= range.to * 1000)
@@ -177,7 +184,7 @@ function showUsageAt(intervals: UsageInterval[], timeMs: number) {
           <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">到期明细不完整</p>
         </div>
         <div v-if="state.quota.lastSuccess !== null" class="quota-updated muted">上次读取 · {{ dateText(state.quota.lastSuccess, true) }}</div>
-        <div v-if="state.quota.windows.length || quotaCharts.length || !state.quota.individualLimit" class="quota-trends">
+        <div v-if="state.quota.windows.length || history.length || !state.quota.individualLimit" class="quota-trends">
           <div class="section-heading">
             <h3>Codex 额度消耗趋势</h3>
             <SlidingSelection v-slot="{ highlight }" :selection="period" class="segmented equal-options" role="group" aria-label="额度趋势时间范围">
@@ -185,12 +192,12 @@ function showUsageAt(intervals: UsageInterval[], timeMs: number) {
               <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="period === 168"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="quota-period" :value="168" />7 天</component>
             </SlidingSelection>
           </div>
-          <div v-if="!Object.keys(state.quota.history).length" class="empty-state chart-empty">成功读取额度后开始积累趋势</div>
+          <div v-if="!quotaCharts.length" class="empty-state chart-empty">{{ history.length ? '所选时段无采样' : '成功读取额度后开始积累趋势' }}</div>
           <div v-for="{ series, option, latest, intervals } in quotaCharts" :key="series.window.id" class="quota-chart">
             <div class="quota-chart-heading">
               <span>{{ quotaLabel(series.window.durationMinutes, series.window.label) }}</span>
               <span v-if="hovered[series.window.id]">{{ dateText(hovered[series.window.id]!.date) }} · {{ hovered[series.window.id]!.used === null ? '无采样' : `已用 ${hovered[series.window.id]!.used!.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%` }}</span>
-              <span v-else>{{ latest ? `已用 ${latest.usedPercent.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%` : '无采样' }}</span>
+              <span v-else>已用 {{ latest.usedPercent.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) }}%</span>
               <NativeSelect v-if="intervals.length" class="w-36" :aria-label="`${quotaLabel(series.window.durationMinutes, series.window.label)} 查看同期本机用量`" model-value="" @change="showUsageAt(intervals, Number(($event.target as HTMLSelectElement).value))">
                 <NativeSelectOption value="" disabled>查看同期本机用量</NativeSelectOption>
                 <NativeSelectOption v-for="interval in intervals" :key="interval.to" :value="interval.to * 1000">{{ interval.label }}</NativeSelectOption>
