@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { t } from '@/lib/i18n'
 import { shallowRef, watch } from 'vue'
 import { useWindowFocus } from '@vueuse/core'
 import type { UpdateState } from '@/types'
 import { execute, manualUpdateCheck, notificationGuideOpen, openExternal, snapshot } from '@/lib/app'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import AppDialogContent from './AppDialogContent.vue'
+import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import ReleaseNotes from './ReleaseNotes.vue'
 
 const result = shallowRef<UpdateState | null>(null)
@@ -25,18 +27,18 @@ function dismiss() {
 </script>
 <template>
   <Dialog :open="result !== null && windowFocused && snapshot.installedReleaseNotes === null && !notificationGuideOpen" @update:open="value => { if (!value) dismiss() }">
-    <DialogContent class="update-result-dialog" @pointer-down-outside.prevent>
+    <AppDialogContent class="update-result-dialog" @pointer-down-outside.prevent>
       <DialogHeader>
-        <DialogTitle>发现新版本 {{ result?.version }}</DialogTitle>
-        <DialogDescription>当前版本 {{ snapshot.version }}</DialogDescription>
+        <DialogTitle>{{ t('发现新版本 {version}', { version: result?.version ?? '' }) }}</DialogTitle>
+        <DialogDescription>{{ t('当前版本 {version}', { version: snapshot.version }) }}</DialogDescription>
       </DialogHeader>
       <div v-if="result?.notes" class="update-notes-content"><ReleaseNotes :notes="result.notes" /></div>
       <div class="dialog-actions">
-        <Button variant="outline" @click="dismiss">{{ result?.canInstall ? '稍后' : '好' }}</Button>
-        <Button v-if="result?.canInstall" @click="dismiss(); execute('install_update')">更新并重启</Button>
-        <Button v-else-if="result?.version" variant="outline" @click="openExternal('https://github.com/sunpm/codex-quota/releases')">查看发布页</Button>
+        <Button variant="outline" @click="dismiss">{{ result?.canInstall ? t('稍后') : t('好') }}</Button>
+        <Button v-if="result?.canInstall" @click="dismiss(); execute('install_update')">{{ t('更新并重启') }}</Button>
+        <Button v-else-if="result?.version" variant="outline" @click="openExternal('https://github.com/sunpm/codex-quota/releases')">{{ t('查看发布页') }}</Button>
       </div>
-    </DialogContent>
+    </AppDialogContent>
   </Dialog>
 </template>
 

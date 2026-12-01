@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef, watch } from 'vue'
+import { locale } from '@/lib/i18n'
 import { useResizeObserver } from '@vueuse/core'
 
 const props = withDefaults(defineProps<{ selection: string | number; as?: 'div' | 'nav' }>(), { as: 'div' })
@@ -19,7 +20,7 @@ function measureSelection() {
 }
 
 onMounted(measureSelection)
-watch(() => props.selection, measureSelection, { flush: 'post' })
+watch([() => props.selection, locale], measureSelection, { flush: 'post' })
 useResizeObserver(items, measureSelection)
 </script>
 

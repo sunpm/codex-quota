@@ -1,3 +1,4 @@
+import type { Message } from './i18n'
 import type { AppSnapshot, CostBreakdown, UsageRecord, UsageTokens } from '@/types'
 import officialPrices from '../../crates/quota-core/src/official-pricing.json'
 import { version } from '../../package.json'
@@ -49,7 +50,7 @@ export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
 }
 export function emptySnapshot(): AppSnapshot {
   return {
-    settings: { monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
+    settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
     quota: { windows: [], individualLimit: null, credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
     antigravity: { groups: [], error: null, lastSuccess: null, refreshing: false, requiresAction: false },
@@ -115,14 +116,16 @@ export function previewSnapshot(): AppSnapshot {
     state.quota.resetCredits = null
     state.quota.individualLimit = { remainingPercent: 72, resetsAt: now + 604800 }
   } else if (quotaScene === 'stale') {
-    state.quota.error = 'Codex 网络连接失败，请检查网络。60 秒后重试。'
+    state.quota.error = 'Codex 网络连接失败，请检查网络。'
+    state.quota.retrySeconds = 60
     state.quota.lastSuccess = now - 600
   } else if (quotaScene === 'refreshing') state.quota.refreshing = true
   const antigravityScene = new URLSearchParams(location.search).get('antigravity')
   if (antigravityScene === 'weekly-only') {
     state.antigravity.groups = state.antigravity.groups.slice(0, 2).map(group => ({ ...group, buckets: group.buckets.filter(bucket => bucket.window === 'weekly') }))
   } else if (antigravityScene === 'stale') {
-    state.antigravity.error = 'Antigravity 网络连接失败，请检查网络。60 秒后重试。'
+    state.antigravity.error = 'Antigravity 网络连接失败，请检查网络。'
+    state.antigravity.retrySeconds = 60
     state.antigravity.lastSuccess = now - 600
   } else if (antigravityScene === 'refreshing') state.antigravity.refreshing = true
   else if (['empty', 'disabled', 'missing-cli', 'initial-loading'].includes(antigravityScene ?? '')) {
@@ -135,4 +138,29 @@ export function previewSnapshot(): AppSnapshot {
   }
   state.priceDate = '离线示例'
   return state
+}
+
+// Only fixture data goes through this projection. Real session titles and provider labels are verbatim.
+export function localizePreview(state: AppSnapshot, translate: (key: Message) => string): AppSnapshot {
+  const titles: Record<string, string> = {
+    '优化额度卡片': translate('优化额度卡片'),
+    '整理缓存统计': translate('整理缓存统计'),
+    '修复分页交互': translate('修复分页交互'),
+  }
+  return {
+    ...state,
+    priceDate: translate('离线示例'),
+    usage: {
+      ...state.usage,
+      source: translate('离线示例日志'),
+      sessionTitles: Object.fromEntries(Object.entries(state.usage.sessionTitles).map(([id, title]) => [id, titles[title] ?? title])),
+    },
+    antigravity: {
+      ...state.antigravity,
+      groups: state.antigravity.groups.map(group => group.name === '新增分组（离线示例）' ? {
+        name: translate('新增分组（离线示例）'),
+        buckets: group.buckets.map(bucket => ({ ...bucket, name: translate('未报告窗口类型') })),
+      } : group),
+    },
+  }
 }

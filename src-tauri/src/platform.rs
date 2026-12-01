@@ -1,7 +1,20 @@
 use crate::{monitor::controller, state::AppSnapshot};
+use quota_core::{localized_format, Language};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
+
+pub fn system_language() -> Language {
+    #[cfg(target_os = "macos")]
+    let chinese = objc2_foundation::NSLocale::preferredLanguages().firstObject()
+        .is_some_and(|tag| tag.to_string().split('-').next().is_some_and(|base| base.eq_ignore_ascii_case("zh")));
+    #[cfg(windows)]
+    // A LANGID stores its primary language in the low ten bits (Chinese = 0x04).
+    let chinese = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x03ff == 0x04;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let chinese = false;
+    if chinese { Language::Chinese } else { Language::English }
+}
 
 pub fn open_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
@@ -84,6 +97,7 @@ pub mod taskbar_theme {
 }
 
 pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
+    let language = snapshot.language();
     let codex_visible = snapshot.settings.show_tray && snapshot.settings.monitoring_enabled;
     let antigravity_visible = snapshot.settings.antigravity_show_tray && snapshot.settings.antigravity_enabled;
     // 系统主题切换不一定触发窗口主题事件，随每次托盘更新复查任务栏颜色。
@@ -92,8 +106,8 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     if let Some(tray) = app.tray_by_id(CODEX_TRAY) {
         let _ = tray.set_visible(codex_visible);
         if codex_visible {
-            let content = codex_tray_content(snapshot);
-            apply_tray_content(app, &tray, "Codex", content);
+            let content = codex_tray_content(snapshot, language);
+            apply_tray_content(app, &tray, "Codex", content, language);
         } else {
             app.state::<TrayCountdowns>().0.lock().unwrap().remove("Codex");
         }
@@ -101,8 +115,8 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     if let Some(tray) = app.tray_by_id(ANTIGRAVITY_TRAY) {
         let _ = tray.set_visible(antigravity_visible);
         if antigravity_visible {
-            let content = antigravity_tray_content(snapshot);
-            apply_tray_content(app, &tray, "Antigravity", content);
+            let content = antigravity_tray_content(snapshot, language);
+            apply_tray_content(app, &tray, "Antigravity", content, language);
         } else {
             app.state::<TrayCountdowns>().0.lock().unwrap().remove("Antigravity");
         }
@@ -149,6 +163,7 @@ struct TrayContent {
 struct TrayCountdowns(Mutex<HashMap<String, Vec<TrayCountdown>>>);
 
 struct TrayCountdown {
+    language: Language,
     item: tauri::menu::IconMenuItem<tauri::Wry>,
     label: String,
     timestamp: Option<f64>,
@@ -156,27 +171,28 @@ struct TrayCountdown {
     text: String,
 }
 
-fn deadline_text(label: &str, timestamp: Option<f64>, expires: bool, now: f64) -> String {
-    let action = if expires { "到期" } else { "重置" };
+fn deadline_text(language: Language, label: &str, timestamp: Option<f64>, expires: bool, now: f64) -> String {
+    let action = if expires { language.text("到期", "Expires") } else { language.text("重置", "Resets") };
     let prefix = if label.is_empty() { String::new() } else { format!("{label} · ") };
     let Some(date) = timestamp.and_then(|time| chrono::DateTime::from_timestamp(time as i64, 0)) else {
-        return format!("{prefix}{action}时间未知");
+        let unknown = if expires { language.text("到期时间未知", "Expiry time unknown") } else { language.text("重置时间未知", "Reset time unknown") };
+        return format!("{prefix}{unknown}");
     };
     let remaining = (timestamp.unwrap() - now).ceil().max(0.0) as u64;
     let duration = if remaining == 0 {
-        if expires { "已到期".into() } else { "等待实际重置".into() }
+        if expires { language.text("已到期", "Expired").into() } else { language.text("等待实际重置", "Awaiting reset").into() }
     } else {
         let value = if remaining > 86400 {
-            format!("{} 天 {} 小时", remaining / 86400, remaining % 86400 / 3600)
+            localized_format!(language, "{} 天 {} 小时", "{}d {}h", remaining / 86400, remaining % 86400 / 3600)
         } else if remaining > 3600 {
-            format!("{} 小时 {:02} 分", remaining / 3600, remaining % 3600 / 60)
+            localized_format!(language, "{} 小时 {:02} 分", "{}h {:02}m", remaining / 3600, remaining % 3600 / 60)
         } else {
-            format!("{} 分 {:02} 秒", remaining / 60, remaining % 60)
+            localized_format!(language, "{} 分 {:02} 秒", "{}m {:02}s", remaining / 60, remaining % 60)
         };
-        format!("{value}后{action}")
+        localized_format!(language, "{value}后{action}", "{action} in {value}")
     };
     if expires {
-        format!("{prefix}{duration} · {}", date.with_timezone(&chrono::Local).format("%m-%d %H:%M"))
+        format!("{prefix}{duration} · {}", date.with_timezone(&chrono::Local).format(language.text("%m-%d %H:%M", "%b %-d %H:%M")))
     } else {
         format!("{prefix}{duration}")
     }
@@ -352,7 +368,7 @@ fn create_progress_capsule_icon(remaining_percent: Option<f64>) -> tauri::image:
     }
 }
 
-fn codex_tray_content(snapshot: &AppSnapshot) -> TrayContent {
+fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent {
     let has_codex = snapshot.quota.windows.iter().any(|window| window.bucket == "codex");
     let mut windows = snapshot.quota.windows.iter()
         .filter(|window| !has_codex || window.bucket == "codex")
@@ -376,51 +392,58 @@ fn codex_tray_content(snapshot: &AppSnapshot) -> TrayContent {
     let mut tooltip_lines = Vec::new();
 
     if windows.is_empty() {
-        items.push(TrayMenuItemSpec::Info("等待额度数据".into()));
-        tooltip_lines.push("等待额度数据".into());
+        let waiting = language.text("等待额度数据", "Waiting for quota data");
+        items.push(TrayMenuItemSpec::Info(waiting.into()));
+        tooltip_lines.push(waiting.into());
     } else {
         for window in &windows {
             let name = if window.bucket == "codex" {
-                window.display_label()
+                window.display_label(language)
             } else {
-                format!("{} · {}", window.name, window.display_label())
+                format!("{} · {}", window.name, window.display_label(language))
             };
             let remaining = window.remaining().floor() as u64;
             let reset_str = window.resets_at
                 .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp as i64, 0))
-                .map(|date| format!(" · {} 重置", date.with_timezone(&chrono::Local).format("%m-%d %H:%M")))
+                .map(|date| reset_time(language, date))
                 .unwrap_or_default();
 
             items.push(TrayMenuItemSpec::Quota {
                 id: format!("open:quota:codex:{}", window.id),
-                label: format!("{name} · 剩余 {remaining}%"),
+                label: localized_format!(language, "{name} · 剩余 {remaining}%", "{name} · {remaining}% remaining"),
                 remaining_percent: Some(window.remaining()),
                 resets_at: window.resets_at,
             });
 
-            tooltip_lines.push(format!("{name}：剩余 {remaining}%{reset_str}"));
+            tooltip_lines.push(localized_format!(language, "{name}：剩余 {remaining}%{reset_str}", "{name}: {remaining}% remaining{reset_str}"));
         }
     }
 
     if let Some(credits) = &snapshot.quota.reset_credits {
         if credits.available_count > 0 {
-            items.push(TrayMenuItemSpec::ActionNote(format!("重置卡 · {} 张可用", credits.available_count)));
-            tooltip_lines.push(format!("可用重置卡：{} 张", credits.available_count));
+            items.push(TrayMenuItemSpec::ActionNote(localized_format!(language, "重置卡 · {} 张可用", "Reset credits · {} available", credits.available_count)));
+            tooltip_lines.push(localized_format!(language, "可用重置卡：{} 张", "Available reset credits: {}", credits.available_count));
             let available = credits.available_credits();
             for (index, credit) in available.iter().enumerate() {
                 items.push(TrayMenuItemSpec::Deadline {
-                    label: format!("重置卡 {}", index + 1), timestamp: credit.expires_at, expires: true,
+                    label: localized_format!(language, "重置卡 {}", "Reset credit {}", index + 1), timestamp: credit.expires_at, expires: true,
                 });
             }
             if (available.len() as u64) < credits.available_count {
-                items.push(TrayMenuItemSpec::Info("到期明细不完整".into()));
+                items.push(TrayMenuItemSpec::Info(language.text("到期明细不完整", "Some expiry dates are unavailable").into()));
             }
         }
     }
 
     if let Some(error) = &snapshot.quota.error {
-        items.push(TrayMenuItemSpec::Info(format!("⚠️ 额度可能已过期：{error}")));
-        tooltip_lines.push(format!("额度可能已过期：{error}"));
+        let error = error.tray_text(language, snapshot.quota.retry_seconds);
+        let message = if snapshot.quota.last_success.is_some() {
+            localized_format!(language, "上次额度数据已过期：{error}", "Quota data is stale: {error}")
+        } else {
+            error
+        };
+        items.push(TrayMenuItemSpec::Info(format!("⚠️ {message}")));
+        tooltip_lines.push(message);
     }
 
     TrayContent {
@@ -430,7 +453,13 @@ fn codex_tray_content(snapshot: &AppSnapshot) -> TrayContent {
     }
 }
 
-fn antigravity_tray_content(snapshot: &AppSnapshot) -> TrayContent {
+fn reset_time(language: Language, date: chrono::DateTime<chrono::Utc>) -> String {
+    let date = date.with_timezone(&chrono::Local);
+    let formatted = date.format(language.text("%m-%d %H:%M", "%b %-d %H:%M"));
+    localized_format!(language, " · {formatted} 重置", " · resets {formatted}")
+}
+
+fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent {
     let quota = &snapshot.antigravity;
     let buckets: Vec<_> = quota.groups.iter().flat_map(|group| &group.buckets).filter(|bucket| !bucket.disabled).collect();
     let minimum = buckets.iter().filter_map(|bucket| bucket.remaining_percent).reduce(f64::min);
@@ -441,64 +470,71 @@ fn antigravity_tray_content(snapshot: &AppSnapshot) -> TrayContent {
     let mut items = Vec::new();
     let mut tooltip_lines = Vec::new();
 
-    tooltip_lines.push(format!("最低已知剩余 {value}{status}"));
+    tooltip_lines.push(localized_format!(language, "最低已知剩余 {value}{status}", "Lowest known remaining quota: {value}{status}"));
 
     for group in &quota.groups {
+        let group_name = if snapshot.settings.antigravity_source == crate::state::AntigravitySource::Ide {
+            language.text("IDE 本地快照", "Local IDE snapshot")
+        } else { &group.name };
         for bucket in &group.buckets {
             let window = match bucket.window.as_deref() {
-                Some("5h") => "五小时额度",
-                Some("weekly") => "周额度",
-                _ => "额度",
+                Some("5h") => language.text("五小时额度", "5-hour quota"),
+                Some("weekly") => language.text("周额度", "Weekly quota"),
+                _ => language.text("额度", "Quota"),
             };
             let reset_str = bucket.resets_at
                 .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp as i64, 0))
-                .map(|date| format!(" · {} 重置", date.with_timezone(&chrono::Local).format("%m-%d %H:%M")))
+                .map(|date| reset_time(language, date))
                 .unwrap_or_default();
 
-            let display_name = if group.name == bucket.name || group.name.is_empty() {
+            let display_name = if group_name == bucket.name || group_name.is_empty() {
                 bucket.name.clone()
             } else {
-                format!("{} · {}", group.name, bucket.name)
+                format!("{group_name} · {}", bucket.name)
             };
 
+            let detail = format!("{group_name} · {window} · {} [{}]", bucket.name, bucket.id);
             if bucket.disabled {
-                items.push(TrayMenuItemSpec::ActionNote(format!("{display_name} · {window} · 未启用")));
-                tooltip_lines.push(format!("{} · {window} · {} [{}]：未启用", group.name, bucket.name, bucket.id));
+                items.push(TrayMenuItemSpec::ActionNote(localized_format!(language, "{display_name} · {window} · 未启用", "{display_name} · {window} · Disabled")));
+                tooltip_lines.push(localized_format!(language, "{detail}：未启用", "{detail}: disabled"));
             } else if let Some(p) = bucket.remaining_percent {
                 let rem_int = p.floor() as u64;
                 items.push(TrayMenuItemSpec::Quota {
                     id: format!("open:quota:ag:{}", bucket.id),
-                    label: format!("{display_name} · {window} · 剩余 {rem_int}%"),
+                    label: localized_format!(language, "{display_name} · {window} · 剩余 {rem_int}%", "{display_name} · {window} · {rem_int}% remaining"),
                     remaining_percent: Some(p),
                     resets_at: bucket.resets_at,
                 });
-                tooltip_lines.push(format!("{} · {window} · {} [{}]：剩余 {rem_int}%{reset_str}", group.name, bucket.name, bucket.id));
+                tooltip_lines.push(localized_format!(language, "{detail}：剩余 {rem_int}%{reset_str}", "{detail}: {rem_int}% remaining{reset_str}"));
             } else {
                 items.push(TrayMenuItemSpec::Quota {
                     id: format!("open:quota:ag:{}", bucket.id),
-                    label: format!("{display_name} · {window} · 剩余未知"),
+                    label: localized_format!(language, "{display_name} · {window} · 剩余未知", "{display_name} · {window} · Remaining quota unknown"),
                     remaining_percent: None,
                     resets_at: bucket.resets_at,
                 });
-                tooltip_lines.push(format!("{} · {window} · {} [{}]：剩余未知", group.name, bucket.name, bucket.id));
+                tooltip_lines.push(localized_format!(language, "{detail}：剩余未知", "{detail}: remaining quota unknown"));
             }
         }
     }
 
     if let Some(error) = &quota.error {
-        items.push(TrayMenuItemSpec::Info(format!("⚠️ Antigravity：{error}")));
-        tooltip_lines.push(format!("Antigravity：{error}"));
+        let error = error.tray_text(language, quota.retry_seconds);
+        let message = localized_format!(language, "Antigravity：{error}", "Antigravity: {error}");
+        items.push(TrayMenuItemSpec::Info(format!("⚠️ {message}")));
+        tooltip_lines.push(message);
     }
 
     if let Some(time) = quota.last_success.and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp as i64, 0)) {
-        let tag = if quota.error.is_some() { "（已过期）" } else { "" };
-        let formatted = time.with_timezone(&chrono::Local).format("%m-%d %H:%M");
+        let tag = if quota.error.is_some() { language.text("（已过期）", " (stale)") } else { "" };
+        let formatted = time.with_timezone(&chrono::Local).format(language.text("%m-%d %H:%M", "%b %-d %H:%M"));
         let label = match snapshot.settings.antigravity_source {
-            crate::state::AntigravitySource::Ide => "上次观察到变化",
-            _ => "上次读取",
+            crate::state::AntigravitySource::Ide => language.text("上次观察到变化", "Last observed change"),
+            _ => language.text("上次读取", "Last read"),
         };
-        items.push(TrayMenuItemSpec::Info(format!("{label}{tag}：{formatted}")));
-        tooltip_lines.push(format!("Antigravity {label}{tag}：{formatted}"));
+        let note = localized_format!(language, "{label}{tag}：{formatted}", "{label}{tag}: {formatted}");
+        tooltip_lines.push(format!("Antigravity {note}"));
+        items.push(TrayMenuItemSpec::Info(note));
     }
 
     TrayContent {
@@ -509,31 +545,31 @@ fn antigravity_tray_content(snapshot: &AppSnapshot) -> TrayContent {
 }
 
 /// 写入单个状态项的菜单、提示与标题；Windows 托盘不支持标题，仅使用图标与提示。
-fn apply_tray_content(app: &AppHandle, tray: &tauri::tray::TrayIcon, service: &str, content: TrayContent) {
+fn apply_tray_content(app: &AppHandle, tray: &tauri::tray::TrayIcon, service: &str, content: TrayContent, language: Language) {
     let mut countdowns = Vec::new();
     let menu = (|| -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
         let menu = Menu::new(app)?;
-        menu.append(&MenuItem::new(app, format!("{service} 额度"), false, None::<&str>)?)?;
+        menu.append(&MenuItem::new(app, localized_format!(language, "{service} 额度", "{service} quota"), false, None::<&str>)?)?;
 
         for spec in &content.items {
             match spec {
                 TrayMenuItemSpec::Quota { id, label, remaining_percent, resets_at } => {
                     let icon = create_progress_capsule_icon(*remaining_percent);
-                    let text = deadline_text(label, *resets_at, false, crate::state::now());
+                    let text = deadline_text(language, label, *resets_at, false, crate::state::now());
                     let item = IconMenuItem::with_id(app, id, &text, true, Some(icon), None::<&str>)?;
                     menu.append(&item)?;
-                    countdowns.push(TrayCountdown { item, label: label.clone(), timestamp: *resets_at, expires: false, text });
+                    countdowns.push(TrayCountdown { language, item, label: label.clone(), timestamp: *resets_at, expires: false, text });
                 }
                 TrayMenuItemSpec::ActionNote(text) => {
                     let item = MenuItem::with_id(app, "open", text, true, None::<&str>)?;
                     menu.append(&item)?;
                 }
                 TrayMenuItemSpec::Deadline { label, timestamp, expires } => {
-                    let text = deadline_text(label, *timestamp, *expires, crate::state::now());
+                    let text = deadline_text(language, label, *timestamp, *expires, crate::state::now());
                     let item = IconMenuItem::with_id(app, "open", &text, true, None, None::<&str>)?;
                     menu.append(&item)?;
-                    countdowns.push(TrayCountdown { item, label: label.clone(), timestamp: *timestamp, expires: *expires, text });
+                    countdowns.push(TrayCountdown { language, item, label: label.clone(), timestamp: *timestamp, expires: *expires, text });
                 }
                 TrayMenuItemSpec::Info(text) => {
                     let item = MenuItem::new(app, text, false, None::<&str>)?;
@@ -543,8 +579,8 @@ fn apply_tray_content(app: &AppHandle, tray: &tauri::tray::TrayIcon, service: &s
         }
 
         menu.append(&PredefinedMenuItem::separator(app)?)?;
-        menu.append(&MenuItem::with_id(app, "open", "打开面板", true, Some("CmdOrCtrl+0"))?)?;
-        menu.append(&MenuItem::with_id(app, "quit", "退出 Codex Quota", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?)?;
+        menu.append(&MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?)?;
         Ok(menu)
     })();
 
@@ -576,11 +612,82 @@ fn apply_tray_content(app: &AppHandle, tray: &tauri::tray::TrayIcon, service: &s
     let _ = content.title;
 }
 
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+pub fn set_application_menu(app: &AppHandle, language: Language) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    if controller(app).preview {
+        if let Some(window) = app.get_webview_window("main") {
+            window.set_title(language.text("Codex Quota · 离线验收", "Codex Quota · Offline preview"))?;
+        }
+    }
+    let open = MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?;
+    let settings = MenuItem::with_id(app, "settings", language.text("设置…", "Settings…"), true, Some("CmdOrCtrl+,"))?;
+    let refresh = MenuItem::with_id(app, "refresh", language.text("刷新用量", "Refresh Usage"), true, Some("CmdOrCtrl+R"))?;
+    let main = Submenu::with_items(
+        app,
+        "Codex Quota",
+        true,
+        &[
+            &settings,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some(language.text("退出 Codex Quota", "Quit Codex Quota")))?,
+        ],
+    )?;
+    #[cfg(target_os = "macos")]
+    main.insert_items(&[
+        &PredefinedMenuItem::hide(app, Some(language.text("隐藏 Codex Quota", "Hide Codex Quota")))?,
+        &PredefinedMenuItem::hide_others(app, Some(language.text("隐藏其他", "Hide Others")))?,
+        &PredefinedMenuItem::show_all(app, Some(language.text("显示全部", "Show All")))?,
+        &PredefinedMenuItem::separator(app)?,
+    ], 2)?;
+    let edit = Submenu::with_items(
+        app,
+        language.text("编辑", "Edit"),
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some(language.text("撤销", "Undo")))?,
+            &PredefinedMenuItem::redo(app, Some(language.text("重做", "Redo")))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, Some(language.text("剪切", "Cut")))?,
+            &PredefinedMenuItem::copy(app, Some(language.text("拷贝", "Copy")))?,
+            &PredefinedMenuItem::paste(app, Some(language.text("粘贴", "Paste")))?,
+            &PredefinedMenuItem::select_all(app, Some(language.text("全选", "Select All")))?,
+        ],
+    )?;
+    #[cfg(target_os = "macos")]
+    let close = MenuItem::with_id(app, "close", language.text("关闭窗口", "Close Window"), true, Some("Cmd+W"))?;
+    #[cfg(not(target_os = "macos"))]
+    let close = PredefinedMenuItem::close_window(app, Some(language.text("关闭窗口", "Close Window")))?;
+    let window = Submenu::with_items(
+        app,
+        language.text("窗口", "Window"),
+        true,
+        &[
+            &open,
+            &refresh,
+            &PredefinedMenuItem::minimize(app, Some(language.text("最小化", "Minimize")))?,
+            &PredefinedMenuItem::maximize(app, Some(language.text("缩放", "Zoom")))?,
+            &close,
+        ],
+    )?;
+    #[cfg(target_os = "macos")]
+    window.append_items(&[
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::bring_all_to_front(app, Some(language.text("前置全部窗口", "Bring All to Front")))?,
+    ])?;
+    app.set_menu(Menu::with_items(app, &[&main, &edit, &window])?)?;
+    #[cfg(windows)]
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide_menu();
+    }
+    Ok(())
+}
+
+pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let language = controller(app).store.lock().unwrap().snapshot.language();
     app.manage(TrayCountdowns::default());
-    let open = MenuItem::with_id(app, "open", "打开面板", true, Some("CmdOrCtrl+0"))?;
-    let quit = MenuItem::with_id(app, "quit", "退出 Codex Quota", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?;
+    let quit = MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
     // macOS 后创建的状态项排在左侧：先建 Antigravity，使 Codex 默认位于其左边。
     for (id, bytes) in TRAY_ICONS {
@@ -593,65 +700,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     #[cfg(windows)]
     taskbar_theme::sync(app);
-    let settings = MenuItem::with_id(app, "settings", "设置…", true, Some("CmdOrCtrl+,"))?;
-    let refresh = MenuItem::with_id(app, "refresh", "刷新用量", true, Some("CmdOrCtrl+R"))?;
-    let main = Submenu::with_items(
-        app,
-        "Codex Quota",
-        true,
-        &[
-            &settings,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some("退出 Codex Quota"))?,
-        ],
-    )?;
-    #[cfg(target_os = "macos")]
-    main.insert_items(&[
-        &PredefinedMenuItem::hide(app, Some("隐藏 Codex Quota"))?,
-        &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,
-        &PredefinedMenuItem::show_all(app, Some("显示全部"))?,
-        &PredefinedMenuItem::separator(app)?,
-    ], 2)?;
-    let edit = Submenu::with_items(
-        app,
-        "编辑",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
-        ],
-    )?;
-    #[cfg(target_os = "macos")]
-    let close = MenuItem::with_id(app, "close", "Close Window", true, Some("Cmd+W"))?;
-    #[cfg(not(target_os = "macos"))]
-    let close = PredefinedMenuItem::close_window(app, None)?;
-    let window = Submenu::with_items(
-        app,
-        "窗口",
-        true,
-        &[
-            &open,
-            &refresh,
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, Some("缩放"))?,
-            &close,
-        ],
-    )?;
-    #[cfg(target_os = "macos")]
-    window.append_items(&[
-        &PredefinedMenuItem::separator(app)?,
-        &PredefinedMenuItem::bring_all_to_front(app, Some("前置全部窗口"))?,
-    ])?;
-    app.set_menu(Menu::with_items(app, &[&main, &edit, &window])?)?;
-    #[cfg(windows)]
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide_menu();
-    }
+    set_application_menu(app, language)?;
     app.on_menu_event(|app, event| match event.id.as_ref() {
         #[cfg(target_os = "macos")]
         "close" => {
@@ -684,7 +733,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             let _ = countdown_app.run_on_main_thread(move || {
                 let time = crate::state::now();
                 for countdown in app.state::<TrayCountdowns>().0.lock().unwrap().values_mut().flatten() {
-                    let text = deadline_text(&countdown.label, countdown.timestamp, countdown.expires, time);
+                    let text = deadline_text(countdown.language, &countdown.label, countdown.timestamp, countdown.expires, time);
                     if text != countdown.text && countdown.item.set_text(&text).is_ok() {
                         countdown.text = text;
                     }

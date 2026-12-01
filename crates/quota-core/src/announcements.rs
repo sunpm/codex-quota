@@ -208,25 +208,21 @@ impl ResetAnnouncement {
             ExpiredUnconfirmed | LikelyCompleted => "已过预计时间，未确认",
         }
     }
-    pub fn notification_title(&self) -> String {
-        self.notification_title_from("Tibo")
-    }
-    pub fn antigravity_notification_title(&self) -> String {
-        format!("Antigravity · {}", self.notification_title_from("Varun"))
-    }
-    fn notification_title_from(&self, author: &str) -> String {
+    pub fn notification_title(&self, language: crate::Language, antigravity: bool) -> String {
+        let author = if antigravity { "Varun" } else { "Tibo" };
         let action = if self.kind == AnnouncementKind::ResetCredit {
-            "发放重置卡"
+            language.text("发放重置卡", "reset credits")
         } else {
-            "重置"
+            language.text("重置", "a quota reset")
         };
-        if self.status == AnnouncementPhase::Announced {
-            format!("{author} 预告{action}")
+        let title = if self.status == AnnouncementPhase::Announced {
+            crate::localized_format!(language, "{author} 预告{action}", "{author} announced {action}")
         } else if self.confirmation_basis.as_deref() == Some("source_post") {
-            format!("{author} 已确认{action}")
+            crate::localized_format!(language, "{author} 已确认{action}", "{author} confirmed {action}")
         } else {
-            format!("AIHOT 已核实{action}公告")
-        }
+            crate::localized_format!(language, "AIHOT 已核实{action}公告", "AIHOT verified the announcement about {action}")
+        };
+        if antigravity { format!("Antigravity · {title}") } else { title }
     }
 }
 

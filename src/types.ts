@@ -1,3 +1,5 @@
+import type { Language, LanguagePreference } from './lib/i18n'
+
 export type Page = 'overview' | 'details' | 'quota' | 'settings'
 export type Metric = 'tokens' | 'cost'
 export type UsageService = 'codex' | 'antigravity'
@@ -8,6 +10,7 @@ export interface NotificationStatus {
   alertStyle: 'persistent' | 'banner' | 'disabled' | 'unknown'
 }
 export interface Settings {
+  language: LanguagePreference
   monitoringEnabled: boolean
   antigravityEnabled: boolean
   antigravitySource: 'ide' | 'desktop' | 'cli'
@@ -64,11 +67,12 @@ export interface UpdateState {
   version: string | null; notes: string | null; error: string | null; progress: number | null; canInstall: boolean
 }
 export interface AppSnapshot {
+  systemLanguage?: Language
   error?: string | null
   settings: Settings
-  quota: { windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
+  quota: { retrySeconds?: number | null; windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
   announcements: AnnouncementSnapshot
-  antigravity: { groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
+  antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
   usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]

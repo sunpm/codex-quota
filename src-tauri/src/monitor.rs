@@ -2,7 +2,7 @@ use crate::{
     client::{fingerprint, CodexClient},
     state::*,
 };
-use quota_core::{LocalUsageReader, ModelPricing, ResetAnnouncementFeed};
+use quota_core::{localized_format, LocalUsageReader, ModelPricing, ResetAnnouncementFeed};
 use std::{
     collections::BTreeMap,
     path::{Component, PathBuf},
@@ -105,6 +105,7 @@ impl Controller {
             saved.antigravity_schedule.next_attempt = 0.0;
         }
         let snapshot = AppSnapshot {
+            system_language: crate::platform::system_language(),
             antigravity: AntigravitySnapshot::default(),
             antigravity_announcements: AnnouncementSnapshot {
                 events: saved.antigravity_announcements.feed.as_ref().map(|feed| feed.events.clone()).unwrap_or_default(),
@@ -193,6 +194,21 @@ impl Controller {
         let _ = app.emit("app-state", snapshot);
     }
 
+    pub fn refresh_system_language(&self, app: &AppHandle) {
+        let system_language = crate::platform::system_language();
+        let mut store = self.store.lock().unwrap();
+        if store.snapshot.system_language == system_language {
+            return;
+        }
+        let follows_system = store.snapshot.settings.language == LanguagePreference::System;
+        store.snapshot.system_language = system_language;
+        drop(store);
+        if follows_system {
+            let _ = crate::platform::set_application_menu(app, system_language);
+        }
+        self.emit(app);
+    }
+
     pub fn set_paused(&self, app: &AppHandle, paused: bool) {
         self.paused.store(paused, Ordering::Relaxed);
         let mut store = self.store.lock().unwrap();
@@ -260,7 +276,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
         _ = activity.changed() => { client.stop().await; None },
     };
     drop(client);
-    let mut messages = Vec::new();
+    let mut messages: Vec<(String, String)> = Vec::new();
     {
         let mut store = state.store.lock().unwrap();
         store.snapshot.quota.refreshing = false;
@@ -271,6 +287,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
             Some(Ok(sample)) => {
                 let time = now();
                 let settings = store.snapshot.settings.clone();
+                let language = store.snapshot.language();
                 let continuous = store.continuous;
                 store.saved.quota_history.observe(
                     &sample.fingerprint,
@@ -287,12 +304,12 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                 if settings.recovery_notifications && !recovered.is_empty() {
                     let labels = recovered
                         .iter()
-                        .map(|window| window.display_label())
+                        .map(|window| window.display_label(language))
                         .collect::<Vec<_>>()
-                        .join("、");
+                        .join(language.text("、", ", "));
                     messages.push((
-                        "Codex 额度已恢复至 100%".to_string(),
-                        format!("{labels}已恢复，可以继续使用。"),
+                        language.text("Codex 额度已恢复至 100%", "Codex quota restored to 100%").into(),
+                        localized_format!(language, "{labels}已恢复，可以继续使用。", "You can use your quota again: {labels}."),
                     ));
                 }
                 let low_windows = store.saved.low_quota.observe(
@@ -307,15 +324,15 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                         .map(|window| {
                             let remaining = window.remaining();
                             let percent = if remaining > 0.0 && remaining < 0.1 {
-                                "不足 0.1".into()
+                                language.text("不足 0.1", "<0.1").into()
                             } else {
                                 format!("{remaining:.1}")
                             };
-                            format!("{} · {}剩余 {percent}%。", window.name, window.display_label())
+                            localized_format!(language, "{} · {}剩余 {percent}%。", "{} · {}: {percent}% remaining.", window.name, window.display_label(language))
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
-                    messages.push(("Codex 额度不足".into(), details));
+                    messages.push((language.text("Codex 额度不足", "Codex quota is low").into(), details));
                 }
                 store
                     .saved
@@ -346,14 +363,15 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     let when = chrono::DateTime::from_timestamp(earliest as i64, 0)
                         .map(|d| {
                             d.with_timezone(&chrono::Local)
-                                .format("%m-%d %H:%M")
+                                .format(language.text("%m-%d %H:%M", "%b %-d %H:%M"))
                                 .to_string()
                         })
                         .unwrap_or_default();
                     messages.push((
-                        "Codex 重置卡即将到期".into(),
-                        format!(
+                        language.text("Codex 重置卡即将到期", "Codex reset credits expire soon").into(),
+                        localized_format!(language,
                             "{} 张重置卡即将到期，最早于 {when} 到期。",
+                            "Expiring reset credits: {}. Earliest expiry: {when}.",
                             expirations.len()
                         ),
                     ));
@@ -384,27 +402,28 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     );
                     if due.is_some() && window.remaining() > 0.0 {
                         let remaining = if window.remaining() < 0.1 {
-                            "不足 0.1".into()
+                            language.text("不足 0.1", "<0.1").into()
                         } else {
                             format!("{:.1}", window.remaining())
                         };
                         let when = chrono::DateTime::from_timestamp(deadline as i64, 0)
                             .map(|date| {
                                 date.with_timezone(&chrono::Local)
-                                    .format("%m-%d %H:%M")
+                                    .format(language.text("%m-%d %H:%M", "%b %-d %H:%M"))
                                     .to_string()
                             })
                             .unwrap_or_default();
-                        upcoming_resets.push(format!(
+                        upcoming_resets.push(localized_format!(language,
                             "{}还剩 {remaining}%，将于 {when} 重置。",
-                            window.display_label()
+                            "{}: {remaining}% remaining. Resets {when}.",
+                            window.display_label(language)
                         ));
                     }
                 }
                 if settings.quota_reset_reminders && !upcoming_resets.is_empty() {
                     messages.push((
-                        "Codex 额度即将重置".into(),
-                        format!("{}\n可在重置前使用剩余额度。", upcoming_resets.join("\n")),
+                        language.text("Codex 额度即将重置", "Codex quota resets soon").into(),
+                        localized_format!(language, "{}\n可在重置前使用剩余额度。", "{}\nYou can use the remaining quota before it resets.", upcoming_resets.join("\n")),
                     ));
                 }
                 store.saved.schedule.succeeded();
@@ -416,6 +435,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     reset_credits: sample.reset_credits,
                     history: store.saved.quota_history.series.clone(),
                     error: None,
+                    retry_seconds: None,
                     last_success: Some(time),
                     refreshing: false,
                 };
@@ -423,16 +443,8 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
             Some(Err(error)) => {
                 store.continuous = false;
                 let delay = store.saved.schedule.failed(error.retry_after, now());
-                let stale = if store.snapshot.quota.last_success.is_some() {
-                    " 上次数据已过期。"
-                } else {
-                    ""
-                };
-                store.snapshot.quota.error = Some(format!(
-                    "{} {} 秒后重试。{stale}",
-                    error.message,
-                    delay.ceil() as u64
-                ));
+                store.snapshot.quota.error = Some(error.message);
+                store.snapshot.quota.retry_seconds = Some(delay.ceil() as u64);
             }
             None => {
                 store.continuous = false;
@@ -507,21 +519,20 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
                 }
                 Some(Ok(None)) => {
                     store.next_local_quota_read = next;
+                    store.snapshot.antigravity.retry_seconds = None;
                     store.snapshot.antigravity.error = store.snapshot.antigravity.groups.is_empty()
                         .then(|| "请在 Antigravity 桌面 App 中打开「设置 → 模型」。".into());
                 }
                 Some(Err(error)) if source != AntigravitySource::Cli => {
                     store.next_local_quota_read = next;
+                    store.snapshot.antigravity.retry_seconds = None;
                     store.snapshot.antigravity.error = Some(error.message);
                 }
                 Some(Err(error)) => {
                     let delay = store.saved.antigravity_schedule.failed(error.retry_after, now());
                     store.snapshot.antigravity.requires_action = error.requires_action;
-                    store.snapshot.antigravity.error = Some(if error.requires_action {
-                        error.message
-                    } else {
-                        format!("{} {} 秒后重试。", error.message, delay.ceil() as u64)
-                    });
+                    store.snapshot.antigravity.error = Some(error.message);
+                    store.snapshot.antigravity.retry_seconds = (!error.requires_action).then_some(delay.ceil() as u64);
                 }
                 None => {}
             }
@@ -803,9 +814,10 @@ async fn refresh_announcement_feed(app: &AppHandle, antigravity: bool) {
     }
     for event in notifications {
         if let Some(post) = event.latest_post() {
+            let language = state.store.lock().unwrap().snapshot.language();
             notify(
                 app,
-                &if antigravity { event.antigravity_notification_title() } else { event.notification_title() },
+                &event.notification_title(language, antigravity),
                 &post.text,
                 Some(&post.url),
             )

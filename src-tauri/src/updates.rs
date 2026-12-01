@@ -200,22 +200,24 @@ pub async fn install(app: &AppHandle) -> Result<AppSnapshot, String> {
         .pending
         .clone()
         .ok_or("没有可安装的已验证更新，请先检查更新。")?;
-    {
+    let language = {
         let store = state.store.lock().unwrap();
         if ["downloading", "installing"].contains(&store.snapshot.update.status.as_str()) {
             return Ok(store.snapshot.clone());
         }
-    }
+        store.snapshot.language()
+    };
     let confirmed = app
         .dialog()
-        .message(format!(
+        .message(quota_core::localized_format!(language,
             "下载并安装 {}，完成后将重新打开 Codex Quota。",
+            "Download and install {}? Codex Quota will reopen after installation.",
             update.version
         ))
-        .title("安装更新")
+        .title(language.text("安装更新", "Install update"))
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "安装并重启".into(),
-            "取消".into(),
+            language.text("安装并重启", "Install and restart").into(),
+            language.text("取消", "Cancel").into(),
         ))
         .blocking_show();
     if !confirmed {

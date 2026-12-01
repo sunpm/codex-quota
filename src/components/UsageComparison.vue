@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/lib/i18n'
 import { computed } from 'vue'
 import { money, percent, shortTokens } from '@/lib/usage'
 
@@ -9,9 +10,9 @@ const amount = computed(() => props.kind === 'tokens' ? `${shortTokens(Math.abs(
 
 <template>
   <span class="summary-change" :data-direction="delta > 0 ? 'increase' : delta < 0 ? 'decrease' : undefined">
-    <template v-if="delta === 0">较上期持平</template>
+    <template v-if="delta === 0">{{ t('较上期持平') }}</template>
     <template v-else>
-      {{ delta > 0 ? '+' : '−' }}{{ amount }}<template v-if="previous">（{{ percent(Math.abs(delta) / previous) }}）</template>
+      {{ delta > 0 ? '+' : '−' }}{{ amount }}<template v-if="previous">{{ t('（{percent}）', { percent: percent(Math.abs(delta) / previous) }) }}</template>
     </template>
   </span>
 </template>

@@ -9,6 +9,8 @@ description: 第一次打开 Codex Quota，查看本机用量，连接额度来�
 2. **查看剩余额度。** 要查看 Codex，先用当前系统用户在官方 Codex CLI 中登录 ChatGPT，再到「设置」开启「Codex 额度监测」。打开「额度」即可看到账号提供的窗口、剩余百分比和重置时间。[Codex CLI 安装指南](https://learn.chatgpt.com/docs/codex/cli)
 3. **保留后台入口。** 在「设置 → 通用」选择要在菜单栏或系统托盘显示的服务。关闭窗口后仍会监测，退出应用才会停止。
 
+界面默认跟随系统语言。需要切换时，在「设置 → 通用 → 语言」（Settings → General → Language）选择简体中文或 English，即时生效。
+
 ### Antigravity 额度
 
 在「设置」开启「Antigravity 额度监测」，再选择你使用的 IDE、独立桌面 App 或 CLI。首次成功读取后，「额度」页会出现对应的卡片。[选择并连接额度来源](quota/#antigravity-额度)

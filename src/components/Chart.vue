@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, watch, useTemplateRef } from 'vue'
+import { locale } from '@/lib/i18n'
 import { init, use, type EChartsCoreOption } from 'echarts/core'
 import { BarChart, CustomChart, LineChart, HeatmapChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, CalendarComponent, VisualMapComponent, AriaComponent } from 'echarts/components'
@@ -31,7 +32,7 @@ function render() {
 }
 function applyTheme() {
   chart?.dispose()
-  chart = init(element.value!, theme.matches ? 'dark' : undefined, { renderer: 'canvas' })
+  chart = init(element.value!, theme.matches ? 'dark' : undefined, { renderer: 'canvas', locale: locale.value === 'en' ? 'EN' : 'ZH' })
   chart.on('click', 'series', (event: ECElementEvent) => {
     if (props.timeHover) {
       // A symbol identifies the exact sample. On the line, resolve the interval at the pointer.
@@ -59,7 +60,8 @@ onMounted(() => {
   reducedMotion.addEventListener('change', render)
   render()
 })
-watch(() => [props.option, props.animations], render)
+watch(locale, applyTheme, { flush: 'post' })
+watch(() => [props.option, props.animations, props.label], render)
 onBeforeUnmount(() => { observer?.disconnect(); chart?.dispose(); theme.removeEventListener('change', applyTheme); reducedMotion.removeEventListener('change', render) })
 </script>
 <template><div ref="chartElement" class="chart" :style="{ height: `${height ?? 210}px` }" role="img" :aria-label="label" /></template>
