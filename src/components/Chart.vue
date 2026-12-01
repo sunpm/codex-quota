@@ -9,7 +9,7 @@ import type { ChartTimeHover } from '@/types'
 
 use([BarChart, CustomChart, LineChart, HeatmapChart, GridComponent, TooltipComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, CalendarComponent, VisualMapComponent, AriaComponent, CanvasRenderer])
 const props = defineProps<{ option: EChartsCoreOption; label: string; height?: number; animations?: boolean; timeHover?: boolean }>()
-const emit = defineEmits<{ timeHover: [value: ChartTimeHover | null]; select: [dataIndex: number] }>()
+const emit = defineEmits<{ timeHover: [value: ChartTimeHover | null]; timeSelect: [timestamp: number]; select: [dataIndex: number] }>()
 const element = useTemplateRef('chartElement')
 let chart: EChartsType | undefined
 let observer: ResizeObserver | undefined
@@ -33,7 +33,11 @@ function applyTheme() {
   chart?.dispose()
   chart = init(element.value!, theme.matches ? 'dark' : undefined, { renderer: 'canvas' })
   chart.on('click', 'series', (event: ECElementEvent) => {
-    if (event.componentType === 'series') emit('select', event.dataIndex)
+    if (props.timeHover) {
+      // A symbol identifies the exact sample. On the line, resolve the interval at the pointer.
+      if (Array.isArray(event.value)) emit('timeSelect', Number(event.value[0]))
+      else if (event.event) emit('timeSelect', chart!.convertFromPixel({ xAxisIndex: 0 }, event.event.offsetX) as number)
+    } else emit('select', event.dataIndex)
   })
   if (props.timeHover) {
     chart.getZr().on('mousemove', event => {

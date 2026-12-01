@@ -75,7 +75,9 @@ Windows headless 环境变量与单进程 Job 设计参考 [hemsoft-dev/codexbar
 
 Codex 周额度的均匀使用刻度参考 [Magpie 的窗口进度计算](https://github.com/yetone/magpie/blob/0c901fd9dc69379816550a6769ae7c06ba370919/internal/provider/window_pace.go)。Copyright (c) 2026 yetone，MIT License，许可随包保存在 `Resources/ThirdPartyNotices/magpie-LICENSE.txt`。
 
-Codex 上下文压缩的逐次用量配对与旧格式分支重放识别分别参考 CC Switch [#8479](https://github.com/farion1231/cc-switch/pull/8479) 和 [#9638](https://github.com/farion1231/cc-switch/pull/9638)。Antigravity 默认 ACP 日志目录和 Windows 桌面安装器的 CLI 路径分别参考 [#9857](https://github.com/farion1231/cc-switch/pull/9857) 和 [#10105](https://github.com/farion1231/cc-switch/issues/10105)。沿用随包的 CC Switch MIT 许可。
+Codex 个人支出限额的展示参考 [Magpie #4259](https://github.com/yetone/magpie/issues/4259) 描述的按用量计费工作区。字段来自 [Codex app-server 的额度响应协议](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)。按相邻额度采样查看同期本机用量的交互参考 [Magpie #802](https://github.com/yetone/magpie/issues/802)。
+
+Codex 上下文压缩的逐次用量配对与旧格式分支重放识别分别参考 CC Switch [#8479](https://github.com/farion1231/cc-switch/pull/8479) 和 [#9638](https://github.com/farion1231/cc-switch/pull/9638)。Antigravity 独立 ACP 与 T3 Code 实例的目录发现参考 [#9857](https://github.com/farion1231/cc-switch/pull/9857)，Windows 桌面安装器的 CLI 路径参考 [#10105](https://github.com/farion1231/cc-switch/issues/10105)。沿用随包的 CC Switch MIT 许可。
 
 用量页的图标服务筛选、相对刷新时间、横排指标和分组表格参考 CC Switch `5a3d7f92ab696b9d35c08ac9bc81e4067de6f9bc` 的 `UsageDashboard.tsx`、`UsageHero.tsx`（2026-11-09），复用现有 Vue 组件与 Apache ECharts，未引入 React 或新增运行时依赖。先核对其 [#6302](https://github.com/farion1231/cc-switch/issues/6302) 跨年图表定位问题，保留完整日期作为桶键。
 

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AppSnapshot, ChartTimeHover, QuotaSeries } from '@/types'
 import { dailyQuotaUsage, dateText, quotaLabel, startOfDay } from '@/lib/usage'
-import { quotaService } from '@/lib/usage-filters'
+import { openChartRecords, quotaService } from '@/lib/usage-filters'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
 import AnnouncementPanel from './AnnouncementPanel.vue'
@@ -17,6 +18,7 @@ import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg'
 
 const props = defineProps<{ state: AppSnapshot; now: number }>()
+const emit = defineEmits<{ navigate: [page: 'details'] }>()
 const refreshPending = ref(false)
 const refreshing = computed(() => refreshPending.value || props.state.quota.refreshing)
 async function refresh() {
@@ -25,7 +27,7 @@ async function refresh() {
   refreshPending.value = false
 }
 const services = [{ id: 'codex', name: 'Codex' }, { id: 'antigravity', name: 'Antigravity' }] as const
-const period = ref(24)
+const period = defineModel<number>('period', { required: true })
 const showCodex = computed(() => quotaService.value === 'all' || quotaService.value === 'codex')
 const showAntigravity = computed(() => quotaService.value === 'antigravity' || (quotaService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
 const availableCredits = computed(() => (props.state.quota.resetCredits?.credits ?? []).filter(credit => credit.status === 'available' && credit.resetType === 'codexRateLimits').sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity)))
@@ -67,8 +69,7 @@ function inspectSample(series: QuotaSeries, hover: ChartTimeHover | null) {
   const sample = closest && Math.abs(closest.date - date) * 1000 <= hover.tolerance ? closest : null
   hovered.value[series.window.id] = { date: sample?.date ?? date, used: sample?.usedPercent ?? null }
 }
-function trend(series: QuotaSeries): EChartsCoreOption {
-  const points = visiblePoints(series)
+function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreOption {
   const segments = [...new Set(points.map(point => point.segment))]
   return {
     grid: { left: 42, right: 12, top: 14, bottom: 28 },
@@ -79,10 +80,28 @@ function trend(series: QuotaSeries): EChartsCoreOption {
       type: 'piecewise', show: false, dimension: 1,
       pieces: [{ lt: 80, color: '#647d93' }, { gte: 80, lt: 100, color: '#b87530' }, { gte: 100, color: '#c33f53' }],
     },
-    series: segments.map(segment => ({ name: quotaLabel(series.window.durationMinutes, series.window.label), type: 'line', symbol: 'circle', symbolSize: 4, showSymbol: true, connectNulls: false, lineStyle: { width: 2 }, data: points.filter(point => point.segment === segment).map(point => [point.date * 1000, point.usedPercent]) })),
+    series: segments.map(segment => ({ name: quotaLabel(series.window.durationMinutes, series.window.label), type: 'line', triggerEvent: 'line', symbol: 'circle', symbolSize: 4, showSymbol: true, connectNulls: false, lineStyle: { width: 2 }, data: points.filter(point => point.segment === segment).map(point => [point.date * 1000, point.usedPercent]) })),
   }
 }
-const quotaCharts = computed(() => Object.values(props.state.quota.history).map(series => ({ series, option: trend(series), latest: visiblePoints(series).at(-1) })))
+const intervalDate = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+interface UsageInterval { from: number; to: number; label: string }
+const quotaCharts = computed(() => Object.values(props.state.quota.history).map(series => {
+  const points = visiblePoints(series)
+  const intervals: UsageInterval[] = []
+  for (let i = 1; i < points.length; i++) {
+    const before = points[i - 1]!, after = points[i]!
+    if (before.segment === after.segment && before.date < after.date && before.usedPercent < after.usedPercent) {
+      intervals.push({ from: before.date, to: after.date, label: intervalDate.formatRange(before.date * 1000, after.date * 1000) })
+    }
+  }
+  return { series, option: trend(series, points), latest: points.at(-1), intervals: intervals.reverse() }
+}))
+function showUsageAt(intervals: UsageInterval[], timeMs: number) {
+  const interval = intervals.find(range => range.from * 1000 < timeMs && timeMs <= range.to * 1000)
+  if (!interval) return
+  openChartRecords(interval.from, interval.to, 'quota')
+  emit('navigate', 'details')
+}
 </script>
 
 <template>
@@ -109,9 +128,9 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
             <span class="service-icon codex-icon" aria-hidden="true" />
             <h2>Codex</h2>
           </div>
-          <div class="setting-actions"><span class="muted">剩余</span><Button variant="outline" size="sm" :disabled="!state.settings.monitoringEnabled || refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? '读取中…' : '刷新' }}</Button></div>
+          <div class="setting-actions"><span v-if="state.quota.windows.length" class="muted">剩余</span><Button variant="outline" size="sm" :disabled="!state.settings.monitoringEnabled || refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? '读取中…' : '刷新' }}</Button></div>
         </div>
-        <div v-if="!state.quota.windows.length && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? '正在读取 Codex 额度…' : state.settings.monitoringEnabled ? '尚无可用额度数据，请确认 Codex 已登录。' : '暂无额度数据' }}</div>
+        <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? '正在读取 Codex 额度…' : state.settings.monitoringEnabled ? '尚无可用额度数据，请确认 Codex 已登录。' : '暂无额度数据' }}</div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
           <div v-for="{ window, pace } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
             <div class="quota-label-row">
@@ -141,6 +160,10 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
             </div>
           </div>
         </div>
+        <div v-if="state.quota.individualLimit" class="credits section-heading">
+          <h3>个人支出限额</h3>
+          <span class="credit-expiry"><strong>剩余 {{ state.quota.individualLimit.remainingPercent }}%</strong><span v-if="state.quota.individualLimit.resetsAt !== null" class="muted">重置 · {{ dateText(state.quota.individualLimit.resetsAt) }}</span></span>
+        </div>
         <div v-if="state.quota.credits" class="credits section-heading">
           <h3>Credits 余额</h3>
           <span class="tabular-nums">{{ state.quota.credits.kind === 'unlimited' ? '不限量' : state.quota.credits.balance }}</span>
@@ -154,7 +177,7 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
           <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">到期明细不完整</p>
         </div>
         <div v-if="state.quota.lastSuccess !== null" class="quota-updated muted">上次读取 · {{ dateText(state.quota.lastSuccess, true) }}</div>
-        <div class="quota-trends">
+        <div v-if="state.quota.windows.length || quotaCharts.length || !state.quota.individualLimit" class="quota-trends">
           <div class="section-heading">
             <h3>Codex 额度消耗趋势</h3>
             <SlidingSelection v-slot="{ highlight }" :selection="period" class="segmented equal-options" role="group" aria-label="额度趋势时间范围">
@@ -163,13 +186,17 @@ const quotaCharts = computed(() => Object.values(props.state.quota.history).map(
             </SlidingSelection>
           </div>
           <div v-if="!Object.keys(state.quota.history).length" class="empty-state chart-empty">成功读取额度后开始积累趋势</div>
-          <div v-for="{ series, option, latest } in quotaCharts" :key="series.window.id" class="quota-chart">
+          <div v-for="{ series, option, latest, intervals } in quotaCharts" :key="series.window.id" class="quota-chart">
             <div class="quota-chart-heading">
               <span>{{ quotaLabel(series.window.durationMinutes, series.window.label) }}</span>
               <span v-if="hovered[series.window.id]">{{ dateText(hovered[series.window.id]!.date) }} · {{ hovered[series.window.id]!.used === null ? '无采样' : `已用 ${hovered[series.window.id]!.used!.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%` }}</span>
               <span v-else>{{ latest ? `已用 ${latest.usedPercent.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%` : '无采样' }}</span>
+              <NativeSelect v-if="intervals.length" class="w-36" :aria-label="`${quotaLabel(series.window.durationMinutes, series.window.label)} 查看同期本机用量`" model-value="" @change="showUsageAt(intervals, Number(($event.target as HTMLSelectElement).value))">
+                <NativeSelectOption value="" disabled>查看同期本机用量</NativeSelectOption>
+                <NativeSelectOption v-for="interval in intervals" :key="interval.to" :value="interval.to * 1000">{{ interval.label }}</NativeSelectOption>
+              </NativeSelect>
             </div>
-            <Chart :option="option" time-hover @time-hover="inspectSample(series, $event)" :label="`${quotaLabel(series.window.durationMinutes, series.window.label)}已用百分比趋势；中断时段不连接`" :height="120" :animations="state.settings.animations" />
+            <Chart :option="option" time-hover @time-hover="inspectSample(series, $event)" @time-select="showUsageAt(intervals, $event)" :label="`${quotaLabel(series.window.durationMinutes, series.window.label)}已用百分比趋势，点击上升区段查看同期本机用量`" :height="120" :animations="state.settings.animations" />
           </div>
         </div>
       </section>

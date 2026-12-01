@@ -39,7 +39,7 @@ pnpm dev
 
 默认 Codex 预览包含跨越正常、预警和耗尽状态的历史曲线、重置后的采样断线，以及三张到期时间不同的重置卡，可检查分段颜色和各卡独立倒计时。
 
-`?preview&quota=weekly-only` 仅展示 Codex 七天额度及对应趋势，用于检查未返回五小时额度时的单窗口布局。
+`?preview&quota=weekly-only` 展示 Codex 七天额度及对应趋势。`?preview&quota=individual-limit` 展示仅提供个人支出限额的账号。默认预览中可点击额度曲线的上升区段，检查同期 Codex 记录及返回路径。
 
 应用版本以 `package.json` 为准，Tauri 配置与网页预览直接读取该字段。正式发版使用 `pnpm release <版本>` 同步 Cargo 版本、锁文件和 CHANGELOG；普通 PR 无需递增版本，也不会触发发布。操作步骤见 [手动发布](updating.md#手动发布)。
 
@@ -153,7 +153,12 @@ Chrome 专门代理完成一次离线关键流程验收：默认额度、未知�
 
 ### 读取、去重与费用
 
-`quota-core::LocalUsageReader` 继续管理同一份 `usage-history.json`、项目映射和扫描缓存，新增 Antigravity 格式适配。读取 `GEMINI_CLI_HOME` 或用户目录的 `.gemini`，扫描 `antigravity-cli` / `antigravity` 的 `brain/<会话>/.system_generated/logs/transcript_full.jsonl` 与 `conversations/<会话>.db`，兼容桌面根目录中以会话 UUID 命名的 `.db`。不扫描登录文件、配置、其他用户目录或外部导出缓存。
+`quota-core::LocalUsageReader` 管理 `usage-history.json`、项目映射和扫描缓存。Antigravity 扫描器在每轮扫描时从两处发现数据根目录。
+
+- 在 `GEMINI_CLI_HOME`（默认 `~/.gemini`）下读取 `antigravity-cli`、`antigravity` 和 `antigravity-acp`。
+- 在 `T3CODE_HOME`（默认 `~/.t3`）下枚举 `{userdata,dev}/providers/antigravity/<实例>/antigravity-acp`，跳过符号链接实例和 ACP 根目录链接。
+
+各数据根共用 `brain/<会话>/.system_generated/logs/transcript_full.jsonl` 与 `conversations/<会话>.db` 的解析和去重，兼容根目录中以会话 UUID 命名的 `.db`。
 
 JSONL 仅导入已完成的 `PLANNER_RESPONSE`；同一 `step_index` 以文件内最后版本为准。原生 SQLite 只打开只读连接，在同一事务内读取 `steps`、`gen_metadata` 和项目元数据；有 WAL 时读取其已提交记录，不等待写锁。无 WAL 的已关闭数据库使用 `immutable=1`，避免创建 sidecar，读取前后核对主文件身份、大小、修改时间与 WAL 状态，变化时保留其他可读来源并报告覆盖缺口。这是本机普通只读打开已关闭 WAL 库失败后采用的上游已验证处理，不复制数据库或写入源表。
 

@@ -6,6 +6,8 @@ session_usage_agy.rs, session_usage_agy/native_models.rs, providers/agy.rs
 Adapted native step-to-generation model/timing field associations and fresh-input /
 thinking-inclusive-output semantics. Reviewed #8693 (merged), #8914 (not merged),
 and #8941 (closed, index-shadowing fix present).
+Standalone ACP and T3 Code instance directory discovery draws on CC Switch PR #9857.
+https://github.com/farion1231/cc-switch/pull/9857
 License: cc-switch-LICENSE.txt
 
 TokenUsageInsights (MIT), Copyright (c) 2026 wengct, Will 保哥

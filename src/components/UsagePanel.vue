@@ -338,7 +338,7 @@ function openHeatmapRecords(index: number) {
             <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。</TooltipContent></TooltipPortal>
           </TooltipRoot></TooltipProvider>
         </div>
-        <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', 'overview')"><ChevronLeft :size="13" />返回图表</Button>
+        <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', chartReturn.page)"><ChevronLeft :size="13" />{{ chartReturn.page === 'quota' ? '返回额度趋势' : '返回图表' }}</Button>
       </div>
     </div>
     <div v-if="page === 'overview'" class="summary-cards">

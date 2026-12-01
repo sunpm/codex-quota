@@ -1,4 +1,4 @@
-use quota_core::{CodexCredits, LimitsResponse, QuotaWindow, RateLimitResetCredits};
+use quota_core::{CodexCredits, IndividualLimit, LimitsResponse, QuotaWindow, RateLimitResetCredits};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -12,6 +12,7 @@ pub struct Sample {
     pub fingerprint: String,
     pub windows: Vec<QuotaWindow>,
     pub credits: Option<CodexCredits>,
+    pub individual_limit: Option<IndividualLimit>,
     pub reset_credits: Option<RateLimitResetCredits>,
 }
 
@@ -171,7 +172,12 @@ impl CodexClient {
                 .map_err(|_| ClientError::new("Codex 额度响应格式暂不兼容。"))?;
         let windows = limits.windows();
         let credits = limits.codex_credits();
-        if windows.is_empty() && credits.is_none() && limits.rate_limit_reset_credits.is_none() {
+        let individual_limit = limits.individual_limit();
+        if windows.is_empty()
+            && credits.is_none()
+            && individual_limit.is_none()
+            && limits.rate_limit_reset_credits.is_none()
+        {
             return Err(ClientError::new("当前账号没有返回可用的额度数据。"));
         }
         let identity = limits
@@ -183,6 +189,7 @@ impl CodexClient {
             fingerprint: fingerprint(&identity),
             windows,
             credits,
+            individual_limit,
             reset_credits: limits.rate_limit_reset_credits,
         })
     }

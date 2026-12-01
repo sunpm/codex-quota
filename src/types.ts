@@ -66,7 +66,7 @@ export interface UpdateState {
 export interface AppSnapshot {
   error?: string | null
   settings: Settings
-  quota: { windows: QuotaWindow[]; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
+  quota: { windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
   announcements: AnnouncementSnapshot
   antigravity: { groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot

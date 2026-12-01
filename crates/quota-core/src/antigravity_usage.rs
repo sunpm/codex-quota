@@ -42,19 +42,40 @@ fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
 
 pub(crate) struct AntigravityUsageReader {
     roots: [PathBuf; 3],
+    t3_home: Option<PathBuf>,
     cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Scan)>,
 }
 
 impl AntigravityUsageReader {
-    pub fn new(home: PathBuf) -> Self {
+    pub fn new(home: PathBuf, t3_home: Option<PathBuf>) -> Self {
         Self {
             roots: ["antigravity-cli", "antigravity", "antigravity-acp"].map(|dir| home.join(dir)),
+            t3_home,
             cache: HashMap::new(),
         }
     }
 
     pub fn clear_cache(&mut self) {
         self.cache.clear();
+    }
+
+    fn scan_roots(&self, unreadable: &mut usize) -> Vec<PathBuf> {
+        let mut roots = self.roots.to_vec();
+        let Some(home) = &self.t3_home else {
+            return roots;
+        };
+        for profile in ["userdata", "dev"] {
+            let instances = home.join(profile).join("providers/antigravity");
+            for (kind, entry) in directory_entries(&instances, unreadable) {
+                if kind.is_dir() {
+                    let root = entry.path().join("antigravity-acp");
+                    if !root.is_symlink() && !roots.contains(&root) {
+                        roots.push(root);
+                    }
+                }
+            }
+        }
+        roots
     }
 
     pub fn scan(&mut self, rescan: bool) -> Scan {
@@ -65,27 +86,11 @@ impl AntigravityUsageReader {
         let mut candidates = Vec::new();
         let mut alive = BTreeSet::new();
         let mut unreadable = 0;
-        for root in &self.roots {
+        for root in self.scan_roots(&mut unreadable) {
             let mut sessions = BTreeSet::new();
             for directory in [root.join("brain"), root.join("conversations"), root.clone()] {
-                let entries = match fs::read_dir(&directory) {
-                    Ok(entries) => entries,
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                    Err(_) => {
-                        unreadable += 1;
-                        continue;
-                    }
-                };
-                for entry in entries {
-                    let Ok(entry) = entry else {
-                        unreadable += 1;
-                        continue;
-                    };
+                for (kind, entry) in directory_entries(&directory, &mut unreadable) {
                     let path = entry.path();
-                    let Ok(kind) = entry.file_type() else {
-                        unreadable += 1;
-                        continue;
-                    };
                     if directory == root.join("brain") && kind.is_dir() {
                         sessions.insert(entry.file_name().to_string_lossy().into_owned());
                     } else if kind.is_file()
@@ -196,6 +201,26 @@ impl AntigravityUsageReader {
         result.warnings.dedup();
         result
     }
+}
+
+fn directory_entries<'a>(
+    path: &Path,
+    unreadable: &'a mut usize,
+) -> impl Iterator<Item = (fs::FileType, fs::DirEntry)> + 'a {
+    fs::read_dir(path)
+        .inspect_err(|error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                *unreadable += 1;
+            }
+        })
+        .into_iter()
+        .flatten()
+        .filter_map(move |entry| {
+            entry
+                .and_then(|entry| Ok((entry.file_type()?, entry)))
+                .inspect_err(|_| *unreadable += 1)
+                .ok()
+        })
 }
 
 #[derive(Deserialize)]

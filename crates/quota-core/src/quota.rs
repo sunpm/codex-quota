@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize)]
@@ -11,19 +12,42 @@ pub struct LimitsResponse {
 }
 
 impl LimitsResponse {
-    pub fn codex_credits(&self) -> Option<CodexCredits> {
-        let credits = self
-            .rate_limits_by_limit_id
+    fn codex_buckets(&self) -> impl Iterator<Item = &LimitBucket> {
+        self.rate_limits_by_limit_id
             .as_ref()
             .and_then(|buckets| buckets.get("codex"))
-            .and_then(|bucket| bucket.credits.as_ref())
-            .or_else(|| self.rate_limits.as_ref()?.credits.as_ref())?;
+            .into_iter()
+            .chain(self.rate_limits.iter())
+    }
+
+    pub fn codex_credits(&self) -> Option<CodexCredits> {
+        let credits = self
+            .codex_buckets()
+            .find_map(|bucket| bucket.credits.as_ref())?;
         if credits.unlimited {
             return Some(CodexCredits::Unlimited);
         }
         let balance = credits.balance.as_deref()?.trim()
             .parse::<rust_decimal::Decimal>().ok()?;
         Some(CodexCredits::Balance(balance.normalize().to_string()))
+    }
+
+    pub fn individual_limit(&self) -> Option<IndividualLimit> {
+        self.codex_buckets().find_map(|bucket| {
+            let limit = &bucket.individual_limit;
+            let remaining_percent = limit
+                .get("remainingPercent")?
+                .as_f64()
+                .filter(|percent| (0.0..=100.0).contains(percent))?;
+            let resets_at = limit
+                .get("resetsAt")
+                .and_then(Value::as_i64)
+                .filter(|time| *time > 0);
+            Some(IndividualLimit {
+                remaining_percent,
+                resets_at,
+            })
+        })
     }
 
     pub fn windows(&self) -> Vec<QuotaWindow> {
@@ -117,6 +141,15 @@ pub struct LimitBucket {
     pub primary: Option<LimitWindow>,
     pub secondary: Option<LimitWindow>,
     credits: Option<CreditsSnapshot>,
+    #[serde(default)]
+    individual_limit: Value,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndividualLimit {
+    pub remaining_percent: f64,
+    pub resets_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

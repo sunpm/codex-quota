@@ -50,7 +50,7 @@ export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
 export function emptySnapshot(): AppSnapshot {
   return {
     settings: { monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
-    quota: { windows: [], credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
+    quota: { windows: [], individualLimit: null, credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
     antigravity: { groups: [], error: null, lastSuccess: null, refreshing: false, requiresAction: false },
     antigravityAnnouncements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
@@ -108,7 +108,13 @@ export function previewSnapshot(): AppSnapshot {
   state.prices = Object.values(officialPrices)
   state.prices.push({ model: 'unknown', service: 'antigravity', rates: { input: null, output: null, cached: null, cacheWrite: null, cacheWriteLong: null }, contextThreshold: null, longContextRates: null, fastMultiplier: null, ultrafastMultiplier: null })
   // Explicit offline scenes exercise the displayed states without starting a local CLI.
-  if (quotaScene === 'stale') {
+  if (quotaScene === 'individual-limit') {
+    state.quota.windows = []
+    state.quota.history = {}
+    state.quota.credits = null
+    state.quota.resetCredits = null
+    state.quota.individualLimit = { remainingPercent: 72, resetsAt: now + 604800 }
+  } else if (quotaScene === 'stale') {
     state.quota.error = 'Codex 网络连接失败，请检查网络。60 秒后重试。'
     state.quota.lastSuccess = now - 600
   } else if (quotaScene === 'refreshing') state.quota.refreshing = true

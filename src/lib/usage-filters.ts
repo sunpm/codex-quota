@@ -76,16 +76,17 @@ export const quotaService = useLocalStorage<QuotaService>('quota.service.v1', 'a
 watch(usageService, () => { details.value.model = 'all'; overview.value.model = 'all' }, { flush: 'sync' })
 export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
 export const overviewTrendMetric = ref<Metric>('tokens')
-export const chartReturn = ref<{ service: UsageService | 'all'; filters: UsageFilters } | null>(null)
+export const chartReturn = ref<{ page: 'overview' | 'quota'; service: UsageService | 'all'; filters: UsageFilters } | null>(null)
 
 export function syncOverviewToDetails(view: 'session' | 'project' = 'session') {
   chartReturn.value = null
   details.value = { ...overview.value, view, search: '' }
 }
 
-export function openChartRecords(from: number, to: number) {
-  chartReturn.value = { service: usageService.value, filters: { ...overview.value } }
-  details.value = { ...overview.value, view: 'record', period: 'custom', search: '', start: dateTimeKey(new Date(from * 1000), true), end: dateTimeKey(new Date(to * 1000), true) }
+export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' = 'overview') {
+  chartReturn.value = { page: source, service: usageService.value, filters: { ...overview.value } }
+  if (source === 'quota') usageService.value = 'codex'
+  details.value = { ...overview.value, view: 'record', period: 'custom', model: source === 'quota' ? 'all' : overview.value.model, search: '', start: dateTimeKey(new Date(from * 1000), true), end: dateTimeKey(new Date(to * 1000), true) }
 }
 
 export function restoreChartOverview() {

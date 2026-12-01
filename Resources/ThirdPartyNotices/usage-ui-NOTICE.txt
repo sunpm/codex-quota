@@ -19,3 +19,10 @@ tray-antigravity.svg) are adapted from the same files: the OpenAI path and the
 Antigravity outline mask are kept, colors and effects are removed to form
 monochrome template images.
 Brand names and marks identify their respective services.
+
+Magpie (MIT), Copyright (c) 2026 yetone
+The individual spend limit display and navigation from adjacent quota samples to
+local usage records were informed by the following Magpie issue reports:
+https://github.com/yetone/magpie/issues/4259
+https://github.com/yetone/magpie/issues/802
+License: magpie-LICENSE.txt

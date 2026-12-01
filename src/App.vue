@@ -18,6 +18,8 @@ import NotificationGuide from './components/NotificationGuide.vue'
 import SlidingSelection from './components/SlidingSelection.vue'
 
 const page = ref<Page>('overview')
+const quotaPeriod = ref(24)
+let quotaChartScroll = 0
 const numberMotionSupported = useCanAnimate()
 provide('numberAnimations', computed(() => snapshot.value.settings.animations && numberMotionSupported.value))
 const pageContent = ref<HTMLElement | null>(null)
@@ -42,7 +44,7 @@ const calendarKey = computed(() => {
   return `${startOfDay(date).getTime() / 1000}|${date.getTimezoneOffset()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`
 })
 const usageClock = computed(() => ({
-  now: liveUsageRange.value || chartReturn.value?.filters.period === 'today' ? now.value : Math.max(snapshot.value.usage.scannedAt ?? startedAt, Number(calendarKey.value.split('|')[0])),
+  now: liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today' ? now.value : Math.max(snapshot.value.usage.scannedAt ?? startedAt, Number(calendarKey.value.split('|')[0])),
   calendar: calendarKey.value,
 }))
 const serviceRecords = computed(() => snapshot.value.usage.records.filter(record => usageService.value === 'all' || record.service === usageService.value))
@@ -89,11 +91,21 @@ function scheduleClock() {
   clock = setTimeout(scheduleClock, nextTickDelay(current))
 }
 watch(() => snapshot.value.settings.animations, enabled => document.documentElement.classList.toggle('no-animation', !enabled), { immediate: true })
-watch(page, () => { pageContent.value?.scrollTo(0, 0); scheduleClock() }, { flush: 'post' })
+watch(page, value => { pageContent.value?.scrollTo(0, value === 'quota' ? quotaChartScroll : 0); scheduleClock() }, { flush: 'post' })
 watch(snapshot, scheduleClock)
 watch(usagePeriod, scheduleClock)
 function updateTheme() { document.documentElement.classList.toggle('dark', darkQuery.matches) }
-function navigate(value: Page) { if (page.value === value) return; if (value === 'overview') restoreChartOverview(); page.value = value; if (value === 'quota') void execute('refresh_quota') }
+function navigate(value: Page) {
+  if (page.value === value) return
+  const returningToQuota = value === 'quota' && chartReturn.value?.page === 'quota'
+  if (page.value === 'quota' && value === 'details') quotaChartScroll = pageContent.value?.scrollTop ?? 0
+  if (value === 'overview' || returningToQuota) restoreChartOverview()
+  if (value === 'quota' && !returningToQuota) {
+    quotaChartScroll = 0
+    void execute('refresh_quota')
+  }
+  page.value = value
+}
 function keydown(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey)) return
   if (event.key === ',') { event.preventDefault(); navigate('settings') }
@@ -129,7 +141,7 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
 <template>
   <div class="app-shell" :class="{ 'no-animation': !snapshot.settings.animations }" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
     <aside class="sidebar"><SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" aria-label="主导航"><component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }" :data-selected="page === item.id" :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)"><component :is="item.icon" :size="17" :stroke-width="1.6" /><span>{{ item.label }}</span><Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" aria-label="有新版本" /></component></SlidingSelection><div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">今日 · {{ usageService === 'all' ? '全部' : serviceName(usageService) }}</h2><div v-for="item in todayItems" :key="item.key" :title="snapshot.usage.scannedAt === null ? '尚未读取本机日志' : item.title"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">离线预览 · 示例数据</span></div><div class="sidebar-resize" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
-    <main class="main-panel"><header class="page-header"><h1>{{ title }}</h1><Button v-if="isUsage" variant="outline" size="sm" aria-label="刷新本机用量" :title="snapshot.usage.scannedAt === null ? undefined : `上次扫描：${dateText(snapshot.usage.scannedAt, true)}`" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="execute('scan_usage', { rescan: false })"><RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}</Button></header><div v-if="!isDesktop && !isPreview" class="notice browser-notice">浏览器无法访问本机用量。请启动桌面应用，或使用 <a href="?preview">离线预览</a> 查看示例界面。</div><div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ snapshot.error }}</div><div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ actionError }}</span><button aria-label="关闭提示" @click="actionError = null"><X :size="14" /></button></div><div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected"><UsagePanel v-if="isUsage" :state="snapshot" :page="page" :clock="usageClock" @navigate="navigate" /><QuotaPanel v-else-if="page === 'quota'" :state="snapshot" :now="now" /><SettingsPanel v-else :state="snapshot" /></div></main>
+    <main class="main-panel"><header class="page-header"><h1>{{ title }}</h1><Button v-if="isUsage" variant="outline" size="sm" aria-label="刷新本机用量" :title="snapshot.usage.scannedAt === null ? undefined : `上次扫描：${dateText(snapshot.usage.scannedAt, true)}`" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="execute('scan_usage', { rescan: false })"><RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}</Button></header><div v-if="!isDesktop && !isPreview" class="notice browser-notice">浏览器无法访问本机用量。请启动桌面应用，或使用 <a href="?preview">离线预览</a> 查看示例界面。</div><div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ snapshot.error }}</div><div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ actionError }}</span><button aria-label="关闭提示" @click="actionError = null"><X :size="14" /></button></div><div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected"><UsagePanel v-if="isUsage" :state="snapshot" :page="page" :clock="usageClock" @navigate="navigate" /><QuotaPanel v-else-if="page === 'quota'" v-model:period="quotaPeriod" :state="snapshot" :now="now" @navigate="navigate" /><SettingsPanel v-else :state="snapshot" /></div></main>
     <UpdateResultDialog />
     <InstalledReleaseNotesDialog />
     <NotificationGuide />

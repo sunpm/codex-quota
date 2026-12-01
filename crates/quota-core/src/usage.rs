@@ -260,6 +260,15 @@ pub struct LocalUsageReader {
 
 impl LocalUsageReader {
     pub fn new(codex_home: PathBuf, gemini_home: PathBuf, history_path: PathBuf) -> Self {
+        Self::with_t3_home(codex_home, gemini_home, history_path, None)
+    }
+
+    pub fn with_t3_home(
+        codex_home: PathBuf,
+        gemini_home: PathBuf,
+        history_path: PathBuf,
+        t3_home: Option<PathBuf>,
+    ) -> Self {
         Self {
             codex_home,
             history_path,
@@ -267,7 +276,7 @@ impl LocalUsageReader {
             history: UsageHistory::default(),
             history_dirty: false,
             history_loaded: false,
-            antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home),
+            antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home, t3_home),
         }
     }
     pub fn clear_history(&mut self, service: &str) -> Result<(), String> {

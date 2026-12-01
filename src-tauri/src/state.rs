@@ -1,6 +1,6 @@
 use quota_core::{
-    CodexCredits, DeadlineReminderTracker, LowQuotaThresholds, LowQuotaTracker, ModelPricing,
-    QuotaHistory, QuotaSeries, QuotaWindow,
+    CodexCredits, DeadlineReminderTracker, IndividualLimit, LowQuotaThresholds, LowQuotaTracker,
+    ModelPricing, QuotaHistory, QuotaSeries, QuotaWindow,
     RateLimitResetCredits, RecoveryTracker, RefreshSchedule, ResetAnnouncement,
     ResetAnnouncementFeed, ResetAnnouncementTracker, UsageRecord, SWIFT_EPOCH_OFFSET,
 };
@@ -228,6 +228,7 @@ impl Settings {
 pub struct QuotaSnapshot {
     pub windows: Vec<QuotaWindow>,
     pub credits: Option<CodexCredits>,
+    pub individual_limit: Option<IndividualLimit>,
     pub reset_credits: Option<RateLimitResetCredits>,
     pub history: BTreeMap<String, QuotaSeries>,
     pub error: Option<String>,

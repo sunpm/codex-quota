@@ -5,6 +5,7 @@ use crate::{
 use quota_core::{LocalUsageReader, ModelPricing, ResetAnnouncementFeed};
 use std::{
     collections::BTreeMap,
+    path::{Component, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -33,6 +34,28 @@ pub fn controller(app: &AppHandle) -> Arc<Controller> {
     app.state::<Arc<Controller>>().inner().clone()
 }
 
+fn t3_home() -> Option<PathBuf> {
+    let configured = std::env::var("T3CODE_HOME").unwrap_or_default();
+    let path = match configured.trim() {
+        "" => return dirs::home_dir().map(|home| home.join(".t3")),
+        "~" => return dirs::home_dir(),
+        value => match value.strip_prefix("~/").or_else(|| value.strip_prefix("~\\")) {
+            Some(rest) => dirs::home_dir()?.join(rest.trim_start_matches(std::path::is_separator)),
+            None => PathBuf::from(value),
+        },
+    };
+    // T3 resolves dot segments lexically, including for directories that do not exist yet.
+    let mut resolved = PathBuf::new();
+    for part in std::path::absolute(path).ok()?.components() {
+        if part == Component::ParentDir {
+            resolved.pop();
+        } else {
+            resolved.push(part.as_os_str());
+        }
+    }
+    Some(resolved)
+}
+
 impl Controller {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
         let preview = std::env::var_os("CODEX_QUOTA_PREVIEW").is_some();
@@ -51,6 +74,15 @@ impl Controller {
             .map(std::path::PathBuf::from)
             .or_else(|| dirs::home_dir().map(|home| home.join(".gemini")))
             .ok_or("无法找到 Antigravity 数据目录")?;
+        let t3_home = t3_home();
+        let mut usage_source = format!(
+            "Codex: {}\nAntigravity: {}",
+            codex_home.display(),
+            gemini_home.display()
+        );
+        if let Some(home) = &t3_home {
+            usage_source.push_str(&format!("\nT3 Code: {}", home.display()));
+        }
         let (mut saved, error) = match SavedState::load(&path) {
             Ok(saved) => (saved, None),
             Err(error) => (SavedState::default(), Some(error)),
@@ -98,7 +130,7 @@ impl Controller {
                 ..Default::default()
             },
             usage: UsageSnapshot {
-                source: format!("Codex: {}\nAntigravity: {}", codex_home.display(), gemini_home.display()),
+                source: usage_source,
                 ..Default::default()
             },
             prices: Vec::new(),
@@ -133,10 +165,11 @@ impl Controller {
         Ok(Self {
             codex_home: codex_home.clone(),
             store: Mutex::new(store),
-            reader: Arc::new(Mutex::new(LocalUsageReader::new(
+            reader: Arc::new(Mutex::new(LocalUsageReader::with_t3_home(
                 codex_home,
                 gemini_home,
                 data_dir.join("usage-history.json"),
+                t3_home,
             ))),
             client: AsyncMutex::new(CodexClient::default()),
             antigravity_client: AsyncMutex::new(crate::antigravity::AntigravityClient::default()),
@@ -379,6 +412,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                 store.snapshot.quota = QuotaSnapshot {
                     windows: sample.windows,
                     credits: sample.credits,
+                    individual_limit: sample.individual_limit,
                     reset_credits: sample.reset_credits,
                     history: store.saved.quota_history.series.clone(),
                     error: None,

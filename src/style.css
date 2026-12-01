@@ -307,7 +307,8 @@ th svg { display: inline; vertical-align: middle; }
 .deadline-countdown[data-tone=urgent] { color: var(--deadline-urgent); }
 .deadline-countdown[data-tone=critical] { color: var(--deadline-critical); }
 .quota-chart + .quota-chart { margin-top: 20px; }
-.quota-chart-heading { display: flex; justify-content: space-between; }
+.quota-chart-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quota-chart-heading > :first-child { margin-right: auto; }
 .credits, .quota-trends { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 16px; }
 .announcement-title { display: flex; align-items: center; gap: 8px; }
 .announcement-service-tag { font-size: 10px; font-weight: 500; line-height: 14px; padding: 1px 6px; border-radius: 4px; }
