@@ -13,7 +13,7 @@ const previewLanguage = isPreview ? useLocalStorage<Settings['language']>('previ
   writeDefaults: false,
   serializer: { read: value => value === 'en' || value === 'zh-CN' ? value : 'system', write: value => value },
 }) : null
-const initial = isPreview ? previewSnapshot() : emptySnapshot()
+const initial = isPreview ? previewSnapshot(new URLSearchParams(location.search).get('scan')) : emptySnapshot()
 if (previewLanguage) initial.settings.language = previewLanguage.value
 export const snapshot = shallowRef<AppSnapshot>(initial)
 export const actionError = shallowRef<string | null>(null)

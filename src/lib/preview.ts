@@ -59,7 +59,7 @@ export function emptySnapshot(): AppSnapshot {
     prices: [], priceDate: '', updatingPrices: false, priceUpdateError: null, version, platform: 'preview', update: { status: 'idle', version: null, notes: null, error: null, progress: null, canInstall: false }, installedReleaseNotes: null, notificationGuideShown: false,
   }
 }
-export function previewSnapshot(): AppSnapshot {
+export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   const state = emptySnapshot()
   const now = Date.now() / 1000
   const sessionTitles: Record<string, string> = {}
@@ -80,6 +80,21 @@ export function previewSnapshot(): AppSnapshot {
     records.push({ ...base, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
   }
   state.usage = { records, projectRoots: {}, sessionTitles, warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
+  if (scanScene === 'unscanned' || scanScene === 'first-failure' || scanScene === 'empty') {
+    state.usage.records = []
+    state.usage.sessionTitles = {}
+    state.usage.fileCount = 0
+    state.usage.scannedAt = scanScene === 'empty' ? now : null
+  }
+  if (scanScene === 'interrupted' || scanScene === 'refreshing') {
+    state.usage.scannedAt = now - 600
+    state.usage.fileCount = 308
+  }
+  if (scanScene === 'interrupted' || scanScene === 'first-failure') state.usage.warnings = ['用量扫描未完成，请重新扫描。']
+  else if (scanScene === 'partial') state.usage.warnings = ['Codex：2 处日志无法读取，统计可能不完整', 'Antigravity：6 条记录缺少部分 Token，汇总仅包含已知计数，费用未知。']
+  else if (scanScene === 'titles') state.usage.warnings = ['会话标题索引无法读取，用量统计不受影响。']
+  else if (scanScene === 'history-write') state.usage.warnings = ['历史保存失败，新增用量暂仅保留在内存；下次刷新会重试。']
+  else if (scanScene === 'refreshing') state.usage.refreshing = true
   state.quota.windows = [{ id: 'codex:primary:300', bucket: 'codex', name: 'Codex', usedPercent: 28, durationMinutes: 300, resetsAt: now + 12700, label: null }, { id: 'codex:secondary:10080', bucket: 'codex', name: 'Codex', usedPercent: 63, durationMinutes: 10080, resetsAt: now + 276000, label: null }]
   const quotaScene = new URLSearchParams(location.search).get('quota')
   if (quotaScene === 'weekly-only') state.quota.windows = state.quota.windows.filter(window => window.durationMinutes === 10080)
