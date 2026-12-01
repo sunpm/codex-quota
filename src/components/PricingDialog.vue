@@ -10,11 +10,11 @@ import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { modelName } from '@/lib/usage'
+import { isUnknownModel, modelName } from '@/lib/usage'
 import { usageService } from '@/lib/usage-filters'
 
-const props = defineProps<{ open: boolean; state: AppSnapshot }>()
-const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+const props = defineProps<{ open: boolean; state: AppSnapshot; target?: Pick<ModelPricing, 'service' | 'model'> }>()
+const emit = defineEmits<{ 'update:open': [value: boolean]; saved: []; restoreFocus: [] }>()
 const search = ref('')
 const service = ref<UsageService>('codex')
 const scope = ref<'all' | 'used' | 'unpriced' | 'custom'>('all')
@@ -54,19 +54,26 @@ const filtered = computed(() => {
 })
 watch(() => props.open, open => {
   search.value = ''; scope.value = 'all'; editing.value = null; error.value = null; updated.value = false; returnTarget.value = null
-  if (open) service.value = usageService.value === 'antigravity' ? 'antigravity' : 'codex'
-})
+  if (!open) return
+  service.value = (props.target?.service ?? usageService.value) === 'antigravity' ? 'antigravity' : 'codex'
+  const target = props.target
+  if (target) void edit(props.state.prices.find(price => price.service === target.service && price.model.toLowerCase() === target.model.toLowerCase()))
+}, { immediate: true })
 watch([service, scope, search], () => tableScroll.value?.scrollTo({ top: 0 }))
 
 async function edit(price?: ModelPricing) {
-  returnTarget.value = price?.model ?? null
+  returnTarget.value = price?.model ?? props.target?.model ?? null
   error.value = null
   updated.value = false
-  editing.value = price ? deepClone(price) : { service: service.value, model: '', rates: emptyRates(), contextThreshold: null, longContextRates: null, fastMultiplier: null, ultrafastMultiplier: null }
+  editing.value = price ? deepClone(price) : { service: service.value, model: props.target?.model ?? '', rates: emptyRates(), contextThreshold: null, longContextRates: null, fastMultiplier: null, ultrafastMultiplier: null }
   await nextTick()
   editorForm.value?.querySelector<HTMLInputElement>('input:not([readonly])')?.focus()
 }
 async function closeEditor(targetModel = returnTarget.value) {
+  if (props.target) {
+    emit('update:open', false)
+    return
+  }
   editing.value = null
   error.value = null
   await nextTick()
@@ -91,7 +98,7 @@ async function resetPrice() {
   await execute('reset_price', { service: service.value, model: returnTarget.value })
   error.value = actionError.value
   busy.value = null
-  if (!error.value) await closeEditor()
+  if (!error.value) { emit('saved'); await closeEditor() }
 }
 async function save() {
   if (!editing.value) return
@@ -109,13 +116,13 @@ async function save() {
   await execute('save_prices', { prices: [{ ...price, model, longContextRates, custom: true }] })
   error.value = actionError.value
   busy.value = null
-  if (!error.value) await closeEditor(model)
+  if (!error.value) { emit('saved'); await closeEditor(model) }
 }
 </script>
 
 <template>
   <Dialog :open="open" @update:open="!busy && emit('update:open', $event)">
-    <AppDialogContent class="pricing-dialog" :show-close-button="!busy" @escape-key-down="editing && ($event.preventDefault(), !busy && closeEditor())">
+    <AppDialogContent class="pricing-dialog" :show-close-button="!busy" @close-auto-focus="target && ($event.preventDefault(), emit('restoreFocus'))" @escape-key-down="editing && ($event.preventDefault(), !busy && closeEditor())">
       <DialogHeader>
         <DialogTitle>{{ editing ? t('{service} 模型定价', { service: service === 'codex' ? 'Codex' : 'Antigravity' }) : t('模型定价') }}</DialogTitle>
         <DialogDescription>{{ t('美元 / 百万 Tokens · API 等价估算。空白为未知，0 为免费。') }}</DialogDescription>
@@ -138,7 +145,7 @@ async function save() {
               <td><span class="model-cell">{{ modelName(row.price.model) }}</span><small v-if="row.price.custom" class="muted"> {{ t('自定义') }}</small><small v-else-if="row.missing" class="unpriced-text"> {{ t('未定价') }}</small><small v-if="row.price.contextThreshold" class="pricing-rule muted">{{ t('长上下文') }} &gt; {{ row.price.contextThreshold.toLocaleString(locale) }}</small></td>
               <td class="number">{{ row.price.rates.input ?? '—' }}</td><td class="number">{{ row.price.rates.output ?? '—' }}</td><td class="number">{{ row.price.rates.cached ?? '—' }}</td>
               <td class="number" :class="{ 'unpriced-text': row.usage?.unpriced }">{{ row.usage ? row.usage.unpriced.toLocaleString(locale) : '—' }}</td>
-              <td class="number"><span v-if="row.price.model === 'unknown'" class="muted" :title="t('日志未报告模型，无法指定价格')">{{ t('模型未知') }}</span><Button v-else variant="ghost" size="sm" :disabled="!!busy" :data-edit-model="row.price.model" :aria-label="t('编辑 {model} 定价', { model: modelName(row.price.model) })" @click="edit(row.price)">{{ t('编辑…') }}</Button></td>
+              <td class="number"><span v-if="isUnknownModel(row.price.model)" class="muted" :title="t('日志未报告模型，无法指定价格')">{{ t('模型未知') }}</span><Button v-else variant="ghost" size="sm" :disabled="!!busy" :data-edit-model="row.price.model" :aria-label="t('编辑 {model} 定价', { model: modelName(row.price.model) })" @click="edit(row.price)">{{ t('编辑…') }}</Button></td>
             </tr></tbody>
           </table>
           <p v-if="!filtered.length" class="empty-state">{{ scope === 'unpriced' && !search ? t('没有未定价记录') : t('没有匹配的模型') }}</p>

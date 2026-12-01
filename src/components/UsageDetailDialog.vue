@@ -1,21 +1,57 @@
 <script setup lang="ts">
 import { locale, t } from '@/lib/i18n'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { AppSnapshot, UsageRecord } from '@/types'
 import { billingTier, costLabel, costTooltip, shortTokens, summarize, summaryMoney } from '@/lib/usage'
 import UsageRecordTable from './UsageRecordTable.vue'
 import { Button } from '@/components/ui/button'
 import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
-const props = defineProps<{ title: string; records: UsageRecord[]; state: AppSnapshot }>()
+const props = defineProps<{ title: string; records: UsageRecord[]; state: AppSnapshot; sessionScope?: UsageRecord[] }>()
 const emit = defineEmits<{ close: [] }>()
 const total = computed(() => summarize(props.records))
-const sessions = computed(() => [...new Set(props.records.map(record => record.session))])
-const directories = computed(() => [...new Set(props.records.map(record => record.project))].filter(Boolean).sort().map(directory => ({ directory, root: props.state.usage.projectRoots[directory] ?? directory })))
+const threadView = computed(() => {
+  const root = props.records[0]?.session
+  if (!root || !props.sessionScope) return null
+  const children = new Map<string, string[]>()
+  for (const [child, parent] of Object.entries(props.state.usage.codexThreadParents)) {
+    const siblings = children.get(parent)
+    if (siblings) siblings.push(child)
+    else children.set(parent, [child])
+  }
+  if (!children.has(root)) return null
+
+  const threads = new Map<string, { id: string; depth: number; records: UsageRecord[] }>()
+  function visit(id: string, depth: number) {
+    if (threads.has(id)) return
+    threads.set(id, { id, depth, records: [] })
+    for (const child of children.get(id) ?? []) visit(child, depth + 1)
+  }
+  visit(root, 0)
+  for (const record of props.sessionScope) {
+    if (record.service === 'codex' && record.session !== root) threads.get(record.session)?.records.push(record)
+  }
+  const options = [...threads.values()].filter(thread => thread.records.length > 0)
+  const descendants = options.flatMap(thread => thread.records)
+  return {
+    root, options, count: props.records.length + descendants.length,
+    summaries: [
+      { label: t('含子代理'), total: summarize([...props.records, ...descendants]) },
+      { label: t('本对话'), total: total.value },
+      { label: t('子代理'), total: summarize(descendants) },
+    ],
+  }
+})
+const selectedThread = ref('')
+const activeThread = computed(() => threadView.value?.options.find(thread => thread.id === selectedThread.value))
+const visibleRecords = computed(() => activeThread.value?.records ?? props.records)
+const sessions = computed(() => [...new Set(visibleRecords.value.map(record => record.session))])
+const directories = computed(() => [...new Set(visibleRecords.value.map(record => record.project))].filter(Boolean).sort().map(directory => ({ directory, root: props.state.usage.projectRoots[directory] ?? directory })))
 const tiers = computed(() => {
   const groups = new Map<string, UsageRecord[]>()
-  for (const record of props.records) {
+  for (const record of visibleRecords.value) {
     const tier = billingTier(record), items = groups.get(tier) ?? []
     items.push(record); groups.set(tier, items)
   }
@@ -23,20 +59,44 @@ const tiers = computed(() => {
 })
 </script>
 <template>
-  <Dialog :open="true" @update:open="value => { if (!value) emit('close') }"><AppDialogContent class="detail-dialog"><DialogHeader><DialogTitle>{{ title }}</DialogTitle><DialogDescription>{{ t('{count} 条用量记录 · 当前筛选范围', { count: records.length.toLocaleString(locale) }) }}</DialogDescription></DialogHeader>
+  <Dialog :open="true" @update:open="value => { if (!value) emit('close') }"><AppDialogContent class="detail-dialog"><DialogHeader><DialogTitle>{{ title }}</DialogTitle><DialogDescription>{{ t('{count} 条用量记录 · 当前筛选范围', { count: (threadView?.count ?? records.length).toLocaleString(locale) }) }}</DialogDescription></DialogHeader>
     <div class="detail-context">
-      <div class="detail-totals"><strong>{{ total.tokens.toLocaleString(locale) }} Tokens</strong><span>{{ costLabel(total) }} <strong :class="{ 'unpriced-text': total.count && !total.priced }" :title="costTooltip(total)">{{ summaryMoney(total) }}</strong><span class="muted"> · {{ t('API 等价估算') }}</span></span></div>
+      <dl v-if="threadView" class="thread-summary">
+        <div v-for="item in threadView.summaries" :key="item.label">
+          <dt>{{ item.label }}</dt>
+          <dd><strong>{{ item.total.tokens.toLocaleString(locale) }} Tokens</strong></dd>
+          <dd :title="costTooltip(item.total)">{{ costLabel(item.total) }} <span :class="{ 'unpriced-text': item.total.count && !item.total.priced }">{{ summaryMoney(item.total) }}</span></dd>
+          <dd v-if="item.total.unpriced" class="muted">{{ t('已计价 {priced}/{count} 条', { priced: item.total.priced, count: item.total.count }) }}</dd>
+        </div>
+      </dl>
+      <div v-else class="detail-totals"><strong>{{ total.tokens.toLocaleString(locale) }} Tokens</strong><span>{{ costLabel(total) }} <strong :class="{ 'unpriced-text': total.count && !total.priced }" :title="costTooltip(total)">{{ summaryMoney(total) }}</strong><span class="muted"> · {{ t('API 等价估算') }}</span></span></div>
       <div v-if="sessions.length === 1" class="session-identity"><span class="muted">{{ t('会话 ID') }}</span><code>{{ sessions[0] }}</code></div>
       <details v-else><summary>{{ t('会话 ID（{count}）', { count: sessions.length.toLocaleString(locale) }) }}</summary><code v-for="session in sessions" :key="session" class="session-id">{{ session }}</code></details>
       <details v-if="directories.length"><summary>{{ t('工作目录') }}</summary><div v-for="{ directory, root } in directories" :key="directory" class="directory"><code>{{ directory }}</code><div v-if="root !== directory" class="muted">{{ t('主项目：') }}<code>{{ root }}</code></div></div></details>
       <div v-if="tiers.length > 1" class="tier-summary"><div v-for="item in tiers" :key="item.tier"><h3>{{ item.tier === 'unknown' ? t('未知档位') : item.tier }}</h3><span :title="item.total.tokens.toLocaleString(locale)">{{ shortTokens(item.total.tokens) }} Tokens</span><span class="muted" :title="costTooltip(item.total)">{{ costLabel(item.total) }} {{ summaryMoney(item.total) }}</span></div></div>
     </div>
-    <UsageRecordTable :records="records" :state="state" />
+    <UsageRecordTable :records="visibleRecords" :state="state" :reset-key="activeThread?.id">
+      <template v-if="threadView?.options.length" #toolbar>
+        <div class="thread-filter">
+          <label for="detail-thread">{{ t('对话') }}</label>
+          <NativeSelect id="detail-thread" :model-value="activeThread?.id ?? threadView.root" @change="selectedThread = ($event.target as HTMLSelectElement).value">
+            <NativeSelectOption :value="threadView.root">{{ t('本对话') }}</NativeSelectOption>
+            <NativeSelectOption v-for="thread in threadView.options" :key="thread.id" :value="thread.id">{{ '　'.repeat(thread.depth - 1) }}{{ state.usage.sessionTitles[thread.id] || thread.id }}</NativeSelectOption>
+          </NativeSelect>
+        </div>
+      </template>
+    </UsageRecordTable>
     <div class="dialog-actions"><Button @click="emit('close')">{{ t('完成') }}</Button></div>
   </AppDialogContent></Dialog>
 </template>
 <style scoped>
 .detail-context { display: grid; gap: 12px; font-size: 12px; max-height: 32vh; overflow: auto; flex-shrink: 0; }
+.thread-summary { display: flex; flex-wrap: wrap; gap: 12px 28px; font-variant-numeric: tabular-nums; }
+.thread-summary > div { display: grid; align-content: start; gap: 2px; }
+.thread-summary dt { color: var(--muted); }
+.thread-summary strong { font-size: 14px; }
+.thread-filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.thread-filter :deep([data-slot=native-select-wrapper]) { min-width: 0; max-width: min(55vw, 32rem); }
 .detail-totals, .session-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; font-variant-numeric: tabular-nums; }
 .detail-context code { user-select: text; overflow-wrap: anywhere; }
 .detail-context summary { cursor: pointer; width: fit-content; }

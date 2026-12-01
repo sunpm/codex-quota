@@ -10,6 +10,8 @@ import type { CustomSeriesOption } from 'echarts/charts'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, compareSummaries, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, dayKey, metricShare, metricValue, modelName, money, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryAmount, summaryMoney, type Summary } from '@/lib/usage'
 import { chartReturn, openChartRecords, overviewGroupBy, overviewTrendMetric, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
+import { isPreview, systemCommand } from '@/lib/app'
+import { usageRecordsCsv } from '@/lib/usage-csv'
 import { compareTableNumbers, useTablePagination } from '@/lib/table'
 import TablePagination from './TablePagination.vue'
 import TableSortButton from './TableSortButton.vue'
@@ -38,9 +40,9 @@ useMutationObserver(document.documentElement, () => { heatmapColors.value = read
 const services = [{ id: 'codex', name: 'Codex', color: '#3279bd' }, { id: 'antigravity', name: 'Antigravity', color: '#448d86' }] as const
 const selectedServices = computed(() => services.filter(service => usageService.value === 'all' || service.id === usageService.value))
 const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
-const detail = ref<{ title: string; records: UsageRecord[] } | null>(null)
+const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
-watch([() => props.page, grouping, usageService], () => { detail.value = null })
+watch([() => props.page, grouping, usageService], () => { detailKey.value = null })
 watch(grouping, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
 const customRange = computed(() => {
   const cycle = chartReturn.value?.cycle
@@ -299,7 +301,22 @@ const heatmap = computed<EChartsCoreOption>(() => {
     series: [{ type: 'heatmap', coordinateSystem: 'calendar', data }],
   }
 })
-function showDetail(name: string, items: UsageRecord[]) { detail.value = { title: name, records: items } }
+const detail = computed(() => detailKey.value ? groups.value.find(group => group.key === detailKey.value) : undefined)
+const exporting = ref(false)
+async function exportRecords() {
+  const contents = usageRecordsCsv(matchingRecords.value)
+  if (isPreview) {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
+    link.download = 'codex-quota-usage.csv'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 0)
+    return
+  }
+  exporting.value = true
+  await systemCommand('save_usage_csv', { contents })
+  exporting.value = false
+}
 function openInDetails(targetView: 'session' | 'project') { syncOverviewToDetails(targetView); emit('navigate', 'details') }
 function openTimeRecords(from: number, to: number) {
   if (!range.value) return
@@ -430,7 +447,7 @@ function openHeatmapRecords(index: number) {
           <SlidingSelection v-slot="{ highlight }" :selection="view" class="segmented" role="group" :aria-label="t('明细分组')">
             <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'record', label: t('按记录') }, { value: 'session', label: t('按对话') }, { value: 'project', label: t('按项目') }]" :key="item.value" class="segment-option" :data-selected="view === item.value"><input v-if="!highlight" v-model="view" class="sr-only" type="radio" name="detail-view" :value="item.value" @change="search = ''" />{{ item.label }}</component>
           </SlidingSelection>
-          <div class="record-actions"><label class="search-box"><Search :size="14" /><input v-model="search" :placeholder="view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" /></label><DetailColumnsMenu v-if="recordView" :selected="state.settings.detailColumns" /></div>
+          <div class="record-actions"><label class="search-box"><Search :size="14" /><input v-model="search" :placeholder="view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" /></label><template v-if="recordView"><DetailColumnsMenu :selected="state.settings.detailColumns" /><Button variant="outline" size="sm" :disabled="exporting || !matchingRecords.length" @click="exportRecords">{{ t('导出 CSV…') }}</Button></template></div>
         </template>
       </div>
       <UsageRecordTable v-if="recordView" :records="matchingRecords" :state="state" :reset-key="recordFilterKey" show-identity />
@@ -445,7 +462,7 @@ function openHeatmapRecords(index: number) {
           <th class="number cache-column" :aria-sort="sortState('hitRate')"><TableSortButton :label="t('缓存命中率')" :active="sort === 'hitRate'" :direction="direction" @click="selectSort('hitRate')" /></th>
         </tr></thead>
         <tbody><tr v-for="group in summaryRows" :key="group.key">
-          <td><button class="table-link" :title="`${group.name}\n${group.key}`" @click="showDetail(group.name, group.records)"><span>{{ group.name }}<small v-if="grouping !== 'project'">{{ group.subtitle }}</small></span><ChevronRight :size="13" /></button></td>
+          <td><button class="table-link" :title="`${group.name}\n${group.key}`" @click="detailKey = group.key"><span>{{ group.name }}<small v-if="grouping !== 'project'">{{ group.subtitle }}</small></span><ChevronRight :size="13" /></button></td>
           <td v-if="grouping !== 'model'" class="muted secondary-column"><span :title="grouping === 'session' ? dateText(group.last, true) : group.subtitle">{{ grouping === 'session' ? dateText(group.last) : group.subtitle }}</span></td>
           <td class="number" :title="group.total.count.toLocaleString(locale)">{{ group.total.count.toLocaleString(locale) }}</td>
           <td class="number">{{ group.total.tokens.toLocaleString(locale) }}</td>
@@ -468,6 +485,6 @@ function openHeatmapRecords(index: number) {
       <div v-else class="empty-state">{{ hasUsageResult ? t('此时间范围没有用量记录') : t('尚未读取本机日志') }}</div>
       <p v-if="hasUsageResult && heatmapDays.length" class="heatmap-legend">{{ t('低') }} <span class="heatmap-scale" /> {{ t('高') }}</p>
     </section>
-    <UsageDetailDialog v-if="detail" :title="detail.title" :records="detail.records" :state="state" @close="detail = null" />
+    <UsageDetailDialog v-if="detail" :title="detail.name" :records="detail.records" :session-scope="grouping === 'session' && detail.records[0]?.service === 'codex' ? records : undefined" :state="state" @close="detailKey = null" />
   </div>
 </template>

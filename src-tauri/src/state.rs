@@ -281,6 +281,7 @@ pub struct UsageDetails {
     pub records: Vec<UsageRecord>,
     pub project_roots: BTreeMap<String, String>,
     pub session_titles: BTreeMap<String, String>,
+    pub codex_thread_parents: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Default, Serialize)]

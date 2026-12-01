@@ -339,8 +339,9 @@ th svg { display: inline; vertical-align: middle; }
 .setting-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-section h2 + .setting-actions { margin-top: 12px; }
 .usage-scan { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
-.usage-scan summary { width: fit-content; max-width: 100%; padding: 4px 2px; border-radius: 4px; cursor: pointer; }
-.usage-scan summary:hover { color: var(--primary); }
+.usage-scan summary, .import-overlaps summary { width: fit-content; max-width: 100%; padding: 4px 2px; border-radius: 4px; cursor: pointer; }
+.usage-scan summary:hover, .import-overlaps summary:hover { color: var(--primary); }
+.import-overlaps ul { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; user-select: text; }
 .usage-scan-result { display: grid; gap: 4px; padding-top: 4px; font-size: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .usage-scan-warnings { color: var(--warning-text); }
 .usage-scan-warnings li + li { margin-top: 4px; }

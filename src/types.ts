@@ -40,6 +40,7 @@ export interface UsageRecord {
 }
 export interface CostComponent { kind: 'input' | 'output' | 'cached' | 'cacheWrite' | 'cacheWriteLong'; tokens: number; rate: string | null; amount: string | null }
 export interface CostBreakdown {
+  unpricedReason: 'unknownModel' | 'missingTokens' | 'unknownCacheDuration' | 'unsupportedTier' | 'missingRates' | 'missingLongContextRates' | 'missingMultiplier' | null
   pricingModel: string | null; longContext: boolean; contextThreshold: number | null
   multiplier: string | null; components: CostComponent[]; total: string | null
 }
@@ -74,7 +75,7 @@ export interface AppSnapshot {
   announcements: AnnouncementSnapshot
   antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
-  usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
+  usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]
   priceDate: string
   updatingPrices: boolean

@@ -1,4 +1,7 @@
 export default {
+  '从目录导入…': 'Import from folder…',
+  '已导入 {count} 条记录': 'Imported {count} records',
+  '已跳过 {count} 个重叠会话': 'Skipped {count} overlapping conversations',
   '5 小时剩余（%）': '5-hour remaining (%)',
   '7 天剩余（%）': '7-day remaining (%)',
   '其他窗口剩余（%）': 'Other windows remaining (%)',
