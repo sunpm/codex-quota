@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, t } from '@/lib/i18n'
 import { ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { tablePageSizes } from '@/lib/table'
@@ -21,16 +22,16 @@ function jump(event: Event, pageCount: number) {
 
 <template>
   <div v-if="total" class="table-pagination">
-    <span class="muted">共 {{ total.toLocaleString('zh-CN') }} 条</span>
-    <NativeSelect :model-value="pageSize" aria-label="每页条数" @change="emit('update:pageSize', Number(($event.target as HTMLSelectElement).value))"><NativeSelectOption v-for="size in tablePageSizes" :key="size" :value="size">{{ size }} 条 / 页</NativeSelectOption></NativeSelect>
-    <Pagination v-slot="{ pageCount }" class="table-page-navigation" data-size="sm" :page="page" :items-per-page="pageSize" :total="total" aria-label="表格分页" @update:page="emit('update:page', $event)">
+    <span class="muted">{{ t('共 {count} 条', { count: total.toLocaleString(locale) }) }}</span>
+    <NativeSelect :model-value="pageSize" :aria-label="t('每页条数')" @change="emit('update:pageSize', Number(($event.target as HTMLSelectElement).value))"><NativeSelectOption v-for="size in tablePageSizes" :key="size" :value="size">{{ t('{size} 条 / 页', { size }) }}</NativeSelectOption></NativeSelect>
+    <Pagination v-slot="{ pageCount }" class="table-page-navigation" data-size="sm" :page="page" :items-per-page="pageSize" :total="total" :aria-label="t('表格分页')" @update:page="emit('update:page', $event)">
       <PaginationContent class="pagination-controls">
-        <PaginationPrevious size="sm" aria-label="上一页"><ChevronLeft /></PaginationPrevious>
+        <PaginationPrevious size="sm" :aria-label="t('上一页')"><ChevronLeft /></PaginationPrevious>
         <div class="page-position">
-          <Input v-model="pageInput" class="page-input shadow-none" type="number" min="1" :max="pageCount" step="1" aria-label="页码" @change="jump($event, pageCount)" @keydown.enter.prevent="jump($event, pageCount)" @keydown.esc="pageInput = page" />
-          <span>/ {{ pageCount.toLocaleString('zh-CN') }} 页</span>
+          <Input v-model="pageInput" class="page-input shadow-none" type="number" min="1" :max="pageCount" step="1" :aria-label="t('页码')" @change="jump($event, pageCount)" @keydown.enter.prevent="jump($event, pageCount)" @keydown.esc="pageInput = page" />
+          <span>{{ t('/ {count} 页', { count: pageCount.toLocaleString(locale) }) }}</span>
         </div>
-        <PaginationNext size="sm" aria-label="下一页"><ChevronRight /></PaginationNext>
+        <PaginationNext size="sm" :aria-label="t('下一页')"><ChevronRight /></PaginationNext>
       </PaginationContent>
     </Pagination>
   </div>

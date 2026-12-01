@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { t } from '@/lib/i18n'
 import { ref } from 'vue'
 import { execute, snapshot } from '@/lib/app'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import AppDialogContent from './AppDialogContent.vue'
+import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import ReleaseNotes from './ReleaseNotes.vue'
 
 const saving = ref(false)
@@ -18,11 +20,11 @@ async function dismiss() {
 
 <template>
   <Dialog :open="snapshot.installedReleaseNotes !== null && !dismissed" @update:open="value => { if (!value) dismiss() }">
-    <DialogContent class="installed-notes-dialog" :aria-describedby="undefined">
-      <DialogHeader><DialogTitle>{{ snapshot.version }} 更新说明</DialogTitle></DialogHeader>
+    <AppDialogContent class="installed-notes-dialog" :aria-describedby="undefined">
+      <DialogHeader><DialogTitle>{{ t('{version} 更新说明', { version: snapshot.version }) }}</DialogTitle></DialogHeader>
       <div class="installed-notes-content"><ReleaseNotes v-if="snapshot.installedReleaseNotes" :notes="snapshot.installedReleaseNotes" /></div>
-      <div class="dialog-actions"><Button :disabled="saving" @click="dismiss">完成</Button></div>
-    </DialogContent>
+      <div class="dialog-actions"><Button :disabled="saving" @click="dismiss">{{ t('完成') }}</Button></div>
+    </AppDialogContent>
   </Dialog>
 </template>
 

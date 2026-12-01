@@ -1,6 +1,7 @@
 mod antigravity;
 mod antigravity_panel;
 mod client;
+mod i18n;
 mod monitor;
 #[cfg(target_os = "macos")]
 mod notifications;
@@ -181,6 +182,10 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
         updates::cancel_check(&app);
     }
     state.emit(&app);
+    if settings.language != previous.language {
+        let language = state.store.lock().unwrap().snapshot.language();
+        platform::set_application_menu(&app, language).map_err(|error| error.to_string())?;
+    }
     if settings.monitoring_enabled && !previous.monitoring_enabled {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -286,13 +291,11 @@ fn mark_notification_guide_shown(app: AppHandle) -> Result<AppSnapshot, String> 
 }
 #[tauri::command]
 async fn test_notification(app: AppHandle) -> Result<(), String> {
-    let settings = controller(&app)
-        .store
-        .lock()
-        .unwrap()
-        .snapshot
-        .settings
-        .clone();
+    let state = controller(&app);
+    let (settings, language) = {
+        let store = state.store.lock().unwrap();
+        (store.snapshot.settings.clone(), store.snapshot.language())
+    };
     if !(settings.monitoring_enabled
         && (settings.recovery_notifications
             || settings.low_quota_notifications
@@ -311,8 +314,8 @@ async fn test_notification(app: AppHandle) -> Result<(), String> {
     }
     platform::send_notification(
         &app,
-        "Codex 通知测试",
-        "通知已就绪，将按设置发送额度不足、恢复、重置前、重置卡到期或重置动态提醒。",
+        language.text("Codex 通知测试", "Codex notification test"),
+        language.text("通知已就绪，将按设置发送额度不足、恢复、重置前、重置卡到期或重置动态提醒。", "Notifications are ready. You'll receive the quota alerts and reset announcements you've enabled."),
         None,
     )
     .await
@@ -408,8 +411,11 @@ pub fn run() {
             #[cfg(any(target_os = "macos", windows))]
             if let Some(error) = import_error {
                 use tauri_plugin_dialog::DialogExt;
-                app.dialog().message(format!("旧版界面偏好导入失败，本次筛选和表格设置仅临时生效。请退出旧版并检查数据目录权限后重试。\n{error}"))
-                    .title("无法导入界面偏好").show(|_| {});
+                let language = state.store.lock().unwrap().snapshot.language();
+                app.dialog().message(quota_core::localized_format!(language,
+                    "旧版界面偏好导入失败，本次筛选和表格设置仅临时生效。请退出旧版并检查数据目录权限后重试。\n{error}",
+                    "Filter and table settings will only apply to this session. Quit the previous version and check data directory permissions, then try again.\n{error}"))
+                    .title(language.text("无法导入界面偏好", "Could not import preferences")).show(|_| {});
             }
             // The plugin creates its default config directory, not a custom file's parent.
             if std::fs::create_dir_all(&window_state_directory).is_err() {
@@ -444,17 +450,18 @@ pub fn run() {
                     }
                 })?;
             }
-            if state.preview {
-                if let Some(window) = app.get_webview_window("main") {
-                    window.set_title("Codex Quota · 离线验收")?;
-                }
-            }
             state.emit(app.handle());
             platform::open_window(app.handle());
             monitor::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                let app = window.app_handle();
+                if let Some(state) = app.try_state::<Arc<Controller>>() {
+                    state.refresh_system_language(app);
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::WindowEvent::ThemeChanged(theme) = event {
                 platform::update_app_icon(window.app_handle(), *theme);

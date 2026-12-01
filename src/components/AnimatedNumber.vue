@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale } from '@/lib/i18n'
 import { computed, inject, type Ref } from 'vue'
 import NumberFlow from '@number-flow/vue'
 import { numberOptions, type NumberStyle } from '@/lib/number-format'
@@ -16,7 +17,7 @@ const timing = { duration: 240, easing: 'ease-out' }
 
 <template>
   <span v-if="value === null">{{ empty }}</span>
-  <NumberFlow v-else-if="animate" :value :format locales="en-US" :suffix
+  <NumberFlow v-else-if="animate" :value :format :locales="locale" :suffix
     :transform-timing="timing" :opacity-timing="timing" />
-  <span v-else>{{ value.toLocaleString('en-US', format) }}{{ suffix }}</span>
+  <span v-else>{{ value.toLocaleString(locale, format) }}{{ suffix }}</span>
 </template>

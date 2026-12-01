@@ -18,7 +18,7 @@ pub struct Sample {
 
 #[derive(Debug)]
 pub struct ClientError {
-    pub message: String,
+    pub message: crate::i18n::QuotaError,
     pub retry_after: Option<f64>,
 }
 
@@ -274,8 +274,8 @@ impl CodexClient {
                     message: if limited {
                         "服务请求过于频繁，等待限流冷却。".into()
                     } else {
-                        format!(
-                            "Codex 额度请求失败（{}），请确认登录和网络状态。",
+                        crate::i18n::QuotaError::with_argument(
+                            "Codex 额度请求失败（{code}），请确认登录和网络状态。", "{code}",
                             error.code
                         )
                     },

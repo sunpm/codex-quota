@@ -65,6 +65,8 @@ bash scripts/test.sh
 
 桌面端的 `app-state` 事件和状态命令通过 `usage` 字段传递扫描状态与明细版本号。前端首次连接或版本号变化时，通过 `get_usage_details` 读取记录、项目映射和会话标题。同一版本的额度刷新复用已加载的明细。扫描器按记录读取和写入 `usage-history.json`，保留未接入的历史条目与元数据。保存失败时保留待写入的改动，在下次扫描时重试。
 
+语言偏好保存在 `appearance.language`，可取 `system`、`zh-CN` 或 `en`。桌面快照用 `systemLanguage` 提供原生系统语言，浏览器预览读取浏览器语言。中文映射到简体中文，其他语言回退英语。Vue 界面文案维护在 `src/locales/`，应用自有诊断的英文译文由前端和 Rust 托盘共用 `backend.json`。
+
 生产入口为 `src/`、`src-tauri/`、`crates/quota-core/`。旧 Swift 应用、测试和打包工具已移除，历史源码与验收记录见 [Swift / Sparkle 归档](archive/updating-sparkle.md)。当前 macOS 系统集成与旧数据迁移仍由 Rust 实现，图标生成脚本继续保留。
 
 ## 官网与使用文档

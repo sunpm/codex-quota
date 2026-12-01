@@ -24,9 +24,22 @@ pub enum AntigravitySource {
     Desktop,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguagePreference {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "zh-CN")]
+    Chinese,
+    #[serde(rename = "en")]
+    English,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default)]
+    pub language: LanguagePreference,
     pub monitoring_enabled: bool,
     pub antigravity_enabled: bool,
     #[serde(default)]
@@ -75,6 +88,9 @@ impl Settings {
             .and_then(Value::as_u64)
             .unwrap_or(1);
         Self {
+            language: p.get("appearance.language")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
             monitoring_enabled: flag("service.codex.enabled", true),
             antigravity_enabled: flag("antigravity.cli.enabled", false),
             antigravity_source: p.get("antigravity.quotaSource")
@@ -167,6 +183,7 @@ impl Settings {
     }
 
     pub fn save_into(&self, p: &mut BTreeMap<String, Value>) {
+        p.insert("appearance.language".into(), json!(self.language));
         p.insert("antigravity.quotaSource".into(), json!(self.antigravity_source));
         for (key, value) in [
             ("service.codex.enabled", self.monitoring_enabled),
@@ -231,7 +248,8 @@ pub struct QuotaSnapshot {
     pub individual_limit: Option<IndividualLimit>,
     pub reset_credits: Option<RateLimitResetCredits>,
     pub history: BTreeMap<String, QuotaSeries>,
-    pub error: Option<String>,
+    pub error: Option<crate::i18n::QuotaError>,
+    pub retry_seconds: Option<u64>,
     pub last_success: Option<f64>,
     pub refreshing: bool,
 }
@@ -250,7 +268,8 @@ pub struct AnnouncementSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct AntigravitySnapshot {
     pub groups: Vec<quota_core::AntigravityGroup>,
-    pub error: Option<String>,
+    pub error: Option<crate::i18n::QuotaError>,
+    pub retry_seconds: Option<u64>,
     pub last_success: Option<f64>,
     pub refreshing: bool,
     pub requires_action: bool,
@@ -309,6 +328,7 @@ impl Default for UpdateState {
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
     pub settings: Settings,
+    pub system_language: quota_core::Language,
     pub quota: QuotaSnapshot,
     pub announcements: AnnouncementSnapshot,
     pub antigravity: AntigravitySnapshot,
@@ -324,6 +344,16 @@ pub struct AppSnapshot {
     pub installed_release_notes: Option<String>,
     pub notification_guide_shown: bool,
     pub error: Option<String>,
+}
+
+impl AppSnapshot {
+    pub fn language(&self) -> quota_core::Language {
+        match self.settings.language {
+            LanguagePreference::System => self.system_language,
+            LanguagePreference::Chinese => quota_core::Language::Chinese,
+            LanguagePreference::English => quota_core::Language::English,
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

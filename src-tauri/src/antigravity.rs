@@ -16,7 +16,7 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 
 #[derive(Debug)]
 pub struct AntigravityError {
-    pub message: String,
+    pub message: crate::i18n::QuotaError,
     pub retry_after: Option<f64>,
     pub requires_action: bool,
 }
@@ -84,10 +84,13 @@ impl AntigravityClient {
             semver::Version::new(1, 1, 11)
         };
         if version < required {
-            return Err(AntigravityError::new(
-                &format!("需要 Antigravity CLI {required} 或更新正式版，请在终端更新 agy。"),
-                true,
-            ));
+            return Err(AntigravityError {
+                message: crate::i18n::QuotaError::with_argument(
+                    "需要 Antigravity CLI {required} 或更新正式版，请在终端更新 agy。", "{required}", required,
+                ),
+                requires_action: true,
+                retry_after: None,
+            });
         }
         let output = self
             .run(

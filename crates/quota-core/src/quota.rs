@@ -189,19 +189,19 @@ impl QuotaWindow {
     pub fn remaining(&self) -> f64 {
         (100.0 - self.used_percent).clamp(0.0, 100.0)
     }
-    pub fn display_label(&self) -> String {
+    pub fn display_label(&self, language: crate::Language) -> String {
         if let Some(label) = &self.label {
             return label.clone();
         }
         match self.duration_minutes {
             Some(minutes) if minutes > 0 && minutes % 1440 == 0 => {
-                format!("{} 天额度", minutes / 1440)
+                crate::localized_format!(language, "{} 天额度", "{}-day quota", minutes / 1440)
             }
             Some(minutes) if minutes > 0 && minutes % 60 == 0 => {
-                format!("{} 小时额度", minutes / 60)
+                crate::localized_format!(language, "{} 小时额度", "{}-hour quota", minutes / 60)
             }
-            Some(minutes) if minutes > 0 => format!("{minutes} 分钟额度"),
-            _ => "额度".into(),
+            Some(minutes) if minutes > 0 => crate::localized_format!(language, "{minutes} 分钟额度", "{minutes}-minute quota"),
+            _ => language.text("额度", "Quota").into(),
         }
     }
 }

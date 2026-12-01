@@ -1,4 +1,5 @@
 mod announcements;
+mod language;
 mod antigravity;
 mod antigravity_ide;
 mod antigravity_usage;
@@ -9,6 +10,7 @@ mod quota;
 mod usage;
 
 pub use announcements::*;
+pub use language::Language;
 pub use antigravity::*;
 pub use antigravity_ide::read_antigravity_ide_quota;
 pub use pricing::*;

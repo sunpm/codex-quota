@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { locale, t } from '@/lib/i18n'
 import { Plus, X } from '@lucide/vue'
 import { actionError, changeSettings } from '@/lib/app'
 import { Button } from '@/components/ui/button'
@@ -17,17 +18,22 @@ const open = ref(false)
 const editing = ref<number | null>(null)
 const amount = ref(1)
 const unit = ref(60)
-const error = ref('')
+const error = ref<'' | '请输入有效的正整数时间。' | '已有相同的提醒时间。'>('')
 const saving = ref(false)
 const focusTarget = ref<HTMLButtonElement | null>(null)
 const savedMinutes = ref<number | null>(null)
 const interactedOutside = ref(false)
 const listElement = useTemplateRef<HTMLUListElement>('listElement')
-const units = [{ value: 1440, label: '天' }, { value: 60, label: '小时' }, { value: 1, label: '分钟' }]
+const units = [
+  { value: 1440, unit: 'day' },
+  { value: 60, unit: 'hour' },
+  { value: 1, unit: 'minute' },
+] as const
+const unitNames = computed(() => new Intl.DisplayNames(locale.value, { type: 'dateTimeField' }))
 
 function timeText(minutes: number) {
   const selected = units.find(unit => minutes % unit.value === 0)!
-  return `${minutes / selected.value} ${selected.label}`
+  return new Intl.NumberFormat(locale.value, { style: 'unit', unit: selected.unit, unitDisplay: 'long' }).format(minutes / selected.value)
 }
 function edit(minutes: number | null, event: MouseEvent) {
   focusTarget.value = event.currentTarget as HTMLButtonElement
@@ -88,22 +94,22 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
       <div class="reminder-schedule">
         <ul ref="listElement" class="reminder-times" :aria-labelledby="labelledby">
           <li v-for="minutes in minutes" :key="minutes" class="reminder-time">
-            <Button type="button" variant="ghost" size="sm" :data-edit-minutes="minutes" :disabled="disabled || saving" :aria-label="`修改提前 ${timeText(minutes)} 的提醒`" @click="edit(minutes, $event)">提前 {{ timeText(minutes) }}</Button>
-            <Button type="button" variant="ghost" size="icon-xs" :data-remove-minutes="minutes" :disabled="disabled || saving || props.minutes.length === 1" :aria-label="`删除提前 ${timeText(minutes)} 的提醒`" @click="remove(minutes)"><X :size="12" /></Button>
+            <Button type="button" variant="ghost" size="sm" :data-edit-minutes="minutes" :disabled="disabled || saving" :aria-label="t('修改提前 {time} 的提醒', { time: timeText(minutes) })" @click="edit(minutes, $event)">{{ t('提前 {time}', { time: timeText(minutes) }) }}</Button>
+            <Button type="button" variant="ghost" size="icon-xs" :data-remove-minutes="minutes" :disabled="disabled || saving || props.minutes.length === 1" :aria-label="t('删除提前 {time} 的提醒', { time: timeText(minutes) })" @click="remove(minutes)"><X :size="12" /></Button>
           </li>
         </ul>
-        <Button :id="`${id}-add`" type="button" variant="ghost" size="sm" :disabled="disabled || saving" @click="edit(null, $event)"><Plus :size="14" />添加提醒</Button>
+        <Button :id="`${id}-add`" type="button" variant="ghost" size="sm" :disabled="disabled || saving" @click="edit(null, $event)"><Plus :size="14" />{{ t('添加提醒') }}</Button>
       </div>
     </PopoverAnchor>
     <PopoverContent align="start" class="reminder-popover" @close-auto-focus="restoreFocus" @interact-outside="interactedOutside = true">
       <form @submit.prevent="save">
-        <label :for="`${id}-amount`">提前时间</label>
+        <label :for="`${id}-amount`">{{ t('提前时间') }}</label>
         <div class="reminder-inputs">
           <input :id="`${id}-amount`" v-model.number="amount" type="number" min="1" :max="Math.floor(4294967295 / unit)" step="1" required :disabled="saving" :aria-invalid="!!error" :aria-describedby="error ? `${id}-error` : undefined" @input="error = ''" />
-          <NativeSelect :model-value="unit" aria-label="时间单位" :disabled="saving" data-size="default" @change="unit = Number(($event.target as HTMLSelectElement).value); error = ''"><NativeSelectOption v-for="unit in units" :key="unit.value" :value="unit.value">{{ unit.label }}</NativeSelectOption></NativeSelect>
+          <NativeSelect :model-value="unit" :aria-label="t('时间单位')" :disabled="saving" data-size="default" @change="unit = Number(($event.target as HTMLSelectElement).value); error = ''"><NativeSelectOption v-for="unit in units" :key="unit.value" :value="unit.value">{{ unitNames.of(unit.unit) }}</NativeSelectOption></NativeSelect>
         </div>
-        <p v-if="error" :id="`${id}-error`" class="reminder-error" role="alert">{{ error }}</p>
-        <div class="dialog-actions"><Button type="button" variant="outline" size="sm" :disabled="saving" @click="open = false">取消</Button><Button type="submit" size="sm" :disabled="saving">保存</Button></div>
+        <p v-if="error" :id="`${id}-error`" class="reminder-error" role="alert">{{ t(error) }}</p>
+        <div class="dialog-actions"><Button type="button" variant="outline" size="sm" :disabled="saving" @click="open = false">{{ t('取消') }}</Button><Button type="submit" size="sm" :disabled="saving">{{ t('保存') }}</Button></div>
       </form>
     </PopoverContent>
   </Popover>

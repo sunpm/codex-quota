@@ -1,4 +1,5 @@
 import { computed, shallowRef } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { AppSnapshot, NotificationStatus, Settings } from '@/types'
@@ -8,7 +9,13 @@ export const isDesktop = isTauri()
 export const isPreview = !isDesktop && (
   document.documentElement.hasAttribute('data-quota-preview') || new URLSearchParams(location.search).has('preview')
 )
-export const snapshot = shallowRef<AppSnapshot>(isPreview ? previewSnapshot() : emptySnapshot())
+const previewLanguage = isPreview ? useLocalStorage<Settings['language']>('preview.language', 'system', {
+  writeDefaults: false,
+  serializer: { read: value => value === 'en' || value === 'zh-CN' ? value : 'system', write: value => value },
+}) : null
+const initial = isPreview ? previewSnapshot() : emptySnapshot()
+if (previewLanguage) initial.settings.language = previewLanguage.value
+export const snapshot = shallowRef<AppSnapshot>(initial)
 export const actionError = shallowRef<string | null>(null)
 export const manualUpdateCheck = shallowRef(false)
 export const connected = shallowRef(isPreview)
@@ -56,6 +63,7 @@ export async function execute(command: string, args?: Record<string, unknown>) {
   if (isPreview) {
     if (command === 'save_settings') {
       const settings = args?.settings as Settings
+      if (previewLanguage) previewLanguage.value = settings.language
       const sourceChanged = settings.antigravitySource !== snapshot.value.settings.antigravitySource
       const antigravity = sourceChanged
         ? (settings.antigravitySource === 'cli' ? previewSnapshot() : emptySnapshot()).antigravity

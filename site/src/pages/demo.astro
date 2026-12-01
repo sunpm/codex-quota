@@ -16,13 +16,20 @@ const home = import.meta.env.BASE_URL.replace(/\/?$/, '/')
   </head>
   <body>
     <header class="demo-header">
-      <a href={home}><Icon name="left-arrow" size="1rem" />返回 Codex Quota 官网</a>
+      <a href={home}><Icon name="left-arrow" size="1rem" /><span id="back-label">返回 Codex Quota 官网</span></a>
     </header>
     <div id="app">
       <noscript>请开启 JavaScript 以使用交互演示。</noscript>
     </div>
     <script>
       import '../../../src/main'
+      import { watchEffect } from 'vue'
+      import { t } from '../../../src/lib/i18n'
+      const back = document.getElementById('back-label')!
+      watchEffect(() => {
+        back.textContent = t('返回 Codex Quota 官网')
+        document.title = t('交互演示 · Codex Quota')
+      })
     </script>
   </body>
 </html>
