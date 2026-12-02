@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UsageSyncSettings from './UsageSyncSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backendText, quotaErrorText, locale, t, type LanguagePreference } from '@/lib/i18n'
 import { useEventListener } from '@vueuse/core'
@@ -213,6 +214,7 @@ for (const { key } of thresholdFields) {
           </template>
         </div>
       </details>
+      <UsageSyncSettings v-if="state.platform === 'macos'" :state="state.usageSync" />
     </section>
     <section class="surface settings-section"><div class="section-heading"><h2>{{ t('软件更新') }} <span class="version">{{ state.version }}</span></h2><div class="setting-actions"><Button v-if="state.update.status === 'checking'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消检查') }}</Button><Button v-else-if="state.update.status === 'downloading'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消下载') }}</Button><Button v-else variant="outline" size="sm" :disabled="state.update.status === 'installing'" @click="checkForUpdates">{{ t('检查更新') }}</Button><Button v-if="state.update.canInstall" size="sm" variant="outline" :disabled="['downloading', 'installing'].includes(state.update.status)" @click="execute('install_update')">{{ t('下载并安装…') }}</Button></div></div><div class="update-status"><button class="text-link" @click="openExternal('https://github.com/sunpm/codex-quota/releases')">{{ t('发布页') }} <ArrowUpRight :size="13" /></button><span :title="state.update.error ? backendText(state.update.error) : ''">{{ state.update.error ? backendText(state.update.error) : ({ idle: '', checking: t('正在检查…'), available: t('发现新版本 {version}', { version: state.update.version ?? '' }), current: t('已是最新版本'), downloading: t('正在下载{progress}', { progress: state.update.progress != null ? ` ${Math.round(state.update.progress)}%` : '' }), installing: t('正在安装…'), error: t('检查失败') }[state.update.status]) }}</span></div><div v-if="state.update.status === 'downloading'" class="download-track"><div :style="{ width: `${state.update.progress ?? 0}%` }" /></div><div v-if="state.update.version && state.update.notes" class="release-notes"><ReleaseNotes :notes="state.update.notes" /></div><div class="setting-row update-toggle"><span id="auto-update-label">{{ t('自动检查更新') }}</span><Switch id="auto-update" aria-labelledby="auto-update-label" :model-value="state.settings.automaticUpdates" @update:model-value="changeSettings({ automaticUpdates: $event })" /></div></section>
     <PricingDialog v-model:open="pricingOpen" :state="state" />

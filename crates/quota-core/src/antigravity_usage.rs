@@ -22,6 +22,7 @@ pub(crate) struct Scan {
     pub source_times: BTreeMap<String, SystemTime>,
     pub warnings: Vec<String>,
     pub file_count: usize,
+    pub read_failed: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -124,10 +125,13 @@ impl AntigravityUsageReader {
                     .join(&session)
                     .join(".system_generated/logs/transcript_full.jsonl");
                 let nested_db = root.join("conversations").join(format!("{session}.db"));
-                let database = if nested_db.exists() {
-                    nested_db
-                } else {
-                    root.join(format!("{session}.db"))
+                let database = match nested_db.try_exists() {
+                    Ok(true) => nested_db,
+                    Ok(false) => root.join(format!("{session}.db")),
+                    Err(_) => {
+                        unreadable += 1;
+                        continue;
+                    }
                 };
                 let paths = [
                     transcript.clone(),
@@ -166,6 +170,7 @@ impl AntigravityUsageReader {
                     scan
                 };
                 result.file_count += scan.file_count;
+                result.read_failed |= scan.read_failed;
                 result.warnings.extend(scan.warnings.iter().cloned());
                 if let Some(previous) = imported.get(&session) {
                     // A later default copy can take over only as one confirmed, complete snapshot.
@@ -223,6 +228,7 @@ impl AntigravityUsageReader {
         }
         result.records = records.into_values().collect();
         if unreadable > 0 {
+            result.read_failed = true;
             result.warnings.push(format!(
                 "Antigravity：{unreadable} 处数据无法读取，统计不完整。"
             ));
@@ -323,20 +329,29 @@ fn read_session(
             Ok(file) => {
                 scan.file_count += 1;
                 for line in BufReader::new(file).lines() {
-                    let row = line
-                        .ok()
-                        .and_then(|line| serde_json::from_str::<TranscriptRow>(&line).ok());
-                    match row {
-                        Some(row) => {
+                    let line = match line {
+                        Ok(line) => line,
+                        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                            invalid += 1;
+                            continue;
+                        }
+                        Err(_) => {
+                            scan.read_failed = true;
+                            break;
+                        }
+                    };
+                    match serde_json::from_str::<TranscriptRow>(&line) {
+                        Ok(row) => {
                             rows.insert(row.step_index, row);
                         }
-                        None => invalid += 1,
+                        Err(_) => invalid += 1,
                     }
                 }
             }
-            Err(_) => scan
-                .warnings
-                .push("Antigravity：部分 JSONL 无法读取，统计不完整。".into()),
+            Err(_) => scan.read_failed = true,
+        }
+        if scan.read_failed {
+            scan.warnings.push("Antigravity：部分 JSONL 无法读取，统计不完整。".into());
         }
     }
     let native = if stamps[1].is_some() {
@@ -346,6 +361,7 @@ fn read_session(
                 native
             }
             Err(_) => {
+                scan.read_failed = true;
                 scan.warnings.push("Antigravity：部分 SQLite 无法读取或格式不支持；保留可读取的日志，模型与历史覆盖可能不完整。".into());
                 NativeSession::default()
             }

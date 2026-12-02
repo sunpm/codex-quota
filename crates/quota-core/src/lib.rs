@@ -8,6 +8,7 @@ mod official_pricing;
 mod project;
 mod quota;
 mod usage;
+pub mod usage_sync;
 
 pub use announcements::*;
 pub use language::Language;

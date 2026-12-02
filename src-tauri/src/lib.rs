@@ -10,10 +10,14 @@ mod session_titles;
 mod state;
 mod updates;
 mod usage_export;
+#[cfg(target_os = "macos")]
+mod usage_sync;
+#[cfg(target_os = "macos")]
+mod usage_cloud;
 #[cfg(any(target_os = "macos", windows))]
 mod upgrade;
 
-use monitor::{controller, Controller};
+use monitor::{controller, Controller, UsageRead};
 use state::{AppSnapshot, Settings};
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{AppHandle, Manager};
@@ -68,15 +72,8 @@ async fn refresh_antigravity(app: AppHandle) -> AppSnapshot {
 
 #[tauri::command]
 async fn scan_usage(app: AppHandle, rescan: bool, service: Option<String>) -> Result<AppSnapshot, String> {
-    if rescan {
-        if let Some(service) = &service {
-            let reader = controller(&app).reader.clone();
-            let service = service.clone();
-            tauri::async_runtime::spawn_blocking(move || reader.lock().unwrap().invalidate_service(&service))
-                .await.map_err(|_| "重新扫描未完成。")??;
-        }
-    }
-    monitor::scan_usage(&app, rescan && service.is_none()).await;
+    let request = if rescan { UsageRead::Rescan(service) } else { UsageRead::Incremental };
+    monitor::read_usage(&app, request).await?;
     Ok(get_snapshot(app))
 }
 
@@ -95,7 +92,7 @@ async fn import_antigravity_folder(
     }).await.map_err(|error| error.to_string())?;
     let Some(folder) = folder else { return Ok(None) };
     let path = folder.into_path().map_err(|error| error.to_string())?;
-    monitor::read_usage(&app, false, Some(path)).await
+    monitor::read_usage(&app, UsageRead::Import(path)).await
 }
 
 #[tauri::command]
@@ -267,20 +264,7 @@ async fn update_prices(app: AppHandle) -> Result<AppSnapshot, String> {
 
 #[tauri::command]
 async fn clear_history(app: AppHandle, service: String) -> Result<AppSnapshot, String> {
-    let state = controller(&app);
-    let reader = state.reader.clone();
-    let selected = service.clone();
-    tauri::async_runtime::spawn_blocking(move || reader.lock().unwrap().clear_history(&selected))
-        .await
-        .map_err(|_| "清除历史未完成。")??;
-    {
-        let mut store = state.store.lock().unwrap();
-        store.usage_details.records.retain(|record| record.service != service);
-        store.snapshot.usage.scanned_at = None;
-        store.reprice();
-    }
-    state.emit(&app);
-    monitor::scan_usage(&app, true).await;
+    monitor::read_usage(&app, UsageRead::Clear(service)).await?;
     Ok(get_snapshot(app))
 }
 
@@ -403,6 +387,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_usage_details,
+            #[cfg(target_os = "macos")]
+            usage_sync::get_usage_sync_rows,
+            #[cfg(target_os = "macos")]
+            usage_sync::choose_usage_sync_folder,
+            #[cfg(target_os = "macos")]
+            usage_sync::disable_usage_sync,
+            #[cfg(target_os = "macos")]
+            usage_sync::save_usage_sync_schedule,
+            #[cfg(target_os = "macos")]
+            usage_sync::sync_usage_now,
             usage_cost_detail,
             usage_export::save_usage_csv,
             import_antigravity_folder,

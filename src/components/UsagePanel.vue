@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { locale, t } from '@/lib/i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useMutationObserver } from '@vueuse/core'
 import { groupBy as groupRecords } from '@pmun/utils'
 import { ChevronLeft, ChevronRight, CircleHelp, Search } from '@lucide/vue'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import { format, type EChartsCoreOption } from 'echarts/core'
 import type { CustomSeriesOption } from 'echarts/charts'
-import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
-import { basename, compareSummaries, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, dayKey, metricShare, metricValue, modelName, money, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryAmount, summaryMoney, type Summary } from '@/lib/usage'
-import { chartReturn, openChartRecords, overviewGroupBy, overviewTrendMetric, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
+import type { AppSnapshot, Metric, Page, UsageRecord, UsageService } from '@/types'
+import { basename, compareSummaries, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, dateTimeKey, dayKey, metricShare, metricValue, modelName, money, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryAmount, summaryMoney, usageDate, type UsageEntry, type Summary } from '@/lib/usage'
+import { canRestoreModelFilters, chartReturn, openModelSummary, restoreModelFilters, usageScope, openChartRecords, overviewGroupBy, overviewTrendMetric, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageScope, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
 import { compareTableNumbers, useTablePagination } from '@/lib/table'
@@ -39,7 +39,11 @@ const heatmapColors = ref(readHeatmapColors())
 useMutationObserver(document.documentElement, () => { heatmapColors.value = readHeatmapColors() }, { attributes: true, attributeFilter: ['class'] })
 const services = [{ id: 'codex', name: 'Codex', color: '#3279bd' }, { id: 'antigravity', name: 'Antigravity', color: '#448d86' }] as const
 const selectedServices = computed(() => services.filter(service => usageService.value === 'all' || service.id === usageService.value))
-const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
+const { allDevices, serviceEntries, sourceAvailable } = useUsageScope(() => props.page)
+const summaryHeading = ref<HTMLElement | null>(null)
+const grouping = computed(() => props.page === 'details' ? view.value : allDevices.value ? 'model' : groupBy.value)
+const now = computed(() => allDevices.value ? Math.floor(props.clock.now / 60) * 60 : props.clock.now)
+const cutoff = computed(() => allDevices.value ? now.value : props.clock.now + 1)
 const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
 watch([() => props.page, grouping, usageService], () => { detailKey.value = null })
@@ -49,20 +53,20 @@ const customRange = computed(() => {
   return from !== null && to !== null && from < to ? { from, to } : null
 })
 const range = computed(() => {
-  const today = startOfDay(new Date(props.clock.now * 1000))
-  if (period.value === 'all') return { from: 0, to: props.clock.now + 1, days: 0 }
-  if (period.value === '24h') return { from: props.clock.now - 86400, to: props.clock.now, days: 0 }
+  const today = startOfDay(new Date(now.value * 1000))
+  if (period.value === 'all') return { from: 0, to: cutoff.value, days: 0 }
+  if (period.value === '24h') return { from: now.value - 86400, to: now.value, days: 0 }
   if (period.value === 'custom') {
     if (!customRange.value) return null
-    return { from: customRange.value.from, to: Math.min(customRange.value.to, props.clock.now + 1), days: 0 }
+    return { from: customRange.value.from, to: Math.min(customRange.value.to, cutoff.value), days: 0 }
   }
   let from = today, to = shiftDay(today, 1)
   if (period.value === 'yesterday') { from = shiftDay(today, -1); to = today }
   else if (period.value === '7' || period.value === '30') from = shiftDay(today, 1 - Number(period.value))
   const days = Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000)
   // Ranges are end-exclusive. Include records timestamped at the current millisecond.
-  const cutoff = period.value === 'today' ? (Math.floor(props.clock.now * 1000) + 1) / 1000 : props.clock.now + 1
-  return { from: from.getTime() / 1000, to: Math.min(to.getTime() / 1000, cutoff), days }
+  const endExclusive = !allDevices.value && period.value === 'today' ? (Math.floor(now.value * 1000) + 1) / 1000 : cutoff.value
+  return { from: from.getTime() / 1000, to: Math.min(to.getTime() / 1000, endExclusive), days }
 })
 const rangeText = computed(() => {
   if (!range.value || period.value === 'all') return ''
@@ -80,16 +84,19 @@ const rangeText = computed(() => {
   const last = shiftDay(start, Math.max(0, range.value.days - 1)).toLocaleDateString(locale.value)
   return first === last ? first : `${first} — ${last}`
 })
-const availableRecords = computed(() => props.state.usage.records.filter(record => (usageService.value === 'all' || record.service === usageService.value) && record.date <= props.clock.now))
-const hasUsageResult = computed(() => props.state.usage.scannedAt !== null && range.value !== null)
+const availableRecords = computed(() => serviceEntries.value.filter(record => allDevices.value ? usageDate(record) < now.value : usageDate(record) <= now.value))
+const noUsageText = computed(() => allDevices.value ? t('尚未取得同步用量') : t('尚未读取本机日志'))
+const hasUsageResult = computed(() => sourceAvailable.value && range.value !== null)
 const models = computed(() => [...new Set([...availableRecords.value.map(record => record.model), ...(model.value === 'all' ? [] : [model.value])])].sort())
-const inModel = (record: UsageRecord) => model.value === 'all' || record.model === model.value
-const records = computed(() => {
+watch(allDevices, () => { detailKey.value = null })
+const inModel = (record: UsageEntry) => model.value === 'all' || record.model === model.value
+const entries = computed(() => {
   if (!range.value) return []
   const { from, to } = range.value
-  return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
+  return availableRecords.value.filter(record => usageDate(record) >= from && usageDate(record) < to && inModel(record))
 })
-const total = computed(() => summarize(records.value))
+const records = computed(() => entries.value.filter((entry): entry is UsageRecord => 'session' in entry))
+const total = computed(() => summarize(entries.value))
 const tokenBreakdown = computed(() => [
   { label: t('新增输入'), value: total.value.input, known: total.value.inputKnown },
   { label: t('输出'), value: total.value.output, known: total.value.outputKnown },
@@ -101,14 +108,14 @@ const previous = computed(() => {
   const duration = period.value === 'custom' ? customRange.value!.to - customRange.value!.from : 86400
   const from = range.value.days ? shiftDay(new Date(range.value.from * 1000), -range.value.days).getTime() / 1000 : range.value.from - duration
   const to = range.value.days ? shiftDay(new Date(range.value.to * 1000), -range.value.days).getTime() / 1000 : range.value.to - duration
-  return { from, to, total: summarize(availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))) }
+  return { from, to, total: summarize(availableRecords.value.filter(record => usageDate(record) >= from && usageDate(record) < to && inModel(record))) }
 })
 const byHour = computed(() => period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value !== null && customRange.value.to - customRange.value.from <= 86400)
 const hourlyAcrossDays = computed(() => byHour.value && range.value && dayKey(new Date(range.value.from * 1000)) !== dayKey(new Date((range.value.to - 0.001) * 1000)))
 const buckets = computed(() => {
   if (!range.value) return []
-  const values = groupRecords(records.value, record => {
-    const date = new Date(record.date * 1000)
+  const values = groupRecords(entries.value, record => {
+    const date = new Date(usageDate(record) * 1000)
     if (!byHour.value) return dayKey(date)
     date.setMinutes(0, 0, 0)
     return String(date.getTime() / 1000)
@@ -167,8 +174,8 @@ function trendTooltip(params: { dataIndex: number } | { dataIndex: number }[]) {
 // Use the elapsed part of each hour for both its bar and its hover area.
 function todayTrend(midnight: number) {
   const hours = buckets.value.length
-  const elapsed = (props.clock.now - midnight) / 3600
-  const observed = buckets.value.filter(bucket => Number(bucket.key) <= props.clock.now)
+  const elapsed = (now.value - midnight) / 3600
+  const observed = buckets.value.filter(bucket => Number(bucket.key) <= now.value)
   const spans = observed.map((_, index) => [index, Math.min(index + 1, elapsed)] as const)
   const series = selectedServices.value.map((service, serviceIndex): CustomSeriesOption => ({
     name: service.name, type: 'custom', itemStyle: { color: service.color }, encode: { x: [0, 1], y: [2, 3] },
@@ -227,17 +234,25 @@ function grouped(kind: string) {
     const project = props.state.usage.projectRoots[records[0]!.project] ?? records[0]!.project
     const first = records[0]!
     const sessionTitle = kind === 'session' && first.service === 'codex' ? props.state.usage.sessionTitles[first.session] : undefined
-    return { key, project, records, total: summarize(records), name: kind === 'session' ? sessionTitle || basename(project) : kind === 'project' ? basename(project) : modelName(first.model), subtitle: kind === 'session' ? `${serviceName(first.service)}${sessionTitle ? ` · ${basename(project)}` : ''} · ${first.session.slice(0, 12)}` : kind === 'project' ? `${serviceName(first.service)} · ${project || t('未知目录')}` : serviceName(first.service), last: records.reduce((latest, record) => Math.max(latest, record.date), 0) }
+    return { key, model: first.model, service: first.service as UsageService, project, records, total: summarize(records), name: kind === 'session' ? sessionTitle || basename(project) : kind === 'project' ? basename(project) : modelName(first.model), subtitle: kind === 'session' ? `${serviceName(first.service)}${sessionTitle ? ` · ${basename(project)}` : ''} · ${first.session.slice(0, 12)}` : kind === 'project' ? `${serviceName(first.service)} · ${project || t('未知目录')}` : serviceName(first.service), last: records.reduce((latest, record) => Math.max(latest, record.date), 0) }
   }).sort((a, b) => compareSummaries(a.total, b.total, metric.value))
 }
-const groups = computed(() => grouped(grouping.value).filter(group => props.page === 'overview' || !search.value.trim() || `${group.name} ${group.key} ${group.project}`.toLowerCase().includes(search.value.trim().toLowerCase())).sort((a, b) => {
-  const key = sort.value
-  const aValue = key === 'last' ? a.last : key === 'cost' ? (a.total.priced ? Number(a.total.amount) : null) : a.total[key]
-  const bValue = key === 'last' ? b.last : key === 'cost' ? (b.total.priced ? Number(b.total.amount) : null) : b.total[key]
-  return compareTableNumbers(aValue, bValue, direction.value) || a.key.localeCompare(b.key)
-}))
+const groups = computed(() => {
+  const rows = allDevices.value
+    ? Object.entries(groupRecords(entries.value, row => `${row.service}:${row.model}`)).map(([key, entries]) => {
+      const { service, model } = entries[0]!
+      return { key, model, service: service as UsageService, name: modelName(model), subtitle: serviceName(service), project: '', records: [], total: summarize(entries), last: 0 }
+    })
+    : grouped(grouping.value)
+  return rows.filter(group => props.page === 'overview' || !search.value.trim() || `${group.name} ${group.key} ${group.project}`.toLowerCase().includes(search.value.trim().toLowerCase())).sort((a, b) => {
+    const key = sort.value
+    const aValue = key === 'last' ? a.last : key === 'cost' ? (a.total.priced ? Number(a.total.amount) : null) : a.total[key]
+    const bValue = key === 'last' ? b.last : key === 'cost' ? (b.total.priced ? Number(b.total.amount) : null) : b.total[key]
+    return compareTableNumbers(aValue, bValue, direction.value) || a.key.localeCompare(b.key)
+  })
+})
 const { page: tablePage, pageSize, pageRows } = useTablePagination(groups, 'usage.summary.pageSize.v1')
-watch([() => props.page, grouping, usageService, period, model, search, start, end, sort, direction], () => { tablePage.value = 1 })
+watch([() => props.page, grouping, allDevices, usageService, period, model, search, start, end, sort, direction], () => { tablePage.value = 1 })
 watch([tablePage, pageSize, grouping, usageService, period, model, search, start, end, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
 function selectSort(key: UsageSort) {
   direction.value = sort.value === key && direction.value === 'desc' ? 'asc' : 'desc'
@@ -271,8 +286,8 @@ const summaryRows = computed(() => pageRows.value.map(group => ({
 const tokenColumnWidth = computed(() => `calc(${groups.value.reduce((width, group) => Math.max(width, group.total.tokens.toLocaleString(locale.value).length), 14)}ch + 26px)`)
 const heatmapDays = computed(() => {
   if (!range.value) return []
-  const earliest = period.value === 'all' ? records.value.reduce((date, record) => Math.min(date, record.date), range.value.to) : range.value.from
-  const days = groupRecords(records.value, record => dayKey(new Date(record.date * 1000)))
+  const earliest = period.value === 'all' ? entries.value.reduce((date, record) => Math.min(date, usageDate(record)), range.value.to) : range.value.from
+  const days = groupRecords(entries.value, record => dayKey(new Date(usageDate(record) * 1000)))
   for (let day = startOfDay(new Date(earliest * 1000)); day.getTime() / 1000 < range.value.to; day = shiftDay(day, 1)) days[dayKey(day)] ??= []
   return Object.entries(days).sort(([a], [b]) => a.localeCompare(b)).map(([day, records]) => {
     const summary = summarize(records)
@@ -321,6 +336,11 @@ function openTimeRecords(from: number, to: number) {
   if (!range.value) return
   const start = Math.max(from, range.value.from), end = Math.min(to, range.value.to)
   if (start >= end) return
+  if (allDevices.value) {
+    openModelSummary({ period: 'custom', start: dateTimeKey(new Date(start * 1000)), end: dateTimeKey(new Date(end * 1000)) })
+    void nextTick(() => summaryHeading.value?.focus())
+    return
+  }
   openChartRecords(start, end)
   emit('navigate', 'details')
 }
@@ -358,17 +378,23 @@ function openHeatmapRecords(index: number) {
         <NativeSelect id="model-filter" :model-value="model" @change="model = ($event.target as HTMLSelectElement).value"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption v-for="item in models" :key="item" :value="item">{{ modelName(item) }}</NativeSelectOption></NativeSelect>
       </div>
       <template v-if="period === 'custom'">
-        <div class="date-range"><label>{{ t('开始') }} <input v-model="start" type="datetime-local" step="any" :max="end" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label><span>—</span><label>{{ t('结束') }} <input v-model="end" type="datetime-local" step="any" :min="start" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label></div>
+        <div class="date-range"><label>{{ t('开始') }} <input v-model="start" type="datetime-local" :step="allDevices ? 60 : 'any'" :max="end" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label><span>—</span><label>{{ t('结束') }} <input v-model="end" type="datetime-local" :step="allDevices ? 60 : 'any'" :min="start" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label></div>
         <p v-if="!customRange" id="usage-range-error" class="date-range-error" role="alert">{{ t('请输入完整的开始、结束时间，且结束时间须晚于开始时间。') }}</p>
       </template>
       <div class="source-line">
         <div class="source-label">
-          <span :title="state.usage.source">{{ t('本机日志') }}<span v-if="rangeText"> · {{ rangeText }}</span></span>
+          <template v-if="state.usageSync.enabled && page === 'overview'">
+            <label for="usage-scope">{{ t('统计范围') }}</label>
+            <NativeSelect id="usage-scope" v-model="usageScope"><NativeSelectOption value="all">{{ t('所有设备') }}</NativeSelectOption><NativeSelectOption value="local">{{ t('本机') }}</NativeSelectOption></NativeSelect>
+          </template>
+          <span v-else :title="state.usage.source">{{ state.usageSync.enabled ? t('本机') : t('本机日志') }}</span>
+          <span v-if="rangeText"> · {{ rangeText }}</span>
           <TooltipProvider :delay-duration="200"><TooltipRoot>
             <TooltipTrigger as-child><Button variant="ghost" size="icon-xs" class="source-info-trigger" :aria-label="t('统计范围说明')"><CircleHelp :size="12" /></Button></TooltipTrigger>
-            <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
+            <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ allDevices ? t('包括本机和此文件夹内已同步的用量。按本地时间统计至最近结束的整分钟。') : t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
           </TooltipRoot></TooltipProvider>
         </div>
+        <Button v-if="allDevices && canRestoreModelFilters" variant="ghost" size="sm" @click="restoreModelFilters"><ChevronLeft :size="13" />{{ t('返回原筛选') }}</Button>
         <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', chartReturn.page)"><ChevronLeft :size="13" />{{ chartReturn.page === 'quota' ? t('返回额度趋势') : t('返回图表') }}</Button>
       </div>
     </div>
@@ -376,7 +402,7 @@ function openHeatmapRecords(index: number) {
       <div class="summary-card tokens-card">
         <div class="summary-reading">
           <span class="metric-label">{{ t('总 Tokens') }}</span>
-          <strong class="card-value" :title="state.usage.scannedAt === null ? t('尚未读取本机日志') : undefined"><AnimatedNumber :value="hasUsageResult ? summaryTotal.tokens : null" /></strong>
+          <strong class="card-value" :title="!sourceAvailable ? noUsageText : undefined"><AnimatedNumber :value="hasUsageResult ? summaryTotal.tokens : null" /></strong>
           <UsageComparison v-if="hasUsageResult && previous" kind="tokens" :current="summaryTotal.tokens" :previous="previous.total.tokens" :title="t('上期：{value}', { value: `${previous.total.tokens.toLocaleString(locale)} Tokens` })" />
         </div>
         <dl class="summary-footer summary-counts">
@@ -389,7 +415,7 @@ function openHeatmapRecords(index: number) {
       <div class="summary-card" :title="costCardTitle(summaryTotal)">
         <div class="summary-reading">
           <span class="metric-label">{{ costLabel(summaryTotal) }}<template v-if="costCoverage"> · {{ costCoverage.current }}</template></span>
-          <strong class="card-value" :class="{ 'unpriced-text': hasUsageResult && summaryTotal.count && !summaryTotal.priced }"><AnimatedNumber :value="currentCost" kind="money" :empty="hasUsageResult ? t('未定价') : '—'" /></strong>
+          <strong class="card-value" :title="hasUsageResult ? costTooltip(summaryTotal) : undefined" :class="{ 'unpriced-text': hasUsageResult && summaryTotal.count && !summaryTotal.priced }"><AnimatedNumber :value="currentCost" kind="money" :empty="hasUsageResult ? t('未定价') : '—'" /></strong>
           <div v-if="currentCost !== null && previousCost !== null && previous" class="cost-comparison">
             <UsageComparison kind="money" :current="currentCost" :previous="previousCost" :title="t('上期：{value}', { value: costTooltip(previous.total) })" />
             <span v-if="costCoverage?.previous" class="metric-note">{{ t('上期：{value}', { value: costCoverage.previous }) }}</span>
@@ -407,7 +433,7 @@ function openHeatmapRecords(index: number) {
           <div v-if="hasUsageResult && summaryTotal.hitRate !== null" class="quota-track hit-rate-track" aria-hidden="true"><div :style="{ width: `${summaryTotal.hitRate * 100}%` }" /></div>
         </div>
         <dl class="summary-footer summary-counts">
-          <div><dt>{{ t('对话数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString(locale) : '—' }}</dd></div>
+          <div v-if="!allDevices"><dt>{{ t('对话数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString(locale) : '—' }}</dd></div>
           <div><dt>{{ t('记录数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.count.toLocaleString(locale) : '—' }}</dd></div>
         </dl>
       </div>
@@ -427,20 +453,21 @@ function openHeatmapRecords(index: number) {
           </SlidingSelection>
         </div>
       </div>
-      <Chart v-if="showTrend" :option="trend" :label="t('按服务堆叠的{metric}趋势，{period}一柱，点击查看该时段记录', { metric: trendMetric === 'tokens' ? 'Tokens' : t('已定价费用'), period: byHour ? t('每小时') : t('每日') })" :animations="state.settings.animations" @select="openTrendRecords" />
-      <div v-else class="empty-state chart-empty">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : !records.length ? t('此时间范围没有用量记录') : t('此时间范围的记录尚未定价') }}</div>
+      <Chart v-if="showTrend" :option="trend" :label="t(allDevices ? '按服务堆叠的{metric}趋势，{period}一柱，点击查看该时段的模型汇总' : '按服务堆叠的{metric}趋势，{period}一柱，点击查看该时段记录', { metric: trendMetric === 'tokens' ? 'Tokens' : t('已定价费用'), period: byHour ? t('每小时') : t('每日') })" :animations="state.settings.animations" @select="openTrendRecords" />
+      <div v-else class="empty-state chart-empty">{{ !sourceAvailable ? noUsageText : !entries.length ? t('此时间范围没有用量记录') : t('此时间范围的记录尚未定价') }}</div>
     </section>
     <section v-show="range" class="surface table-surface" :class="{ 'overview-table': page === 'overview' }">
       <div class="section-heading">
         <template v-if="page === 'overview'">
           <div class="summary-table-heading">
-            <h2 class="sr-only">{{ t('用量汇总') }}</h2>
-            <SlidingSelection v-slot="{ highlight }" :selection="groupBy" class="segmented" role="group" :aria-label="t('汇总分组')">
+            <h2 v-if="allDevices" ref="summaryHeading" tabindex="-1">{{ t('模型') }}</h2>
+            <h2 v-else class="sr-only">{{ t('用量汇总') }}</h2>
+            <SlidingSelection v-if="!allDevices" v-slot="{ highlight }" :selection="groupBy" class="segmented" role="group" :aria-label="t('汇总分组')">
               <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'model', label: t('模型') }, { value: 'project', label: t('项目') }, { value: 'session', label: t('对话') }]" :key="item.value" class="segment-option" :data-selected="groupBy === item.value"><input v-if="!highlight" v-model="groupBy" class="sr-only" type="radio" name="overview-group" :value="item.value" />{{ item.label }}</component>
             </SlidingSelection>
             <span class="count">{{ hasUsageResult ? t('{count} 项', { count: groups.length.toLocaleString(locale) }) : '—' }}</span>
           </div>
-          <Button v-if="groupBy !== 'model'" variant="ghost" size="sm" @click="openInDetails(groupBy)">{{ t('在明细中查看') }}<ChevronRight :size="13" /></Button>
+          <Button v-if="!allDevices && groupBy !== 'model'" variant="ghost" size="sm" @click="openInDetails(groupBy)">{{ t('在明细中查看') }}<ChevronRight :size="13" /></Button>
         </template>
         <template v-else>
           <SlidingSelection v-slot="{ highlight }" :selection="view" class="segmented" role="group" :aria-label="t('明细分组')">
@@ -461,11 +488,11 @@ function openHeatmapRecords(index: number) {
           <th class="number cache-column" :aria-sort="sortState('hitRate')"><TableSortButton :label="t('缓存命中率')" :active="sort === 'hitRate'" :direction="direction" @click="selectSort('hitRate')" /></th>
         </tr></thead>
         <tbody><tr v-for="group in summaryRows" :key="group.key">
-          <td><button class="table-link" :title="`${group.name}\n${group.key}`" @click="detailKey = group.key"><span>{{ group.name }}<small v-if="grouping !== 'project'">{{ group.subtitle }}</small></span><ChevronRight :size="13" /></button></td>
+          <td><button class="table-link" :title="allDevices ? t('按 {model} 筛选', { model: group.name }) : `${group.name}\n${group.key}`" @click="allDevices ? openModelSummary({ model: group.model }, group.service) : detailKey = group.key"><span>{{ group.name }}<small v-if="grouping !== 'project'">{{ group.subtitle }}</small></span><ChevronRight :size="13" /></button></td>
           <td v-if="grouping !== 'model'" class="muted secondary-column"><span :title="grouping === 'session' ? dateText(group.last, true) : group.subtitle">{{ grouping === 'session' ? dateText(group.last) : group.subtitle }}</span></td>
           <td class="number" :title="group.total.count.toLocaleString(locale)">{{ group.total.count.toLocaleString(locale) }}</td>
           <td class="number">{{ group.total.tokens.toLocaleString(locale) }}</td>
-          <td class="number" :title="costTooltip(group.total)"><span :class="{ 'unpriced-text': group.total.count && !group.total.priced }">{{ summaryMoney(group.total) }}</span></td>
+          <td class="number" :title="group.total.unpriced ? `${costTooltip(group.total)} · ${pricingCoverage(group.total)}` : costTooltip(group.total)"><span :class="{ 'unpriced-text': group.total.count && !group.total.priced }">{{ summaryMoney(group.total) }}</span></td>
           <td v-for="share in group.shares" :key="share.metric" class="number muted share-cell">
             <div class="usage-share">
               <span class="usage-share-value">{{ percent(share.value) }}</span>
@@ -474,14 +501,14 @@ function openHeatmapRecords(index: number) {
           </td>
           <td class="number muted">{{ percent(group.total.hitRate) }}</td>
         </tr></tbody>
-      </table><div v-if="!groups.length" class="empty-state">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : search ? t('没有匹配的记录') : t('此时间范围没有用量记录') }}</div></div>
+      </table><div v-if="!groups.length" class="empty-state">{{ !sourceAvailable ? noUsageText : search ? t('没有匹配的记录') : t('此时间范围没有用量记录') }}</div></div>
       <TablePagination v-model:page="tablePage" v-model:page-size="pageSize" :total="groups.length" />
       </template>
     </section>
     <section v-if="range && page === 'overview'" class="surface heatmap-section">
       <div class="section-heading"><h2>{{ t('每日用量') }}</h2></div>
-      <Chart v-if="hasUsageResult && heatmapDays.length" :option="heatmap" :label="t('当前时间范围内每日 Tokens 用量热力图，点击日期查看当天记录')" :height="150" :animations="false" @select="openHeatmapRecords" />
-      <div v-else class="empty-state">{{ hasUsageResult ? t('此时间范围没有用量记录') : t('尚未读取本机日志') }}</div>
+      <Chart v-if="hasUsageResult && heatmapDays.length" :option="heatmap" :label="t(allDevices ? '当前时间范围内每日 Tokens 用量热力图，点击日期查看当天的模型汇总' : '当前时间范围内每日 Tokens 用量热力图，点击日期查看当天记录')" :height="150" :animations="false" @select="openHeatmapRecords" />
+      <div v-else class="empty-state">{{ hasUsageResult ? t('此时间范围没有用量记录') : noUsageText }}</div>
       <p v-if="hasUsageResult && heatmapDays.length" class="heatmap-legend">{{ t('低') }} <span class="heatmap-scale" /> {{ t('高') }}</p>
     </section>
     <UsageDetailDialog v-if="detail" :title="detail.name" :records="detail.records" :session-scope="grouping === 'session' && detail.records[0]?.service === 'codex' ? records : undefined" :state="state" @close="detailKey = null" />

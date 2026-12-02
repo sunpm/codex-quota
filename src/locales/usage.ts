@@ -1,4 +1,13 @@
 export default {
+  '统计范围': 'Scope',
+  '所有设备': 'All devices',
+  '本机': 'This device',
+  '包括本机和此文件夹内已同步的用量。按本地时间统计至最近结束的整分钟。': 'Includes this device and usage received from the selected folder, through the last completed minute in local time.',
+  '尚未取得同步用量': 'No synced usage available yet',
+  '按服务堆叠的{metric}趋势，{period}一柱，点击查看该时段的模型汇总': '{metric} by service, one bar {period}. Select a bar to view the models used during that interval.',
+  '当前时间范围内每日 Tokens 用量热力图，点击日期查看当天的模型汇总': 'Daily token usage for the selected range. Select a date to view its model totals.',
+  '按 {model} 筛选': 'Filter by {model}',
+  '返回原筛选': 'Back to previous filters',
   '新增输入': 'New input',
   '输入': 'Input',
   '输出': 'Output',
