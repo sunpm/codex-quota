@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.30.0](https://github.com/sunpm/codex-quota/releases/tag/v0.30.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 2aa0573cba73f92c1a90605709a56a5e786f2a4b -->
+
+### What's Changed
+#### 更新内容
+* feat(用量): 支持通过 iCloud Drive 同步跨 Mac 用量 by @sunpm in https://github.com/sunpm/codex-quota/pull/72
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.29.2...v0.30.0
+
 ## [0.29.2](https://github.com/sunpm/codex-quota/releases/tag/v0.29.2)
 
 <!-- Release notes generated using configuration in .github/release.yml at cdc923d24a21bf6be56bfdee7e7129eb27f168bc -->
