@@ -59,7 +59,10 @@ async function importFolder() {
 }
 const intervals = [{ value: 30, label: '30 秒' }, { value: 60, label: '1 分钟' }, { value: 120, label: '2 分钟' }, { value: 300, label: '5 分钟' }, { value: 600, label: '10 分钟' }, { value: 1800, label: '30 分钟' }] as const
 const metrics = [{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '估算费用' }, { value: 'records', label: '用量记录数' }, { value: 'hitRate', label: '缓存命中率' }] as const
-const selectedMetrics = computed(() => new Intl.ListFormat(locale.value, { style: 'short', type: 'unit' }).format(metrics.filter(item => props.state.settings.todayMetrics.includes(item.value)).map(item => t(item.label))) || t('不显示'))
+const selectedMetrics = computed(() => metrics
+  .filter(item => props.state.settings.todayMetrics.includes(item.value))
+  .map(item => t(item.label))
+  .join(locale.value === 'en' ? ', ' : '、') || t('不显示'))
 const permissionText = computed(() => {
   const status = notificationStatus.value
   if (isPreview) return t('离线预览')

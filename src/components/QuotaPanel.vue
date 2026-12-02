@@ -54,11 +54,13 @@ const quotaWindows = computed(() => props.state.quota.windows.map(window => {
   if (durationMinutes === 10080 && resetsAt !== null && sampledAt !== null) {
     const remaining = (resetsAt - sampledAt) / (durationMinutes * 60) * 100
     if (remaining > 0 && remaining <= 100) {
-      const difference = Math.round(remaining - (100 - window.usedPercent))
-      const comparison = difference === 0 ? t('实际剩余与均匀进度基本持平。')
-        : difference > 0 ? t('实际比均匀进度少 {points} 个百分点。', { points: difference })
-        : t('实际比均匀进度多 {points} 个百分点。', { points: -difference })
-      pace = { remaining, label: t('均匀应剩 {percent}%', { percent: Math.round(remaining) }), comparison }
+      const expectedRemaining = Math.round(remaining)
+      const elapsed = 100 - expectedRemaining
+      const used = Math.round(window.usedPercent)
+      const message = used > elapsed ? '额度用得较快。本周期已过 {elapsed}%，周额度已用 {used}%。'
+        : used < elapsed ? '额度用得较慢。本周期已过 {elapsed}%，周额度已用 {used}%。'
+        : '额度使用与时间进度基本持平。本周期已过 {elapsed}%，周额度已用 {used}%。'
+      pace = { remaining, label: t('均匀应剩 {percent}%', { percent: expectedRemaining }), comparison: t(message, { elapsed, used }) }
     }
   }
   return { window, pace, cycle }
