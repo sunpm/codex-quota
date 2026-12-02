@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.29.2](https://github.com/sunpm/codex-quota/releases/tag/v0.29.2)
+
+<!-- Release notes generated using configuration in .github/release.yml at cdc923d24a21bf6be56bfdee7e7129eb27f168bc -->
+
+### What's Changed
+#### 更新内容
+* fix(界面): 明确周额度使用进度并修复侧栏指标分隔 by @sunpm in https://github.com/sunpm/codex-quota/pull/70
+* refactor(额度): 精简本机用量入口 by @sunpm in https://github.com/sunpm/codex-quota/pull/71
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.29.1...v0.29.2
+
 ## [0.29.1](https://github.com/sunpm/codex-quota/releases/tag/v0.29.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at 7701a8cce1e8816d482b33dcd099e4509cdd0516 -->
