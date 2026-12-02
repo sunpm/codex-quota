@@ -7,9 +7,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { backendText, locale, t } from './lib/i18n'
 import { localizePreview } from './lib/preview'
 import type { Page } from './types'
-import { actionError, connected, execute, initialize, isDesktop, isPreview, snapshot } from './lib/app'
-import { countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
-import { chartReturn, restoreChartOverview, usageService, useUsageFilters } from './lib/usage-filters'
+import { actionError, connected, execute, initialize, isDesktop, isPreview, snapshot, syncUsageNow } from './lib/app'
+import { countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney, usageDate } from './lib/usage'
+import { chartReturn, restoreChartOverview, usageScope, usageService, useUsageScope, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
 import UsagePanel from './components/UsagePanel.vue'
 import QuotaPanel from './components/QuotaPanel.vue'
@@ -31,10 +31,17 @@ const startedAt = now.value
 const navigation = [{ id: 'overview', label: '用量', icon: ChartNoAxesCombined }, { id: 'details', label: '明细', icon: List }, { id: 'quota', label: '额度', icon: ChartPie }, { id: 'settings', label: '设置', icon: SettingsIcon }] as const
 const isUsage = computed(() => ['overview', 'details'].includes(page.value))
 const { period: usagePeriod } = useUsageFilters(() => page.value)
+watch(() => snapshot.value.usageSync.enabled, enabled => { usageScope.value = enabled ? 'all' : 'local' }, { immediate: true })
+const { allDevices, sourceAvailable: todayAvailable, serviceEntries } = useUsageScope(() => page.value)
+const refreshing = computed(() => allDevices.value ? snapshot.value.usageSync.status === 'syncing' : snapshot.value.usage.refreshing)
+const lastRefresh = computed(() => allDevices.value ? snapshot.value.usageSync.lastSuccessAt : snapshot.value.usage.scannedAt)
+function refreshUsage() {
+  return allDevices.value ? syncUsageNow() : execute('scan_usage', { rescan: false })
+}
 const usageRefreshLabel = computed(() => {
-  if (snapshot.value.usage.refreshing) return t('刷新中…')
-  if (snapshot.value.usage.scannedAt === null) return t('刷新')
-  const minutes = Math.max(0, Math.floor((now.value - snapshot.value.usage.scannedAt) / 60))
+  if (refreshing.value) return t('刷新中…')
+  if (lastRefresh.value === null) return t('刷新')
+  const minutes = Math.max(0, Math.floor((now.value - lastRefresh.value) / 60))
   if (minutes < 1) return t('刚刚刷新')
   const unit = minutes < 60 ? 'minute' : minutes < 1440 ? 'hour' : 'day'
   const elapsed = Math.floor(minutes / { minute: 1, hour: 60, day: 1440 }[unit])
@@ -48,14 +55,15 @@ const calendarKey = computed(() => {
   return `${startOfDay(date).getTime() / 1000}|${date.getTimezoneOffset()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`
 })
 const usageClock = computed(() => ({
-  now: liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today' ? now.value : Math.max(snapshot.value.usage.scannedAt ?? startedAt, Number(calendarKey.value.split('|')[0])),
+  now: allDevices.value || liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today' ? now.value : Math.max(snapshot.value.usage.scannedAt ?? startedAt, Number(calendarKey.value.split('|')[0])),
   calendar: calendarKey.value,
 }))
-const serviceRecords = computed(() => snapshot.value.usage.records.filter(record => usageService.value === 'all' || record.service === usageService.value))
-const todayAvailable = computed(() => snapshot.value.usage.scannedAt !== null)
 const today = computed(() => {
-  const from = startOfDay(new Date(usageClock.value.now * 1000)).getTime() / 1000
-  return summarize(serviceRecords.value.filter(record => record.date >= from && record.date <= usageClock.value.now))
+  const until = usageClock.value.now
+  const cutoff = Math.floor(until / 60) * 60
+  const from = startOfDay(new Date(until * 1000)).getTime() / 1000
+  return summarize(serviceEntries.value.filter(entry =>
+    usageDate(entry) >= from && (allDevices.value ? usageDate(entry) < cutoff : usageDate(entry) <= until)))
 })
 const todayItems = computed(() => [
   { key: 'tokens', label: t('Token'), value: shortTokens(today.value.tokens), title: today.value.tokens.toLocaleString(locale.value) },
@@ -71,7 +79,7 @@ let clock: ReturnType<typeof setTimeout> | undefined
 function nextTickDelay(current: number) {
   const tomorrow = shiftDay(startOfDay(new Date(current * 1000)), 1).getTime() - current * 1000
   let delay = Math.max(1000, tomorrow)
-  if (liveUsageRange.value) delay = Math.min(delay, 60_000 - current * 1000 % 60_000)
+  if (allDevices.value || liveUsageRange.value) delay = Math.min(delay, 60_000 - current * 1000 % 60_000)
   if (page.value === 'quota') {
     const deadlines = [
       ...snapshot.value.quota.windows.map(window => window.resetsAt),
@@ -97,7 +105,7 @@ function scheduleClock() {
 watch(() => snapshot.value.settings.animations, enabled => document.documentElement.classList.toggle('no-animation', !enabled), { immediate: true })
 watch(page, value => { pageContent.value?.scrollTo(0, value === 'quota' ? quotaChartScroll : 0); scheduleClock() }, { flush: 'post' })
 watch(snapshot, scheduleClock)
-watch(usagePeriod, scheduleClock)
+watch([usagePeriod, allDevices], scheduleClock)
 function updateTheme() { document.documentElement.classList.toggle('dark', darkQuery.matches) }
 function navigate(value: Page) {
   if (page.value === value) return
@@ -113,7 +121,7 @@ function navigate(value: Page) {
 function keydown(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey)) return
   if (event.key === ',') { event.preventDefault(); navigate('settings') }
-  else if (event.key.toLowerCase() === 'r') { event.preventDefault(); if (isUsage.value) void execute('scan_usage', { rescan: false }) }
+  else if (event.key.toLowerCase() === 'r') { event.preventDefault(); if (isUsage.value) void refreshUsage() }
 }
 function closeActiveView() {
   const dialog = Array.from(document.querySelectorAll('[data-slot="dialog-content"][data-state="open"]')).at(-1)
@@ -137,15 +145,15 @@ onMounted(async () => {
   unlisten = await initialize().catch(error => { actionError.value = String(error); return undefined })
   if (isDesktop) {
     menuListeners.push(await listen<Page>('navigate', event => navigate(event.payload)))
-    menuListeners.push(await listen('refresh-usage', () => { if (isUsage.value) void execute('scan_usage', { rescan: false }) }))
+    menuListeners.push(await listen('refresh-usage', () => { if (isUsage.value) void refreshUsage() }))
   }
 })
 onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach(unsubscribe => unsubscribe()); darkQuery.removeEventListener('change', updateTheme); window.removeEventListener('keydown', keydown) })
 </script>
 <template>
   <div class="app-shell" :class="{ 'no-animation': !snapshot.settings.animations }" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
-    <aside class="sidebar"><SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" :aria-label="t('主导航')"><component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }" :data-selected="page === item.id" :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)"><component :is="item.icon" :size="17" :stroke-width="1.6" /><span>{{ t(item.label) }}</span><Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" :aria-label="t('有新版本')" /></component></SlidingSelection><div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="snapshot.usage.scannedAt === null ? t('尚未读取本机日志') : item.title"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
-    <main class="main-panel"><header class="page-header"><h1>{{ title }}</h1><Button v-if="isUsage" variant="outline" size="sm" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="execute('scan_usage', { rescan: false })"><RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}</Button></header><div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div><div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div><div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div><div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected"><UsagePanel v-if="isUsage" :state="viewState" :page="page" :clock="usageClock" @navigate="navigate" /><QuotaPanel v-else-if="page === 'quota'" v-model:period="quotaPeriod" :state="viewState" :now="now" @navigate="navigate" /><SettingsPanel v-else :state="viewState" /></div></main>
+    <aside class="sidebar"><SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" :aria-label="t('主导航')"><component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }" :data-selected="page === item.id" :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)"><component :is="item.icon" :size="17" :stroke-width="1.6" /><span>{{ t(item.label) }}</span><Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" :aria-label="t('有新版本')" /></component></SlidingSelection><div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : allDevices ? t('尚未取得同步用量') : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
+    <main class="main-panel"><header class="page-header"><h1>{{ title }}</h1><Button v-if="isUsage" variant="outline" size="sm" :aria-label="allDevices ? t('立即同步') : t('刷新本机用量')" :title="lastRefresh === null ? undefined : t(allDevices ? '上次读写：{date}' : '上次扫描：{date}', { date: dateText(lastRefresh, true) })" :disabled="refreshing || !isDesktop && !isPreview" @click="refreshUsage"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ usageRefreshLabel }}</Button></header><div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div><div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div><div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div><div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected"><UsagePanel v-if="isUsage" :state="viewState" :page="page" :clock="usageClock" @navigate="navigate" /><QuotaPanel v-else-if="page === 'quota'" v-model:period="quotaPeriod" :state="viewState" :now="now" @navigate="navigate" /><SettingsPanel v-else :state="viewState" /></div></main>
     <UpdateResultDialog />
     <InstalledReleaseNotesDialog />
     <NotificationGuide />

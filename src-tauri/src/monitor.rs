@@ -19,6 +19,11 @@ pub struct Controller {
     pub codex_home: std::path::PathBuf,
     pub store: Mutex<Store>,
     pub reader: Arc<Mutex<LocalUsageReader>>,
+    scan_lock: AsyncMutex<()>,
+    #[cfg(target_os = "macos")]
+    pub sync_io: AsyncMutex<()>,
+    #[cfg(target_os = "macos")]
+    pub sync_finished: watch::Sender<u64>,
     pub client: AsyncMutex<CodexClient>,
     pub antigravity_client: AsyncMutex<crate::antigravity::AntigravityClient>,
     pub http: reqwest::Client,
@@ -134,6 +139,7 @@ impl Controller {
                 source: usage_source,
                 ..Default::default()
             },
+            usage_sync: UsageSyncSnapshot::default(),
             prices: Vec::new(),
             price_date: saved.price_date.clone(),
             updating_prices: false,
@@ -151,6 +157,8 @@ impl Controller {
             settings: settings.clone(),
         };
         let mut store = Store {
+            #[cfg(target_os = "macos")]
+            sync_data: Default::default(),
             saved,
             snapshot,
             usage_details: UsageDetails::default(),
@@ -160,11 +168,20 @@ impl Controller {
             next_local_quota_read: 0.0,
             antigravity_readings: Default::default(),
         };
+        #[cfg(target_os = "macos")]
+        if !preview && error.is_none() {
+            store.restore_usage_sync();
+        }
         store.reprice();
         let (active, _) = watch::channel(settings.monitoring_enabled && !preview);
         let (antigravity_active, _) = watch::channel(settings.antigravity_enabled && !preview);
         Ok(Self {
             codex_home: codex_home.clone(),
+            scan_lock: AsyncMutex::new(()),
+            #[cfg(target_os = "macos")]
+            sync_io: AsyncMutex::new(()),
+            #[cfg(target_os = "macos")]
+            sync_finished: watch::channel(0).0,
             store: Mutex::new(store),
             reader: Arc::new(Mutex::new(LocalUsageReader::with_t3_home(
                 codex_home,
@@ -232,6 +249,8 @@ impl Controller {
         } else {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
+                #[cfg(target_os = "macos")]
+                crate::usage_sync::start_if_due(&app);
                 tokio::join!(refresh_quota(&app, true), refresh_antigravity(&app, false), refresh_announcements(&app), refresh_antigravity_announcements(&app));
             });
         }
@@ -544,33 +563,50 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
     state.emit(app);
 }
 
-pub async fn scan_usage(app: &AppHandle, rescan: bool) {
-    let _ = read_usage(app, rescan, None).await;
+pub enum UsageRead {
+    Incremental,
+    Rescan(Option<String>),
+    Import(PathBuf),
+    Clear(String),
 }
 
 pub async fn read_usage(
     app: &AppHandle,
-    rescan: bool,
-    import_root: Option<PathBuf>,
+    request: UsageRead,
 ) -> Result<Option<quota_core::AntigravityImportResult>, String> {
     let state = controller(app);
     let codex_home = state.codex_home.clone();
+    let busy = "当前无法导入，请在用量扫描结束后重试。";
+    if state.preview {
+        return if matches!(request, UsageRead::Import(_)) { Err(busy.into()) } else { Ok(None) };
+    }
+    let _scan = match request {
+        UsageRead::Incremental => match state.scan_lock.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                // 正在执行的读取会提交本机快照，同步需等到该快照可用。
+                drop(state.scan_lock.lock().await);
+                return Ok(None);
+            }
+        },
+        UsageRead::Import(_) => state.scan_lock.try_lock().map_err(|_| busy)?,
+        UsageRead::Rescan(_) | UsageRead::Clear(_) => state.scan_lock.lock().await,
+    };
     {
         let mut store = state.store.lock().unwrap();
-        if state.preview || store.snapshot.usage.refreshing {
-            return if import_root.is_some() {
-                Err("当前无法导入，请在用量扫描结束后重试。".into())
-            } else {
-                Ok(None)
-            };
-        }
         store.snapshot.usage.refreshing = true;
     }
     state.emit(app);
     let reader = state.reader.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
         let mut reader = reader.lock().unwrap();
-        let imported = import_root.map(|root| reader.import_antigravity(&root)).transpose()?;
+        let rescan = matches!(request, UsageRead::Rescan(None));
+        let imported = match request {
+            UsageRead::Import(root) => Some(reader.import_antigravity(&root)?),
+            UsageRead::Rescan(Some(service)) => { reader.invalidate_service(&service)?; None }
+            UsageRead::Clear(service) => { reader.clear_history(&service)?; None }
+            _ => None,
+        };
         let scan = reader.scan(rescan);
         drop(reader);
         let (mut titles, warnings) = crate::session_titles::read(&codex_home);
@@ -583,6 +619,11 @@ pub async fn read_usage(
         store.snapshot.usage.refreshing = false;
         match scan {
             Ok(Ok((scan, titles, title_warnings, imported))) => {
+                #[cfg(target_os = "macos")]
+                let previously_ready = std::mem::replace(
+                    &mut store.sync_data.scan_ready,
+                    !scan.read_failed && scan.history_error.is_none(),
+                );
                 let changed = store.usage_details.records.len() != scan.records.len()
                     || !store
                         .usage_details
@@ -593,11 +634,17 @@ pub async fn read_usage(
                 if changed {
                     store.usage_details.records = scan.records;
                     store.reprice();
-                } else if store.usage_details.project_roots != scan.project_roots
-                    || store.usage_details.session_titles != titles
-                    || store.usage_details.codex_thread_parents != scan.codex_thread_parents
-                {
-                    store.snapshot.usage.revision += 1;
+                } else {
+                    #[cfg(target_os = "macos")]
+                    if !previously_ready || store.sync_data.local.is_none() {
+                        store.update_local_summary();
+                    }
+                    if store.usage_details.project_roots != scan.project_roots
+                        || store.usage_details.session_titles != titles
+                        || store.usage_details.codex_thread_parents != scan.codex_thread_parents
+                    {
+                        store.snapshot.usage.revision += 1;
+                    }
                 }
                 store.usage_details.project_roots = scan.project_roots;
                 store.usage_details.session_titles = titles;
@@ -611,8 +658,14 @@ pub async fn read_usage(
                 store.snapshot.usage.scanned_at = Some(now());
                 Ok(imported)
             }
-            Ok(Err(error)) => Err(error),
+            Ok(Err(error)) => {
+                #[cfg(target_os = "macos")]
+                { store.sync_data.scan_ready = false; }
+                Err(error)
+            }
             Err(_) => {
+                #[cfg(target_os = "macos")]
+                { store.sync_data.scan_ready = false; }
                 let error = "用量扫描未完成，请重新扫描。";
                 store.snapshot.usage.warnings = vec![error.into()];
                 Err(error.into())
@@ -889,7 +942,7 @@ pub fn start(app: AppHandle) {
                         && store.can_refresh_antigravity(false),
                     store.snapshot.settings.antigravity_enabled
                         && now() >= store.saved.antigravity_announcements.next_request,
-                    visible
+                    visible && !store.snapshot.usage.refreshing
                         && store
                             .snapshot
                             .usage
@@ -921,10 +974,14 @@ pub fn start(app: AppHandle) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move { refresh_antigravity_announcements(&app).await; });
             }
-            if usage {
+            #[cfg(target_os = "macos")]
+            let syncing = crate::usage_sync::start_if_due(&app);
+            #[cfg(not(target_os = "macos"))]
+            let syncing = false;
+            if usage && !syncing {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    scan_usage(&app, false).await;
+                    let _ = read_usage(&app, UsageRead::Incremental).await;
                 });
             }
             if prices {

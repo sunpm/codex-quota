@@ -50,6 +50,7 @@ export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
 }
 export function emptySnapshot(): AppSnapshot {
   return {
+    usageSync: { enabled: false, folderName: null, schedule: '15m', dailyTime: '12:00', status: 'idle', lastSuccessAt: null, error: null, version: 0 },
     settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
     quota: { windows: [], individualLimit: null, credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },

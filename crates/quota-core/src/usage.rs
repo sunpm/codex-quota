@@ -111,6 +111,8 @@ pub struct UsageScan {
     pub project_roots: BTreeMap<String, String>,
     pub warnings: Vec<String>,
     pub history_error: Option<String>,
+    #[serde(default)]
+    pub read_failed: bool,
     pub file_count: usize,
 }
 
@@ -399,6 +401,7 @@ impl LocalUsageReader {
                 }
                 Err(error) => {
                     result.history_error = Some(error);
+                    result.read_failed = true;
                     self.history.records.supported.clear();
                 }
             }
@@ -408,8 +411,10 @@ impl LocalUsageReader {
         let mut failures = 0;
         for name in ["sessions", "archived_sessions"] {
             let root = self.codex_home.join(name);
-            if root.exists() {
-                collect_files(&root, &mut files, &mut failures);
+            match root.try_exists() {
+                Ok(true) => collect_files(&root, &mut files, &mut failures),
+                Ok(false) => {}
+                Err(_) => failures += 1,
             }
         }
         // 父会话优先，fork 重放不把已发生用量挪到未来。
@@ -470,6 +475,7 @@ impl LocalUsageReader {
             }
         }
         result.file_count += antigravity.file_count;
+        result.read_failed |= antigravity.read_failed || failures > 0;
         result.warnings.extend(antigravity.warnings);
         for id in antigravity.replaced_ids {
             self.history_dirty |= records.remove(&id).is_some();
