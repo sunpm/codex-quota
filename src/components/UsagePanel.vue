@@ -45,8 +45,7 @@ const tableScroll = ref<HTMLElement | null>(null)
 watch([() => props.page, grouping, usageService], () => { detailKey.value = null })
 watch(grouping, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
 const customRange = computed(() => {
-  const cycle = chartReturn.value?.cycle
-  const from = parseUsageDateTime(start.value, cycle?.from), to = parseUsageDateTime(end.value, cycle?.to)
+  const from = parseUsageDateTime(start.value), to = parseUsageDateTime(end.value)
   return from !== null && to !== null && from < to ? { from, to } : null
 })
 const range = computed(() => {
@@ -370,7 +369,7 @@ function openHeatmapRecords(index: number) {
             <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
           </TooltipRoot></TooltipProvider>
         </div>
-        <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', chartReturn.page)"><ChevronLeft :size="13" />{{ chartReturn.cycle ? t('返回额度') : chartReturn.page === 'quota' ? t('返回额度趋势') : t('返回图表') }}</Button>
+        <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', chartReturn.page)"><ChevronLeft :size="13" />{{ chartReturn.page === 'quota' ? t('返回额度趋势') : t('返回图表') }}</Button>
       </div>
     </div>
     <div v-if="page === 'overview'" class="summary-cards">
