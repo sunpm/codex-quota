@@ -1,9 +1,9 @@
 import { computed, ref, watch } from 'vue'
 import { toRefs, useLocalStorage } from '@vueuse/core'
-import { isPlainObject, isString } from '@pmun/utils'
+import { isPlainObject } from '@pmun/utils'
 import type { Metric, Page, QuotaService, UsageService } from '@/types'
 import type { SortDirection } from './table'
-import { dateTimeKey, dayKey, shiftDay, startOfDay } from './usage'
+import { dateTimeKey, shiftDay, startOfDay } from './usage'
 
 export const usageRanges = [{ value: 'today', label: '今天' }, { value: 'yesterday', label: '昨天' }, { value: '24h', label: '最近 24 小时' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }, { value: 'all', label: '全部' }, { value: 'custom', label: '自定义' }] as const
 
@@ -19,6 +19,7 @@ interface UsageFilters {
   start: string
   end: string
 }
+type DetailPreferences = Pick<UsageFilters, 'view' | 'metric' | 'sort' | 'direction'>
 
 export function parseUsageDateTime(value: string, original?: number): number | null {
   // A local time occurs twice when clocks fall back. Keep the observed instant until edited.
@@ -28,45 +29,39 @@ export function parseUsageDateTime(value: string, original?: number): number | n
   return Number.isFinite(date.getTime()) && dateTimeKey(date) === value.slice(0, 16) ? date.getTime() / 1000 : null
 }
 
-function storedDateTime(value: unknown, fallback: string, end = false) {
-  if (!isString(value)) return fallback
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const date = new Date(`${value}T00:00:00`)
-    if (dayKey(date) !== value) return fallback
-    // Old date-only ranges included the entire end day.
-    return dateTimeKey(end ? shiftDay(date, 1) : date)
-  }
-  return parseUsageDateTime(value) !== null ? value : fallback
-}
-
-function readFilters(raw: string, defaults: UsageFilters): UsageFilters {
+function readDetailPreferences(raw: string, defaults: DetailPreferences): DetailPreferences {
   const parsed: unknown = JSON.parse(raw)
   if (!isPlainObject(parsed)) return { ...defaults }
   const saved: Record<string, unknown> = parsed
-  const start = storedDateTime(saved.start, defaults.start)
-  const end = storedDateTime(saved.end, defaults.end, true)
   return {
-    view: saved.view === 'project' || saved.view === 'record' ? saved.view : 'session',
-    period: usageRanges.find(range => range.value === saved.period)?.value ?? defaults.period,
-    metric: saved.metric === 'cost' ? 'cost' : 'tokens',
-    sort: (['tokens', 'cost', 'last', 'count', 'hitRate'] as const).find(key => key === saved.sort) ?? (saved.metric === 'cost' ? 'cost' : 'tokens'),
-    direction: saved.direction === 'asc' ? 'asc' : 'desc',
-    model: isString(saved.model) && saved.model ? saved.model : defaults.model,
-    search: isString(saved.search) ? saved.search : defaults.search,
-    start: start < end ? start : defaults.start,
-    end: start < end ? end : defaults.end,
+    view: saved.view === 'project' || saved.view === 'record' ? saved.view : defaults.view,
+    metric: saved.metric === 'cost' ? 'cost' : defaults.metric,
+    sort: (['tokens', 'cost', 'last', 'count', 'hitRate'] as const).find(key => key === saved.sort) ?? (saved.metric === 'cost' ? 'cost' : defaults.sort),
+    direction: saved.direction === 'asc' ? 'asc' : defaults.direction,
   }
 }
 
 function defaultFilters(): UsageFilters {
   const today = startOfDay(new Date())
-  return { view: 'session', period: '7', metric: 'tokens', sort: 'tokens', direction: 'desc', model: 'all', search: '', start: dateTimeKey(shiftDay(today, -6)), end: dateTimeKey(shiftDay(today, 1)) }
+  return { view: 'session', period: 'today', metric: 'tokens', sort: 'tokens', direction: 'desc', model: 'all', search: '', start: dateTimeKey(shiftDay(today, -6)), end: dateTimeKey(shiftDay(today, 1)) }
 }
 
 const initialDefaults = defaultFilters()
-const options = { writeDefaults: false, serializer: { read: (raw: string) => readFilters(raw, defaultFilters()), write: JSON.stringify } }
-// Retain the original session preferences as the shared detail filters.
-const details = useLocalStorage('usage.filters.sessions.v1', { ...initialDefaults }, options)
+const defaultPreferences: DetailPreferences = {
+  view: initialDefaults.view,
+  metric: initialDefaults.metric,
+  sort: initialDefaults.sort,
+  direction: initialDefaults.direction,
+}
+// 仅持久化明细的视图和排序偏好，日期范围和筛选条件在每次启动时重置。
+const detailPreferences = useLocalStorage('usage.filters.sessions.v1', { ...defaultPreferences }, {
+  writeDefaults: false,
+  serializer: { read: (raw: string) => readDetailPreferences(raw, defaultPreferences), write: JSON.stringify },
+})
+const details = ref<UsageFilters>({ ...initialDefaults, ...detailPreferences.value })
+watch([() => details.value.view, () => details.value.metric, () => details.value.sort, () => details.value.direction], ([view, metric, sort, direction]) => {
+  detailPreferences.value = { view, metric, sort, direction }
+})
 const overview = ref<UsageFilters>({ ...initialDefaults })
 type ServiceFilter = UsageService | 'all'
 const storedService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
