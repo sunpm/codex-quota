@@ -273,6 +273,8 @@ pub struct AntigravitySnapshot {
     pub last_success: Option<f64>,
     pub refreshing: bool,
     pub requires_action: bool,
+    #[serde(skip)]
+    pub login_reported: bool,
 }
 
 #[derive(Default, Serialize)]

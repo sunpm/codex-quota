@@ -1,4 +1,5 @@
 use crate::{
+    antigravity::FailureKind,
     client::{fingerprint, CodexClient},
     state::*,
 };
@@ -549,9 +550,19 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
                 }
                 Some(Err(error)) => {
                     let delay = store.saved.antigravity_schedule.failed(error.retry_after, now());
-                    store.snapshot.antigravity.requires_action = error.requires_action;
-                    store.snapshot.antigravity.error = Some(error.message);
-                    store.snapshot.antigravity.retry_seconds = (!error.requires_action).then_some(delay.ceil() as u64);
+                    let snapshot = &mut store.snapshot.antigravity;
+                    // agy can ask for sign-in transiently even with a working session.
+                    let confirm_login = error.kind == FailureKind::Login
+                        && snapshot.last_success.is_some()
+                        && !snapshot.login_reported;
+                    snapshot.login_reported = error.kind == FailureKind::Login;
+                    snapshot.requires_action = error.kind != FailureKind::Transient && !confirm_login;
+                    snapshot.error = Some(if confirm_login {
+                        "Antigravity CLI 未能返回额度。".into()
+                    } else {
+                        error.message
+                    });
+                    snapshot.retry_seconds = (!snapshot.requires_action).then_some(delay.ceil() as u64);
                 }
                 None => {}
             }
