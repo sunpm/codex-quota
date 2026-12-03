@@ -14,19 +14,28 @@ use tokio::{
 
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 
+#[derive(Debug, PartialEq)]
+pub enum FailureKind {
+    Transient,
+    Login,
+    RequiresAction,
+}
+
+use FailureKind::{Login, RequiresAction, Transient};
+
 #[derive(Debug)]
 pub struct AntigravityError {
     pub message: crate::i18n::QuotaError,
     pub retry_after: Option<f64>,
-    pub requires_action: bool,
+    pub kind: FailureKind,
 }
 
 impl AntigravityError {
-    fn new(message: &str, requires_action: bool) -> Self {
+    fn new(message: &str, kind: FailureKind) -> Self {
         Self {
             message: message.into(),
             retry_after: None,
-            requires_action,
+            kind,
         }
     }
 }
@@ -45,7 +54,7 @@ impl AntigravityClient {
     pub async fn sample(&mut self, source: AntigravitySource) -> Result<Option<Vec<AntigravityGroup>>, AntigravityError> {
         if source == AntigravitySource::Desktop {
             return crate::antigravity_panel::read().await
-                .map_err(|message| AntigravityError::new(&message, false));
+                .map_err(|message| AntigravityError::new(&message, Transient));
         }
         if source == AntigravitySource::Ide {
             return tokio::task::spawn_blocking(|| {
@@ -53,9 +62,9 @@ impl AntigravityClient {
                 quota_core::read_antigravity_ide_quota(&app_data)
             })
             .await
-            .map_err(|_| AntigravityError::new("读取 Antigravity IDE 快照中断。", false))?
+            .map_err(|_| AntigravityError::new("读取 Antigravity IDE 快照中断。", Transient))?
             .map(Some)
-            .map_err(|message| AntigravityError::new(&message, false));
+            .map_err(|message| AntigravityError::new(&message, Transient));
         }
         let result = self.read_sample().await;
         self.stop().await;
@@ -75,7 +84,7 @@ impl AntigravityClient {
             .ok_or_else(|| {
                 AntigravityError::new(
                     "无法确认 Antigravity CLI 正式版版本，请更新 agy 后重试。",
-                    true,
+                    RequiresAction,
                 )
             })?;
         let required = if cfg!(windows) {
@@ -88,7 +97,7 @@ impl AntigravityClient {
                 message: crate::i18n::QuotaError::with_argument(
                     "需要 Antigravity CLI {required} 或更新正式版，请在终端更新 agy。", "{required}", required,
                 ),
-                requires_action: true,
+                kind: RequiresAction,
                 retry_after: None,
             });
         }
@@ -101,7 +110,7 @@ impl AntigravityClient {
             .await?;
         decode_antigravity_usage(&output.stdout).map_err(|message| {
             classify_failure(&output.stdout, &output.stderr)
-                .unwrap_or_else(|| AntigravityError::new(&message, true))
+                .unwrap_or_else(|| AntigravityError::new(&message, RequiresAction))
         })
     }
 
@@ -136,7 +145,7 @@ impl AntigravityClient {
                 .env(
                     "PATH",
                     std::env::join_paths(paths).map_err(|_| {
-                        AntigravityError::new("无法准备 Antigravity 后台查询环境。", true)
+                        AntigravityError::new("无法准备 Antigravity 后台查询环境。", RequiresAction)
                     })?,
                 )
                 .env("BROWSER", directory.join("open"));
@@ -157,13 +166,13 @@ impl AntigravityClient {
             // CREATE_NO_WINDOW still gives agy a CONIN$ input; detach and contain it before execution.
             command.creation_flags(DETACHED_PROCESS | CREATE_SUSPENDED);
             self.job = Some(create_background_job().map_err(|_| {
-                AntigravityError::new("无法建立 Antigravity 后台进程限制，未启动查询。", true)
+                AntigravityError::new("无法建立 Antigravity 后台进程限制，未启动查询。", RequiresAction)
             })?);
         }
         let mut child = command.spawn().map_err(|_| {
             AntigravityError::new(
                 "无法启动 Antigravity CLI，请检查 agy 安装和执行权限。",
-                true,
+                RequiresAction,
             )
         })?;
         let stdout = child.stdout.take().unwrap();
@@ -178,7 +187,7 @@ impl AntigravityClient {
             self.stop_process().await;
             return Err(AntigravityError::new(
                 "无法限制 Antigravity 后台子进程，已停止查询。",
-                true,
+                RequiresAction,
             ));
         }
         let mut output = Vec::new();
@@ -207,7 +216,7 @@ impl AntigravityClient {
                 } else {
                     "无法读取 Antigravity CLI 输出，请在终端确认 agy 可正常运行。"
                 },
-                true,
+                RequiresAction,
             )),
             _ => Err(classify_failure(&output, &diagnostic).unwrap_or_else(|| {
                 let message = if timed_out {
@@ -215,7 +224,7 @@ impl AntigravityClient {
                 } else {
                     "Antigravity CLI 未能返回额度。"
                 };
-                AntigravityError::new(message, false)
+                AntigravityError::new(message, Transient)
             })),
         }
     }
@@ -258,7 +267,7 @@ fn locate_executable() -> Result<PathBuf, AntigravityError> {
         return executable_path(PathBuf::from(path)).ok_or_else(|| {
             AntigravityError::new(
                 "CODEX_QUOTA_AGY 未指向可执行的原生 agy，请修正该路径。",
-                true,
+                RequiresAction,
             )
         });
     }
@@ -286,7 +295,7 @@ fn locate_executable() -> Result<PathBuf, AntigravityError> {
         .ok_or_else(|| {
             AntigravityError::new(
                 "未找到 Antigravity CLI。请先安装并登录 agy；自定义位置可通过 CODEX_QUOTA_AGY 指定。",
-                true,
+                RequiresAction,
             )
         })
 }
@@ -318,18 +327,18 @@ fn prepare_directory() -> Result<TempDir, AntigravityError> {
     let directory = tempfile::Builder::new()
         .prefix("codex-quota-agy-")
         .tempdir()
-        .map_err(|_| AntigravityError::new("无法创建 Antigravity 查询临时目录。", true))?;
+        .map_err(|_| AntigravityError::new("无法创建 Antigravity 查询临时目录。", RequiresAction))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))
-            .map_err(|_| AntigravityError::new("无法保护 Antigravity 查询临时目录。", true))?;
+            .map_err(|_| AntigravityError::new("无法保护 Antigravity 查询临时目录。", RequiresAction))?;
         for name in ["open", "xdg-open"] {
             let path = directory.path().join(name);
             std::fs::write(&path, b"#!/bin/sh\nexit 1\n")
                 .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)))
                 .map_err(|_| {
-                    AntigravityError::new("无法阻止 Antigravity 后台浏览器登录，未启动查询。", true)
+                    AntigravityError::new("无法阻止 Antigravity 后台浏览器登录，未启动查询。", RequiresAction)
                 })?;
         }
     }
@@ -364,7 +373,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
     if unsupported {
         return Some(AntigravityError::new(
             "Antigravity 报告当前地区不受支持。请在终端用 agy 确认，恢复后重新读取。",
-            true,
+            RequiresAction,
         ));
     }
     let diagnostic = String::from_utf8_lossy(stderr);
@@ -398,7 +407,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
         return Some(AntigravityError {
             message: "Antigravity 请求受限，稍后重试。".into(),
             retry_after: Some(retry_after.unwrap_or(300.0).max(300.0)),
-            requires_action: false,
+            kind: Transient,
         });
     }
     // Transient network failures can also make the CLI request sign-in.
@@ -419,7 +428,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
     {
         return Some(AntigravityError::new(
             "Antigravity 网络连接失败，请检查网络。",
-            false,
+            Transient,
         ));
     }
     if [
@@ -436,7 +445,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
     {
         return Some(AntigravityError::new(
             "Antigravity 需要登录，请在终端运行 agy 登录后重试。",
-            true,
+            Login,
         ));
     }
     None
