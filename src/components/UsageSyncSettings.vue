@@ -37,13 +37,13 @@ function setTime(event: Event) {
 <template>
   <div class="sync-settings">
     <div class="setting-row">
-      <label for="usage-sync">{{ t('iCloud 用量同步') }}</label>
+      <label for="usage-sync">{{ t('OneDrive 用量同步') }}</label>
       <Switch id="usage-sync" :model-value="state.enabled" @update:model-value="$event ? chooseFolder() : disableUsageSync()" />
     </div>
     <div v-if="state.enabled" class="dependent-settings">
       <div class="setting-row">
         <span>{{ t('同步文件夹') }}</span>
-        <div class="sync-folder"><span :title="state.folderName ?? undefined">{{ state.folderName }}</span><Button variant="outline" size="sm" @click="chooseFolder">{{ t('更改…') }}</Button></div>
+        <div class="sync-folder"><span :title="state.folderPath ?? undefined">{{ state.folderName }}</span><Button variant="outline" size="sm" @click="chooseFolder">{{ t('更改…') }}</Button></div>
       </div>
       <div class="setting-row">
         <label for="sync-schedule">{{ t('同步计划') }}</label>
@@ -56,7 +56,7 @@ function setTime(event: Event) {
         <input id="sync-time" type="time" :value="state.dailyTime" required @change="setTime" />
       </div>
       <div class="setting-row">
-        <div role="status" class="sync-status"><span>{{ lastSuccess }}</span><span v-if="state.status === 'waiting'">{{ t('等待 iCloud 下载') }}</span><span v-for="(message, index) in state.error?.split('\n')" :key="index">{{ backendText(message) }}</span></div>
+        <div role="status" class="sync-status"><span>{{ lastSuccess }}</span><span v-for="(message, index) in state.error?.split('\n')" :key="index">{{ backendText(message) }}</span></div>
         <Button variant="outline" size="sm" :disabled="state.status === 'syncing'" @click="syncUsageNow">{{ state.status === 'syncing' ? t('同步中…') : t('立即同步') }}</Button>
       </div>
     </div>

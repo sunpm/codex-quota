@@ -316,7 +316,6 @@ pub enum UsageSyncStatus {
     #[default]
     Idle,
     Syncing,
-    Waiting,
     Partial,
     Error,
 }
@@ -326,6 +325,7 @@ pub enum UsageSyncStatus {
 pub struct UsageSyncSnapshot {
     pub enabled: bool,
     pub folder_name: Option<String>,
+    pub folder_path: Option<PathBuf>,
     pub schedule: UsageSyncSchedule,
     pub daily_time: String,
     pub status: UsageSyncStatus,
@@ -339,6 +339,7 @@ impl Default for UsageSyncSnapshot {
         Self {
             enabled: false,
             folder_name: None,
+            folder_path: None,
             schedule: UsageSyncSchedule::default(),
             daily_time: "12:00".into(),
             status: UsageSyncStatus::Idle,
@@ -424,7 +425,8 @@ pub struct SavedAnnouncements {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SavedState {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
+    #[serde(rename = "oneDriveUsageSync")]
     pub usage_sync: crate::usage_sync::Preferences,
     pub version: u32,
     pub preferences: BTreeMap<String, Value>,
@@ -449,7 +451,7 @@ pub struct SavedState {
 impl Default for SavedState {
     fn default() -> Self {
         Self {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             usage_sync: Default::default(),
             version: 1,
             preferences: BTreeMap::new(),
@@ -619,7 +621,7 @@ fn convert_swift_dates(value: &mut Value, field: &str) {
 }
 
 pub struct Store {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub sync_data: crate::usage_sync::UsageSyncData,
     pub saved: SavedState,
     pub snapshot: AppSnapshot,
@@ -667,7 +669,7 @@ impl Store {
         for record in &mut self.usage_details.records {
             record.cost = quota_core::price_record(record, &prices).map(|v| v.to_string());
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         self.update_local_summary();
         self.snapshot.usage.revision += 1;
         let mut display_prices = prices.clone();

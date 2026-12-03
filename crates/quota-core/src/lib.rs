@@ -36,8 +36,19 @@ pub fn write_json_atomic(
 ) -> Result<(), String> {
     let parent = path.parent().ok_or("保存目录无效")?;
     std::fs::create_dir_all(parent).map_err(|_| "无法创建保存目录")?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|_| "无法创建保存文件")?;
-    serde_json::to_writer(file.as_file_mut(), value).map_err(|_| "无法写入保存文件")?;
-    file.persist(path).map_err(|_| "无法替换保存文件")?;
+    write_json_atomic_in_dir(path, value)
+}
+
+pub fn write_json_atomic_in_dir(
+    path: &std::path::Path,
+    value: &impl serde::Serialize,
+) -> Result<(), String> {
+    let parent = path.parent().ok_or("保存目录无效")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("无法创建保存文件：{error}"))?;
+    serde_json::to_writer(file.as_file_mut(), value)
+        .map_err(|error| format!("无法写入保存文件：{error}"))?;
+    file.persist(path)
+        .map_err(|error| format!("无法替换保存文件：{}", error.error))?;
     Ok(())
 }
