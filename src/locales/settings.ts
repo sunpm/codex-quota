@@ -1,5 +1,5 @@
 export default {
-  'iCloud 用量同步': 'iCloud usage sync',
+  'OneDrive 用量同步': 'OneDrive usage sync',
   '同步文件夹': 'Sync folder',
   '更改…': 'Change…',
   '同步计划': 'Sync schedule',
@@ -13,7 +13,6 @@ export default {
   '同步中…': 'Syncing…',
   '上次读写：{date}': 'Last read and write: {date}',
   '尚未完成同步': 'No sync completed yet',
-  '等待 iCloud 下载': 'Waiting for iCloud to download',
   '从目录导入…': 'Import from folder…',
   '已导入 {count} 条记录': 'Imported {count} records',
   '已跳过 {count} 个重叠会话': 'Skipped {count} overlapping conversations',

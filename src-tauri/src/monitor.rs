@@ -20,9 +20,9 @@ pub struct Controller {
     pub store: Mutex<Store>,
     pub reader: Arc<Mutex<LocalUsageReader>>,
     scan_lock: AsyncMutex<()>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub sync_io: AsyncMutex<()>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub sync_finished: watch::Sender<u64>,
     pub client: AsyncMutex<CodexClient>,
     pub antigravity_client: AsyncMutex<crate::antigravity::AntigravityClient>,
@@ -157,7 +157,7 @@ impl Controller {
             settings: settings.clone(),
         };
         let mut store = Store {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             sync_data: Default::default(),
             saved,
             snapshot,
@@ -168,7 +168,7 @@ impl Controller {
             next_local_quota_read: 0.0,
             antigravity_readings: Default::default(),
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if !preview && error.is_none() {
             store.restore_usage_sync();
         }
@@ -178,9 +178,9 @@ impl Controller {
         Ok(Self {
             codex_home: codex_home.clone(),
             scan_lock: AsyncMutex::new(()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             sync_io: AsyncMutex::new(()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             sync_finished: watch::channel(0).0,
             store: Mutex::new(store),
             reader: Arc::new(Mutex::new(LocalUsageReader::with_t3_home(
@@ -249,7 +249,7 @@ impl Controller {
         } else {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 crate::usage_sync::start_if_due(&app);
                 tokio::join!(refresh_quota(&app, true), refresh_antigravity(&app, false), refresh_announcements(&app), refresh_antigravity_announcements(&app));
             });
@@ -619,7 +619,7 @@ pub async fn read_usage(
         store.snapshot.usage.refreshing = false;
         match scan {
             Ok(Ok((scan, titles, title_warnings, imported))) => {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 let previously_ready = std::mem::replace(
                     &mut store.sync_data.scan_ready,
                     !scan.read_failed && scan.history_error.is_none(),
@@ -635,7 +635,7 @@ pub async fn read_usage(
                     store.usage_details.records = scan.records;
                     store.reprice();
                 } else {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows))]
                     if !previously_ready || store.sync_data.local.is_none() {
                         store.update_local_summary();
                     }
@@ -659,12 +659,12 @@ pub async fn read_usage(
                 Ok(imported)
             }
             Ok(Err(error)) => {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 { store.sync_data.scan_ready = false; }
                 Err(error)
             }
             Err(_) => {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 { store.sync_data.scan_ready = false; }
                 let error = "用量扫描未完成，请重新扫描。";
                 store.snapshot.usage.warnings = vec![error.into()];
@@ -974,9 +974,9 @@ pub fn start(app: AppHandle) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move { refresh_antigravity_announcements(&app).await; });
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             let syncing = crate::usage_sync::start_if_due(&app);
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", windows)))]
             let syncing = false;
             if usage && !syncing {
                 let app = app.clone();

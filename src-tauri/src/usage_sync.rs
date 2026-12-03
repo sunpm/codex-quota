@@ -1,12 +1,12 @@
 use crate::{
     monitor::{controller, read_usage, UsageRead},
     state::{now, AppSnapshot, Store, UsageSyncSchedule, UsageSyncSnapshot, UsageSyncStatus},
-    usage_cloud::{self, CachedRows, CloudFolder},
+    usage_cloud::{self, CachedRows},
 };
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 use quota_core::usage_sync::{aggregate_months, MinuteUsage};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::atomic::Ordering};
+use std::{collections::BTreeMap, path::PathBuf, sync::atomic::Ordering};
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
@@ -15,7 +15,7 @@ type Months = BTreeMap<String, Vec<MinuteUsage>>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
-    folder: Option<CloudFolder>,
+    folder: Option<PathBuf>,
     schedule: UsageSyncSchedule,
     daily_time: NaiveTime,
     next_daily_date: Option<NaiveDate>,
@@ -40,7 +40,13 @@ impl Preferences {
     fn snapshot(&self, version: u64) -> UsageSyncSnapshot {
         UsageSyncSnapshot {
             enabled: self.folder.is_some(),
-            folder_name: self.folder.as_ref().map(|folder| folder.name.clone()),
+            folder_name: self.folder.as_ref().map(|path| {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            }),
+            folder_path: self.folder.clone(),
             schedule: self.schedule,
             daily_time: self.daily_time.format("%H:%M").to_string(),
             last_success_at: self.last_success,
@@ -53,9 +59,6 @@ impl Preferences {
         if self.folder.is_none() {
             return false;
         }
-        let Some(last) = self.last_attempt else {
-            return true;
-        };
         let minutes = match self.schedule {
             UsageSyncSchedule::Manual => return false,
             UsageSyncSchedule::Daily => {
@@ -67,7 +70,8 @@ impl Preferences {
             UsageSyncSchedule::ThirtyMinutes => 30,
             UsageSyncSchedule::Hourly => 60,
         };
-        at.timestamp() as f64 >= last + f64::from(minutes * 60)
+        self.last_attempt
+            .is_none_or(|last| at.timestamp() as f64 >= last + f64::from(minutes * 60))
     }
 
     fn set_next_daily_date(&mut self, at: DateTime<Local>) {
@@ -149,8 +153,6 @@ impl Store {
                         UsageSyncStatus::Error
                     };
                     (status, Some(error))
-                } else if exchange.waiting {
-                    (UsageSyncStatus::Waiting, None)
                 } else {
                     (UsageSyncStatus::Idle, None)
                 }
@@ -206,18 +208,10 @@ pub async fn choose_usage_sync_folder(
     let state = controller(&app);
     let (title, data_dir) = {
         let store = state.store.lock().unwrap();
-        let language = store.snapshot.language();
-        let title = if store.snapshot.usage_sync.enabled {
-            language.text(
-                "选择 iCloud Drive 中的同步文件夹",
-                "Choose a sync folder in iCloud Drive",
-            )
-        } else {
-            language.text(
-                "选择 iCloud Drive 中的同步文件夹\n两台 Mac 请选择同一文件夹。现有和今后的用量将按时间、服务和模型汇总同步。",
-                "Choose a sync folder in iCloud Drive\nChoose the same folder on both Macs. Existing and future usage will sync as totals by time, service, and model.",
-            )
-        };
+        let title = store.snapshot.language().text(
+            "选择 OneDrive 中的同步文件夹",
+            "Choose a sync folder in OneDrive",
+        );
         (title, store.path.parent().unwrap().to_owned())
     };
     let selection = tauri::async_runtime::spawn_blocking(move || {
@@ -248,7 +242,7 @@ pub async fn choose_usage_sync_folder(
     {
         let mut store = state.store.lock().unwrap();
         let mut saved = store.saved.clone();
-        let changed = saved.usage_sync.folder.as_ref().map(|f| &f.id) != Some(&folder.id);
+        let changed = saved.usage_sync.folder.as_ref() != Some(&folder);
         if changed {
             saved.usage_sync.last_success = None;
             saved.usage_sync.set_next_daily_date(Local::now());

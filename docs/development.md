@@ -4,13 +4,15 @@
 
 当前实现使用 Tauri 2、Vue 3、Rust、TypeScript、Vite、Apache ECharts 和 shadcn-vue。
 
-## macOS 用量同步
+## OneDrive 用量同步
 
 `src-tauri/src/usage_sync.rs` 管理本机同步计划和执行状态。`monitor` 的后台循环及系统唤醒事件检查到期时间，普通扫描和同步共用进行中的增量读取。每日计划保存本地日期与时分，间隔计划从上次尝试计算，均独立于额度轮询。历史读取失败时仍可接收其他设备的新汇总。数据修订变化才让 WebView 重新请求分钟行，逐条明细沿用本机数据入口。
 
-`quota-core::usage_sync` 从已完成计价的本机记录生成 UTC 月分区。`src-tauri/src/usage_cloud.rs` 用 Foundation 检查用户在 Finder 选择的目录是否属于 iCloud，通过本地书签恢复访问，并用 `NSFileCoordinator` 协调读写。云端缺少可用内容时请求系统下载，后续同步再读。应用沿用现有签名和分发方式。设备标识、本机修订及当前同步目录的远端缓存保存在应用数据目录的 `usage-sync/` 中。[数据口径](data/README.md)
+`quota-core::usage_sync` 将本机已逐条计价的记录汇总为 UTC 月分区。`src-tauri/src/usage_cloud.rs` 在 macOS 和 Windows 上通过文件系统访问用户选择的目录，在 `CodexQuota/v1/<设备 UUID>/` 内原子替换本机的月份文件。OneDrive 桌面客户端负责传输和按需下载。远端分区在读取入口校验，读取失败时保留该分区的已知修订，继续处理其他可读分区。仅完整成功时更新「上次读写」。[数据口径](data/README.md#onedrive-跨设备汇总)
 
-### 2026-12-02 验收记录
+设备 UUID 和本机修订保存在应用数据目录的 `usage-sync/` 中。远端缓存按选定目录区分。设置保存本机的目录路径，目录失效时提示重选。升级后 OneDrive 同步默认关闭，用户按需选择目录后再开始交换。
+
+### 2026-12-02 验收记录（v0.30.0，iCloud）
 
 在一台运行 macOS 15.8.3 的 Intel Mac 上，分别以两套隔离数据启动桌面后端，关闭两项额度监测和更新。A 使用启动前已有的合成 Codex 历史，B 使用合成 Antigravity JSONL。两套设置均指向不可用的目录，读写时间保留为空。将后端实际生成的三份匿名分区交给离线 Vue 原型，分别从 A、B 两端查看同一批分钟行。
 

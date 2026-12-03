@@ -8,9 +8,10 @@ export type UsageSyncSchedule = '5m' | '15m' | '30m' | 'hourly' | 'daily' | 'man
 export interface UsageSyncState {
   enabled: boolean
   folderName: string | null
+  folderPath: string | null
   schedule: UsageSyncSchedule
   dailyTime: string
-  status: 'idle' | 'syncing' | 'waiting' | 'partial' | 'error'
+  status: 'idle' | 'syncing' | 'partial' | 'error'
   lastSuccessAt: number | null
   error: string | null
   version: number
