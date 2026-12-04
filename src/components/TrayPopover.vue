@@ -426,7 +426,7 @@ async function togglePin() {
     <div class="popover-shell" :data-service="service">
       <header class="popover-header" data-tauri-drag-region>
         <div class="popover-header-left">
-          <button type="button" class="popover-pill-btn" @click="openDashboard('quota')">
+          <button type="button" class="popover-pill-btn" @click="openDashboard()">
             <ChevronLeft :size="14" />
             <span>{{ t('打开主面板') }}</span>
           </button>

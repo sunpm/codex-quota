@@ -194,7 +194,7 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
         updates::cancel_check(&app);
     }
     state.emit(&app);
-    if settings.language != previous.language {
+    if settings.language != previous.language || settings.cmd_q_closes_window != previous.cmd_q_closes_window {
         let language = state.store.lock().unwrap().snapshot.language();
         platform::set_application_menu(&app, language).map_err(|error| error.to_string())?;
     }
@@ -521,21 +521,21 @@ pub fn run() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let app = window.app_handle();
-                let (codex, antigravity) = platform::visible_services(&controller(app).store.lock().unwrap().snapshot);
-                let has_tray = codex || antigravity;
                 #[cfg(windows)]
-                if !has_tray {
-                    let _ = window.minimize();
-                    return;
+                {
+                    let (codex, antigravity) = platform::visible_services(&controller(window.app_handle()).store.lock().unwrap().snapshot);
+                    if !codex && !antigravity {
+                        let _ = window.minimize();
+                        return;
+                    }
                 }
                 let _ = window.hide();
                 #[cfg(target_os = "macos")]
-                let _ = app.set_activation_policy(if has_tray {
-                    tauri::ActivationPolicy::Accessory
-                } else {
-                    tauri::ActivationPolicy::Regular
-                });
+                {
+                    let app = window.app_handle();
+                    let policy = platform::closed_window_policy(&controller(app).store.lock().unwrap().snapshot);
+                    let _ = app.set_activation_policy(policy);
+                }
             }
         })
         .build(context)

@@ -113,6 +113,16 @@ pub(crate) fn visible_services(snapshot: &AppSnapshot) -> (bool, bool) {
     )
 }
 
+#[cfg(target_os = "macos")]
+pub fn closed_window_policy(snapshot: &AppSnapshot) -> tauri::ActivationPolicy {
+    let (codex, antigravity) = visible_services(snapshot);
+    if snapshot.settings.hide_dock_on_close && (codex || antigravity) {
+        tauri::ActivationPolicy::Accessory
+    } else {
+        tauri::ActivationPolicy::Regular
+    }
+}
+
 pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     let language = snapshot.language();
     let (codex_visible, antigravity_visible) = visible_services(snapshot);
@@ -128,16 +138,11 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     #[cfg(target_os = "macos")]
     {
         apply_tray_content(app, MACOS_TRAY, codex.into_iter().chain(antigravity).collect(), language);
-        // 窗口隐藏时，有任一菜单栏入口才隐藏 Dock 图标。
         let hidden = app
             .get_webview_window("main")
             .is_some_and(|w| !w.is_visible().unwrap_or(true));
         if hidden {
-            let _ = app.set_activation_policy(if codex_visible || antigravity_visible {
-                tauri::ActivationPolicy::Accessory
-            } else {
-                tauri::ActivationPolicy::Regular
-            });
+            let _ = app.set_activation_policy(closed_window_policy(snapshot));
         }
     }
 }
@@ -676,19 +681,24 @@ pub fn set_application_menu(app: &AppHandle, language: Language) -> tauri::Resul
         app,
         "Codex Quota",
         true,
-        &[
-            &settings,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some(language.text("退出 Codex Quota", "Quit Codex Quota")))?,
-        ],
+        &[&settings, &PredefinedMenuItem::separator(app)?],
     )?;
     #[cfg(target_os = "macos")]
-    main.insert_items(&[
+    main.append_items(&[
         &PredefinedMenuItem::hide(app, Some(language.text("隐藏 Codex Quota", "Hide Codex Quota")))?,
         &PredefinedMenuItem::hide_others(app, Some(language.text("隐藏其他", "Hide Others")))?,
         &PredefinedMenuItem::show_all(app, Some(language.text("显示全部", "Show All")))?,
         &PredefinedMenuItem::separator(app)?,
-    ], 2)?;
+    ])?;
+    let quit_label = language.text("退出 Codex Quota", "Quit Codex Quota");
+    if cfg!(target_os = "macos") && controller(app).store.lock().unwrap().snapshot.settings.cmd_q_closes_window {
+        main.append_items(&[
+            &MenuItem::with_id(app, "close-main", language.text("关闭主窗口", "Close Main Window"), true, Some("Cmd+Q"))?,
+            &MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?,
+        ])?;
+    } else {
+        main.append(&PredefinedMenuItem::quit(app, Some(quit_label))?)?;
+    }
     let edit = Submenu::with_items(
         app,
         language.text("编辑", "Edit"),
@@ -1036,6 +1046,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         #[cfg(target_os = "macos")]
         "close" => {
             let _ = app.emit_to("main", "close-active-view", ());
+        }
+        #[cfg(target_os = "macos")]
+        "close-main" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.close();
+            }
         }
         "settings" => {
             open_window(app);

@@ -25,6 +25,8 @@ export interface Settings {
   quotaResetReminderMinutes: number[]
   announcementNotifications: boolean
   showTray: boolean
+  hideDockOnClose: boolean
+  cmdQClosesWindow: boolean
   launchAtLogin: boolean
   animations: boolean
   refreshInterval: number
