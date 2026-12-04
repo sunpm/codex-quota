@@ -243,6 +243,7 @@ impl Settings {
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaSnapshot {
+    pub plan_type: Option<String>,
     pub windows: Vec<QuotaWindow>,
     pub credits: Option<CodexCredits>,
     pub individual_limit: Option<IndividualLimit>,

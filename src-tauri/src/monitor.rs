@@ -449,6 +449,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                 store.saved.schedule.succeeded();
                 store.saved.schedule.next_attempt = time + settings.refresh_interval as f64;
                 store.snapshot.quota = QuotaSnapshot {
+                    plan_type: sample.plan_type,
                     windows: sample.windows,
                     credits: sample.credits,
                     individual_limit: sample.individual_limit,

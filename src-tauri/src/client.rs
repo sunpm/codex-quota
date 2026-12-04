@@ -10,6 +10,7 @@ use tokio::{
 
 pub struct Sample {
     pub fingerprint: String,
+    pub plan_type: Option<String>,
     pub windows: Vec<QuotaWindow>,
     pub credits: Option<CodexCredits>,
     pub individual_limit: Option<IndividualLimit>,
@@ -36,9 +37,12 @@ struct AccountResponse {
     account: Option<Account>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Account {
     r#type: String,
     email: Option<String>,
+    #[serde(default)]
+    plan_type: Option<String>,
 }
 #[derive(Deserialize)]
 struct Response {
@@ -173,6 +177,14 @@ impl CodexClient {
         let windows = limits.windows();
         let credits = limits.codex_credits();
         let individual_limit = limits.individual_limit();
+        let plan_type = limits.plan_type().or_else(|| {
+            account
+                .plan_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|plan| !plan.is_empty() && !plan.eq_ignore_ascii_case("unknown"))
+                .map(str::to_string)
+        });
         if windows.is_empty()
             && credits.is_none()
             && individual_limit.is_none()
@@ -187,6 +199,7 @@ impl CodexClient {
             .ok_or_else(|| ClientError::new("无法识别当前账号，暂时不能比较额度变化。"))?;
         Ok(Sample {
             fingerprint: fingerprint(&identity),
+            plan_type,
             windows,
             credits,
             individual_limit,

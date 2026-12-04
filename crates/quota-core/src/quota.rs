@@ -50,6 +50,14 @@ impl LimitsResponse {
         })
     }
 
+    pub fn plan_type(&self) -> Option<String> {
+        self.codex_buckets()
+            .find_map(|bucket| bucket.plan_type.as_deref())
+            .map(str::trim)
+            .filter(|plan| !plan.is_empty() && !plan.eq_ignore_ascii_case("unknown"))
+            .map(str::to_string)
+    }
+
     pub fn windows(&self) -> Vec<QuotaWindow> {
         let legacy;
         let buckets = match &self.rate_limits_by_limit_id {
@@ -143,6 +151,8 @@ pub struct LimitBucket {
     credits: Option<CreditsSnapshot>,
     #[serde(default)]
     individual_limit: Value,
+    #[serde(default)]
+    plan_type: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -101,7 +101,7 @@ export interface AppSnapshot {
   systemLanguage?: Language
   error?: string | null
   settings: Settings
-  quota: { retrySeconds?: number | null; windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
+  quota: { planType?: string | null; retrySeconds?: number | null; windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
   announcements: AnnouncementSnapshot
   antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
