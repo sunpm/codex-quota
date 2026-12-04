@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.34.0](https://github.com/sunpm/codex-quota/releases/tag/v0.34.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 0475a45457dbeacbd99d670b11f245f99392e233 -->
+
+### What's Changed
+#### 更新内容
+* fix(用量): 避免项目归类访问 macOS 受保护目录 by @sunpm in https://github.com/sunpm/codex-quota/pull/79
+* feat(macOS): 支持配置关窗和 ⌘Q 行为，优化菜单栏显示 by @sunpm in https://github.com/sunpm/codex-quota/pull/80
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.33.0...v0.34.0
+
 ## [0.33.0](https://github.com/sunpm/codex-quota/releases/tag/v0.33.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at b06e4bd064834c521e0d7203052f5cd7cd5fa786 -->
