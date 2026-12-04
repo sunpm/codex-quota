@@ -363,7 +363,12 @@ fn set_popover_pinned(app: AppHandle, pinned: bool) {
 }
 
 #[tauri::command]
-fn get_popover_state(app: AppHandle) -> platform::PopoverStatePayload {
+fn set_popover_service(app: AppHandle, service: quota_core::usage_sync::Service) {
+    platform::set_popover_service(&app, service);
+}
+
+#[tauri::command]
+fn get_popover_state(app: AppHandle) -> platform::PopoverState {
     platform::get_popover_state(&app)
 }
 
@@ -447,6 +452,7 @@ pub fn run() {
             open_dashboard,
             hide_popover,
             set_popover_pinned,
+            set_popover_service,
             get_popover_state,
             quit_app
         ])
@@ -530,9 +536,8 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let app = window.app_handle();
-                let snapshot = controller(app).store.lock().unwrap().snapshot.clone();
-                let has_tray = snapshot.settings.show_tray && snapshot.settings.monitoring_enabled
-                    || snapshot.settings.antigravity_show_tray && snapshot.settings.antigravity_enabled;
+                let (codex, antigravity) = platform::visible_services(&controller(app).store.lock().unwrap().snapshot);
+                let has_tray = codex || antigravity;
                 #[cfg(windows)]
                 if !has_tray {
                     let _ = window.minimize();
