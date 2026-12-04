@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { AppSnapshot, MinuteUsage, NotificationStatus, Settings, UsageSyncSchedule } from '@/types'
+import type { AppSnapshot, NotificationStatus, Settings } from '@/types'
 import { emptySnapshot, previewSnapshot } from './preview'
 
 export const isDesktop = isTauri()
@@ -16,7 +16,6 @@ const previewLanguage = isPreview ? useLocalStorage<Settings['language']>('previ
 const initial = isPreview ? previewSnapshot(new URLSearchParams(location.search).get('scan')) : emptySnapshot()
 if (previewLanguage) initial.settings.language = previewLanguage.value
 export const snapshot = shallowRef<AppSnapshot>(initial)
-export const usageSyncRows = shallowRef<MinuteUsage[]>([])
 export const actionError = shallowRef<string | null>(null)
 export const manualUpdateCheck = shallowRef(false)
 export const connected = shallowRef(isPreview)
@@ -30,27 +29,21 @@ type DesktopSnapshot = Omit<AppSnapshot, 'usage'> & {
 }
 let latestState: DesktopSnapshot | undefined
 let usageRequest: { revision: number; result: Promise<UsageDetails> } | undefined
-let syncRequest: { version: number; result: Promise<MinuteUsage[]> } | undefined
 
 async function applySnapshot(state: DesktopSnapshot) {
   const { revision, ...usage } = state.usage
-  if (latestState && (revision < latestState.usage.revision || state.usageSync.version < latestState.usageSync.version)) return
+  if (latestState && revision < latestState.usage.revision) return
   latestState = state
   if (usageRequest?.revision !== revision) {
     usageRequest = { revision, result: invoke<UsageDetails>('get_usage_details') }
   }
-  if (syncRequest?.version !== state.usageSync.version) {
-    syncRequest = { version: state.usageSync.version, result: state.usageSync.enabled ? invoke<MinuteUsage[]>('get_usage_sync_rows') : Promise.resolve([]) }
-  }
-  await Promise.all([usageRequest.result, syncRequest.result]).then(([details, rows]) => {
+  await usageRequest.result.then(details => {
     if (latestState !== state) return
-    usageSyncRows.value = rows
     snapshot.value = { ...state, usage: { ...usage, ...details } }
     connected.value = true
   }, error => {
     if (latestState !== state) return
     usageRequest = undefined
-    syncRequest = undefined
     actionError.value = String(error)
   })
 }
@@ -100,10 +93,6 @@ export async function systemCommand<T = void>(command: string, args?: Record<str
   return invoke<T>(command, args).catch(error => { actionError.value = String(error); return undefined })
 }
 export const changeSettings = (patch: Partial<Settings>) => execute('save_settings', { settings: { ...snapshot.value.settings, ...patch } })
-export const chooseUsageSyncFolder = () => execute('choose_usage_sync_folder')
-export const disableUsageSync = () => execute('disable_usage_sync')
-export const saveUsageSyncSchedule = (schedule: UsageSyncSchedule, dailyTime: string) => execute('save_usage_sync_schedule', { schedule, dailyTime })
-export const syncUsageNow = () => execute('sync_usage_now')
 export const openExternal = (url: string) => systemCommand('open_external', { url })
 
 export async function readNotificationStatus() {

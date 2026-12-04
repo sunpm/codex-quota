@@ -4,35 +4,6 @@ export type Page = 'overview' | 'details' | 'quota' | 'settings'
 export type Metric = 'tokens' | 'cost'
 export type UsageService = 'codex' | 'antigravity'
 export type QuotaService = UsageService | 'all'
-export type UsageSyncSchedule = '5m' | '15m' | '30m' | 'hourly' | 'daily' | 'manual'
-export interface UsageSyncState {
-  enabled: boolean
-  folderName: string | null
-  folderPath: string | null
-  schedule: UsageSyncSchedule
-  dailyTime: string
-  status: 'idle' | 'syncing' | 'partial' | 'error'
-  lastSuccessAt: number | null
-  error: string | null
-  version: number
-}
-export interface MinuteUsage {
-  minute: number
-  service: UsageService
-  model: string
-  input: number
-  output: number
-  cached: number
-  cacheWrite: number
-  inputKnown: boolean
-  outputKnown: boolean
-  cachedKnown: boolean
-  cacheWriteKnown: boolean
-  incomplete: number
-  count: number
-  priced: number
-  amount: string
-}
 export interface ChartTimeHover { timestamp: number; tolerance: number }
 export interface NotificationStatus {
   permission: 'system' | 'granted' | 'denied' | 'prompt'
@@ -97,7 +68,6 @@ export interface UpdateState {
   version: string | null; notes: string | null; error: string | null; progress: number | null; canInstall: boolean
 }
 export interface AppSnapshot {
-  usageSync: UsageSyncState
   systemLanguage?: Language
   error?: string | null
   settings: Settings

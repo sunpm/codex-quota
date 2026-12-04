@@ -1,6 +1,4 @@
 {
-  "本机用量读取未完成，已保留上次汇总。": "The local usage scan did not finish. The previous totals are still available.",
-  "请选择有效的同步时间。": "Choose a valid sync time.",
   "无法保存 CSV 文件：{error}": "Could not save the CSV file: {error}",
   "Antigravity：会话 {session} 的生成索引与步骤无法对应，已跳过整个会话。": "Antigravity skipped session {session} because its generation indices could not be matched to its steps.",
   "Antigravity：{count} 个默认目录会话与导入历史的对应关系不完整，已保留原记录。": "Antigravity kept the imported records for {count} sessions because the default sources could not be fully matched.",
@@ -175,19 +173,5 @@
   "无法申请通知权限。": "Could not request notification permission.",
   "无法读取通知权限。": "Could not read notification permissions.",
   "无法监听系统睡眠状态。": "Could not monitor system sleep status.",
-  "Token 合计超出范围。": "The token total exceeds the supported range.",
-  "本机估算费用无效。": "The estimated cost on this device is invalid.",
-  "估算费用合计超出范围。": "The total estimated cost exceeds the supported range.",
-  "用量时间不在可同步的年月范围内。": "The usage timestamp falls outside the supported sync date range.",
-  "同步文件格式无效。": "The sync file has an invalid format.",
-  "同步文件月份无效。": "The sync file has an invalid month.",
-  "同步文件版本、来源或日期无效。": "The sync file has an invalid version, source, or date.",
-  "同步文件包含无效的分钟汇总。": "The sync file contains invalid per-minute usage totals.",
-  "通知发送失败，请检查系统通知设置。": "Could not send the notification. Check your system notification settings.",
-  "同步位置不是文件夹，请重新选择。": "The sync location is not a folder. Choose another folder.",
-  "无法访问同步文件夹，请重新选择。{error}": "Could not access the sync folder. Choose it again. {error}",
-  "用量同步缓存格式无效。": "Could not read the usage sync cache.",
-  "同步目录中的项目不是文件夹。": "An item in the sync folder was expected to be a directory.",
-  "无法创建同步目录。": "Could not create the sync folder.",
-  "无法创建设备目录。": "Could not create this device’s sync folder."
+  "通知发送失败，请检查系统通知设置。": "Could not send the notification. Check your system notification settings."
 }

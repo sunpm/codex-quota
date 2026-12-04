@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { UsageRecord, MinuteUsage, Metric, CostComponent, QuotaSeries } from '@/types'
+import type { UsageRecord, Metric, CostComponent, QuotaSeries } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
@@ -32,41 +32,27 @@ export const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at
 
 // Rust Decimal has at most 28 fractional digits; aggregation keeps that precision until display.
 const decimalScale = 10n ** 28n
-export type UsageEntry = UsageRecord | MinuteUsage
-export const usageDate = (entry: UsageEntry) => 'minute' in entry ? entry.minute : entry.date
-export function sumCosts(records: UsageEntry[]) {
+export function sumCosts(records: UsageRecord[]) {
   const amount = records.reduce((sum, record) => {
-    const cost = 'minute' in record ? record.amount : record.cost
-    if (cost == null) return sum
-    const [whole = '0', fraction = ''] = cost.split('.')
+    if (record.cost == null) return sum
+    const [whole = '0', fraction = ''] = record.cost.split('.')
     return sum + BigInt(whole) * decimalScale + BigInt(fraction.padEnd(28, '0'))
   }, 0n)
   return `${amount / decimalScale}.${String(amount % decimalScale).padStart(28, '0')}`
 }
 export interface Summary { tokens: number; input: number; output: number; cached: number; cacheWrite: number; count: number; sessions: number; amount: string; priced: number; unpriced: number; hitRate: number | null; incomplete: number; inputKnown: boolean; outputKnown: boolean; cachedKnown: boolean; cacheWriteKnown: boolean }
-export function summarize(records: UsageEntry[]): Summary {
-  const result: Summary = { tokens: 0, input: 0, output: 0, cached: 0, cacheWrite: 0, count: 0, sessions: 0, amount: sumCosts(records), priced: 0, unpriced: 0, hitRate: null, incomplete: 0, inputKnown: true, outputKnown: true, cachedKnown: true, cacheWriteKnown: records.length > 0 }
+export function summarize(records: UsageRecord[]): Summary {
+  const result: Summary = { tokens: 0, input: 0, output: 0, cached: 0, cacheWrite: 0, count: records.length, sessions: 0, amount: sumCosts(records), priced: 0, unpriced: 0, hitRate: null, incomplete: 0, inputKnown: true, outputKnown: true, cachedKnown: true, cacheWriteKnown: records.length > 0 }
   const sessions = new Set<string>()
   for (const entry of records) {
-    if ('minute' in entry) {
-      result.count += entry.count
-      result.priced += entry.priced
-      result.incomplete += entry.incomplete
-      result.inputKnown &&= entry.inputKnown
-      result.outputKnown &&= entry.outputKnown
-      result.cachedKnown &&= entry.cachedKnown
-      result.cacheWriteKnown &&= entry.cacheWriteKnown
-    } else {
-      result.count++
-      if (entry.cost != null) result.priced++
-      if (!knownTokens(entry)) result.incomplete++
-      result.inputKnown &&= entry.tokens.inputReported !== false
-      result.outputKnown &&= entry.tokens.outputReported !== false
-      result.cachedKnown &&= entry.tokens.cachedReported !== false
-      result.cacheWriteKnown &&= entry.tokens.cacheWriteReported === true || entry.tokens.cacheWrite > 0
-      sessions.add(`${entry.service}:${entry.session}`)
-    }
-    const tokens = 'minute' in entry ? entry : entry.tokens
+    const { tokens } = entry
+    if (entry.cost != null) result.priced++
+    if (!knownTokens(entry)) result.incomplete++
+    result.inputKnown &&= tokens.inputReported !== false
+    result.outputKnown &&= tokens.outputReported !== false
+    result.cachedKnown &&= tokens.cachedReported !== false
+    result.cacheWriteKnown &&= tokens.cacheWriteReported === true || tokens.cacheWrite > 0
+    sessions.add(`${entry.service}:${entry.session}`)
     result.input += tokens.input
     result.output += tokens.output
     result.cached += tokens.cached

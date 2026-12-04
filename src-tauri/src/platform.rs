@@ -1,5 +1,5 @@
 use crate::{monitor::controller, state::AppSnapshot};
-use quota_core::{localized_format, usage_sync::Service, Language};
+use quota_core::{localized_format, Language};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -741,17 +741,24 @@ const POPOVER_SERVICE_KEY: &str = "menuBar.popoverService";
 #[derive(Default)]
 struct PopoverRuntime(Mutex<PopoverState>);
 
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PopoverService {
+    Codex,
+    Antigravity,
+}
+
 #[derive(Clone, Copy, serde::Serialize)]
 pub struct PopoverState {
     pinned: bool,
-    service: Service,
+    service: PopoverService,
     #[serde(skip)]
     last_auto_hidden: Option<std::time::Instant>,
 }
 
 impl Default for PopoverState {
     fn default() -> Self {
-        Self { pinned: false, service: Service::Codex, last_auto_hidden: None }
+        Self { pinned: false, service: PopoverService::Codex, last_auto_hidden: None }
     }
 }
 
@@ -763,7 +770,7 @@ fn emit_popover_state(app: &AppHandle) {
     let _ = app.emit_to(POPOVER_LABEL, "popover-state", get_popover_state(app));
 }
 
-pub fn set_popover_service(app: &AppHandle, service: Service) {
+pub fn set_popover_service(app: &AppHandle, service: PopoverService) {
     app.state::<PopoverRuntime>().0.lock().unwrap().service = service;
     #[cfg(target_os = "macos")]
     {
@@ -954,14 +961,14 @@ fn toggle_popover(app: &AppHandle, tray_id: &str, rect: tauri::Rect) {
             match visible_services(&store.snapshot) {
                 (true, true) => store.saved.preferences.get(POPOVER_SERVICE_KEY)
                     .and_then(|value| serde::Deserialize::deserialize(value).ok())
-                    .unwrap_or(Service::Codex),
-                (true, false) => Service::Codex,
-                (false, true) => Service::Antigravity,
+                    .unwrap_or(PopoverService::Codex),
+                (true, false) => PopoverService::Codex,
+                (false, true) => PopoverService::Antigravity,
                 (false, false) => return,
             }
         }
-        ANTIGRAVITY_TRAY => Service::Antigravity,
-        _ => Service::Codex,
+        ANTIGRAVITY_TRAY => PopoverService::Antigravity,
+        _ => PopoverService::Codex,
     };
     let Ok(popover) = create_popover_window(app) else {
         return;

@@ -111,8 +111,6 @@ pub struct UsageScan {
     pub project_roots: BTreeMap<String, String>,
     pub warnings: Vec<String>,
     pub history_error: Option<String>,
-    #[serde(default)]
-    pub read_failed: bool,
     pub file_count: usize,
 }
 
@@ -401,7 +399,6 @@ impl LocalUsageReader {
                 }
                 Err(error) => {
                     result.history_error = Some(error);
-                    result.read_failed = true;
                     self.history.records.supported.clear();
                 }
             }
@@ -475,7 +472,6 @@ impl LocalUsageReader {
             }
         }
         result.file_count += antigravity.file_count;
-        result.read_failed |= antigravity.read_failed || failures > 0;
         result.warnings.extend(antigravity.warnings);
         for id in antigravity.replaced_ids {
             self.history_dirty |= records.remove(&id).is_some();
