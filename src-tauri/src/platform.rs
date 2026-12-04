@@ -682,10 +682,266 @@ pub fn set_application_menu(app: &AppHandle, language: Language) -> tauri::Resul
     Ok(())
 }
 
+pub const POPOVER_LABEL: &str = "popover";
+const POPOVER_WIDTH: f64 = 508.0;
+const POPOVER_HEIGHT: f64 = 566.0;
+
+#[derive(Default)]
+struct PopoverRuntime(Mutex<PopoverState>);
+
+#[derive(Default)]
+struct PopoverState {
+    pinned: bool,
+    active_service: Option<String>,
+    last_auto_hidden: Option<std::time::Instant>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopoverStatePayload {
+    pub service: String,
+    pub pinned: bool,
+}
+
+pub fn get_popover_state(app: &AppHandle) -> PopoverStatePayload {
+    let runtime = app.state::<PopoverRuntime>();
+    let state = runtime.0.lock().unwrap();
+    PopoverStatePayload {
+        service: state.active_service.clone().unwrap_or_else(|| CODEX_TRAY.into()),
+        pinned: state.pinned,
+    }
+}
+
+fn emit_popover_state(app: &AppHandle, service: &str, pinned: bool) {
+    let _ = app.emit_to(
+        POPOVER_LABEL,
+        "popover-state",
+        PopoverStatePayload {
+            service: service.into(),
+            pinned,
+        },
+    );
+}
+
+fn create_popover_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    if let Some(window) = app.get_webview_window(POPOVER_LABEL) {
+        return Ok(window);
+    }
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
+    #[cfg(windows)]
+    use tauri::window::Color;
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        POPOVER_LABEL,
+        tauri::WebviewUrl::App("index.html?popover=1".into()),
+    )
+    .title("Codex Quota")
+    .inner_size(POPOVER_WIDTH, POPOVER_HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(true)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .visible(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .visible_on_all_workspaces(true)
+        .effects(
+            EffectsBuilder::new()
+                .effects([Effect::LiquidGlassClear, Effect::HudWindow])
+                .state(EffectState::Active)
+                .radius(18.0)
+                .build(),
+        );
+    #[cfg(windows)]
+    let builder = builder.effects(
+        EffectsBuilder::new()
+            .effects([Effect::Acrylic])
+            .color(Color(24, 25, 30, 195))
+            .build(),
+    );
+    builder.build()
+}
+
+fn position_popover(app: &AppHandle, popover: &tauri::WebviewWindow, rect: tauri::Rect) {
+    let monitors = app.available_monitors().unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    {
+        let monitor = monitors
+            .iter()
+            .find(|m| {
+                let scale = m.scale_factor();
+                let pos = rect.position.to_logical::<f64>(scale);
+                let size = rect.size.to_logical::<f64>(scale);
+                let cx = pos.x + size.width * 0.5;
+                let cy = pos.y + size.height * 0.5;
+                let mpos = m.position().to_logical::<f64>(scale);
+                let msize = m.size().to_logical::<f64>(scale);
+                cx >= mpos.x && cx <= mpos.x + msize.width && cy >= mpos.y && cy <= mpos.y + msize.height
+            })
+            .cloned()
+            .or_else(|| app.primary_monitor().ok().flatten());
+        if let Some(monitor) = monitor {
+            let scale = monitor.scale_factor();
+            let pos = rect.position.to_logical::<f64>(scale);
+            let size = rect.size.to_logical::<f64>(scale);
+            let work = monitor.work_area();
+            let wpos = work.position.to_logical::<f64>(scale);
+            let wsize = work.size.to_logical::<f64>(scale);
+            let min_x = wpos.x + 8.0;
+            let max_x = (wpos.x + wsize.width - POPOVER_WIDTH - 8.0).max(min_x);
+            let x = (pos.x + size.width * 0.5 - POPOVER_WIDTH * 0.5).clamp(min_x, max_x);
+            let y = (pos.y + size.height + 6.0).max(wpos.y + 4.0);
+            let _ = popover.set_position(tauri::LogicalPosition::new(x, y));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let monitor = monitors
+            .iter()
+            .find(|m| {
+                let scale = m.scale_factor();
+                let pos = rect.position.to_physical::<f64>(scale);
+                let size = rect.size.to_physical::<f64>(scale);
+                let cx = pos.x + size.width * 0.5;
+                let cy = pos.y + size.height * 0.5;
+                let mpos = m.position();
+                let msize = m.size();
+                cx >= f64::from(mpos.x)
+                    && cx <= f64::from(mpos.x) + f64::from(msize.width)
+                    && cy >= f64::from(mpos.y)
+                    && cy <= f64::from(mpos.y) + f64::from(msize.height)
+            })
+            .cloned()
+            .or_else(|| app.primary_monitor().ok().flatten());
+        if let Some(monitor) = monitor {
+            let scale = monitor.scale_factor();
+            let pos = rect.position.to_physical::<f64>(scale);
+            let size = rect.size.to_physical::<f64>(scale);
+            let work = monitor.work_area();
+            let wx = f64::from(work.position.x);
+            let wy = f64::from(work.position.y);
+            let ww = f64::from(work.size.width);
+            let wh = f64::from(work.size.height);
+            let pop_w = POPOVER_WIDTH * scale;
+            let pop_h = POPOVER_HEIGHT * scale;
+            let margin = 8.0 * scale;
+            let min_x = wx + margin;
+            let max_x = (wx + ww - pop_w - margin).max(min_x);
+            let x = (pos.x + size.width * 0.5 - pop_w * 0.5).clamp(min_x, max_x);
+            let y = if pos.y > wy + wh * 0.5 {
+                (pos.y - pop_h - margin).min(wy + wh - pop_h - margin).max(wy + margin)
+            } else {
+                (pos.y + size.height + margin).max(wy + margin)
+            };
+            let _ = popover.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32));
+        }
+    }
+}
+
+pub fn hide_popover(app: &AppHandle) {
+    if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = popover.hide();
+    }
+    let service = {
+        let runtime = app.state::<PopoverRuntime>();
+        let mut state = runtime.0.lock().unwrap();
+        state.pinned = false;
+        state.last_auto_hidden = None;
+        state.active_service.clone().unwrap_or_else(|| CODEX_TRAY.into())
+    };
+    emit_popover_state(app, &service, false);
+}
+
+pub fn hide_popover_if_unpinned(app: &AppHandle) {
+    let pinned = app.state::<PopoverRuntime>().0.lock().unwrap().pinned;
+    if !pinned {
+        hide_popover(app);
+    }
+}
+
+pub fn set_popover_pinned(app: &AppHandle, pinned: bool) {
+    let service = {
+        let runtime = app.state::<PopoverRuntime>();
+        let mut state = runtime.0.lock().unwrap();
+        state.pinned = pinned;
+        state.last_auto_hidden = None;
+        state.active_service.clone().unwrap_or_else(|| CODEX_TRAY.into())
+    };
+    if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = popover.set_always_on_top(true);
+    }
+    emit_popover_state(app, &service, pinned);
+}
+
+pub fn handle_popover_blur(app: &AppHandle) {
+    let should_hide = {
+        let runtime = app.state::<PopoverRuntime>();
+        let mut state = runtime.0.lock().unwrap();
+        if state.pinned {
+            false
+        } else {
+            state.last_auto_hidden = Some(std::time::Instant::now());
+            true
+        }
+    };
+    if should_hide {
+        if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
+            let _ = popover.hide();
+        }
+    }
+}
+
+fn toggle_popover(app: &AppHandle, service: &str, rect: tauri::Rect) {
+    let Ok(popover) = create_popover_window(app) else {
+        return;
+    };
+    let visible = popover.is_visible().unwrap_or(false);
+    let action = {
+        let runtime = app.state::<PopoverRuntime>();
+        let mut state = runtime.0.lock().unwrap();
+        if visible {
+            if state.active_service.as_deref() == Some(service) {
+                state.pinned = false;
+                state.last_auto_hidden = None;
+                None
+            } else {
+                state.active_service = Some(service.into());
+                state.last_auto_hidden = None;
+                Some(state.pinned)
+            }
+        } else {
+            let just_hid = state
+                .last_auto_hidden
+                .take()
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(300))
+                && state.active_service.as_deref() == Some(service);
+            if just_hid {
+                None
+            } else {
+                state.active_service = Some(service.into());
+                Some(state.pinned)
+            }
+        }
+    };
+    let Some(pinned) = action else {
+        let _ = popover.hide();
+        emit_popover_state(app, service, false);
+        return;
+    };
+    position_popover(app, &popover, rect);
+    emit_popover_state(app, service, pinned);
+    let _ = popover.show();
+    let _ = popover.set_focus();
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let language = controller(app).store.lock().unwrap().snapshot.language();
     app.manage(TrayCountdowns::default());
+    app.manage(PopoverRuntime::default());
+    create_popover_window(app)?;
     let open = MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?;
     let quit = MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
@@ -695,7 +951,23 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             .icon(tray_icon(bytes, false)?)
             .icon_as_template(cfg!(target_os = "macos"))
             .menu(&menu)
-            .show_menu_on_left_click(true)
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                if let tauri::tray::TrayIconEvent::Click {
+                    id,
+                    rect,
+                    button: tauri::tray::MouseButton::Left,
+                    button_state: tauri::tray::MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    let app = tray.app_handle().clone();
+                    let service = id.as_ref().to_string();
+                    let _ = tray.app_handle().run_on_main_thread(move || {
+                        toggle_popover(&app, &service, rect);
+                    });
+                }
+            })
             .build(app)?;
     }
     #[cfg(windows)]

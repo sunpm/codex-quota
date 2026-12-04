@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "description": "Main application window",
-  "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-close"]
+  "windows": ["main", "popover"],
+  "permissions": ["core:default", "core:window:allow-close", "core:window:allow-start-dragging"]
 }

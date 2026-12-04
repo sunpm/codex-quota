@@ -67,7 +67,7 @@ pnpm dev
 
 默认 Codex 预览包含跨越正常、预警和耗尽状态的历史曲线、重置后的采样断线，以及三张到期时间不同的重置卡，可检查分段颜色和各卡独立倒计时。
 
-`?preview&quota=weekly-only` 展示 Codex 七天额度及对应趋势。`?preview&quota=individual-limit` 展示仅提供个人支出限额的账号。默认预览中可点击额度曲线的上升区段，检查同期 Codex 记录及返回路径。
+`?preview&quota=weekly-only` 展示 Codex 七天额度及对应趋势。`?preview&quota=individual-limit` 展示仅提供个人支出限额的账号。`?preview&popover=1` 展示菜单栏 / 托盘悬浮统计面板（支持深浅色背景切换）。默认预览中可点击额度曲线的上升区段，检查同期 Codex 记录及返回路径。
 
 应用版本以 `package.json` 为准，Tauri 配置与网页预览直接读取该字段。正式发版使用 `pnpm release <版本>` 同步 Cargo 版本、锁文件和 CHANGELOG；普通 PR 无需递增版本，也不会触发发布。操作步骤见 [手动发布](updating.md#手动发布)。
 

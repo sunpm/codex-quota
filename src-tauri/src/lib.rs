@@ -20,7 +20,7 @@ mod upgrade;
 use monitor::{controller, Controller, UsageRead};
 use state::{AppSnapshot, Settings};
 use std::sync::{atomic::Ordering, Arc};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
 
@@ -344,6 +344,30 @@ fn cancel_update(app: AppHandle) -> AppSnapshot {
     updates::cancel(&app)
 }
 #[tauri::command]
+fn open_dashboard(app: AppHandle, page: Option<String>) {
+    platform::open_window(&app);
+    if let Some(page) = page {
+        let _ = app.emit_to("main", "navigate", page);
+    }
+    platform::hide_popover_if_unpinned(&app);
+}
+
+#[tauri::command]
+fn hide_popover(app: AppHandle) {
+    platform::hide_popover(&app);
+}
+
+#[tauri::command]
+fn set_popover_pinned(app: AppHandle, pinned: bool) {
+    platform::set_popover_pinned(&app, pinned);
+}
+
+#[tauri::command]
+fn get_popover_state(app: AppHandle) -> platform::PopoverStatePayload {
+    platform::get_popover_state(&app)
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
 }
@@ -383,6 +407,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::new()
             .with_filename(window_state_path.to_string_lossy())
             .with_state_flags(window_state_flags)
+            .with_denylist(&[platform::POPOVER_LABEL])
             .build())
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -419,6 +444,10 @@ pub fn run() {
             install_update,
             cancel_update,
             updates::mark_release_notes_shown,
+            open_dashboard,
+            hide_popover,
+            set_popover_pinned,
+            get_popover_state,
             quit_app
         ])
         .setup(move |app| {
@@ -476,6 +505,19 @@ pub fn run() {
                 if let Some(state) = app.try_state::<Arc<Controller>>() {
                     state.refresh_system_language(app);
                 }
+            }
+            if window.label() == platform::POPOVER_LABEL {
+                match event {
+                    tauri::WindowEvent::Focused(false) => {
+                        platform::handle_popover_blur(window.app_handle());
+                    }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        platform::hide_popover(window.app_handle());
+                    }
+                    _ => {}
+                }
+                return;
             }
             #[cfg(target_os = "macos")]
             if let tauri::WindowEvent::ThemeChanged(theme) = event {
