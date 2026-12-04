@@ -11,10 +11,6 @@ mod state;
 mod updates;
 mod usage_export;
 #[cfg(any(target_os = "macos", windows))]
-mod usage_sync;
-#[cfg(any(target_os = "macos", windows))]
-mod usage_cloud;
-#[cfg(any(target_os = "macos", windows))]
 mod upgrade;
 
 use monitor::{controller, Controller, UsageRead};
@@ -363,7 +359,7 @@ fn set_popover_pinned(app: AppHandle, pinned: bool) {
 }
 
 #[tauri::command]
-fn set_popover_service(app: AppHandle, service: quota_core::usage_sync::Service) {
+fn set_popover_service(app: AppHandle, service: platform::PopoverService) {
     platform::set_popover_service(&app, service);
 }
 
@@ -417,16 +413,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_usage_details,
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync::get_usage_sync_rows,
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync::choose_usage_sync_folder,
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync::disable_usage_sync,
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync::save_usage_sync_schedule,
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync::sync_usage_now,
             usage_cost_detail,
             usage_export::save_usage_csv,
             import_antigravity_folder,

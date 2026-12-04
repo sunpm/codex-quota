@@ -8,7 +8,6 @@ mod official_pricing;
 mod project;
 mod quota;
 mod usage;
-pub mod usage_sync;
 
 pub use announcements::*;
 pub use language::Language;
@@ -36,14 +35,6 @@ pub fn write_json_atomic(
 ) -> Result<(), String> {
     let parent = path.parent().ok_or("保存目录无效")?;
     std::fs::create_dir_all(parent).map_err(|_| "无法创建保存目录")?;
-    write_json_atomic_in_dir(path, value)
-}
-
-pub fn write_json_atomic_in_dir(
-    path: &std::path::Path,
-    value: &impl serde::Serialize,
-) -> Result<(), String> {
-    let parent = path.parent().ok_or("保存目录无效")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)
         .map_err(|error| format!("无法创建保存文件：{error}"))?;
     serde_json::to_writer(file.as_file_mut(), value)

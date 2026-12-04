@@ -22,7 +22,6 @@ pub(crate) struct Scan {
     pub source_times: BTreeMap<String, SystemTime>,
     pub warnings: Vec<String>,
     pub file_count: usize,
-    pub read_failed: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -170,7 +169,6 @@ impl AntigravityUsageReader {
                     scan
                 };
                 result.file_count += scan.file_count;
-                result.read_failed |= scan.read_failed;
                 result.warnings.extend(scan.warnings.iter().cloned());
                 if let Some(previous) = imported.get(&session) {
                     // A later default copy can take over only as one confirmed, complete snapshot.
@@ -228,7 +226,6 @@ impl AntigravityUsageReader {
         }
         result.records = records.into_values().collect();
         if unreadable > 0 {
-            result.read_failed = true;
             result.warnings.push(format!(
                 "Antigravity：{unreadable} 处数据无法读取，统计不完整。"
             ));
@@ -325,6 +322,7 @@ fn read_session(
     let mut rows = BTreeMap::new();
     let mut invalid = 0;
     if stamps[0].is_some() {
+        let read_error = "Antigravity：部分 JSONL 无法读取，统计不完整。";
         match File::open(transcript) {
             Ok(file) => {
                 scan.file_count += 1;
@@ -336,7 +334,7 @@ fn read_session(
                             continue;
                         }
                         Err(_) => {
-                            scan.read_failed = true;
+                            scan.warnings.push(read_error.into());
                             break;
                         }
                     };
@@ -348,10 +346,7 @@ fn read_session(
                     }
                 }
             }
-            Err(_) => scan.read_failed = true,
-        }
-        if scan.read_failed {
-            scan.warnings.push("Antigravity：部分 JSONL 无法读取，统计不完整。".into());
+            Err(_) => scan.warnings.push(read_error.into()),
         }
     }
     let native = if stamps[1].is_some() {
@@ -361,7 +356,6 @@ fn read_session(
                 native
             }
             Err(_) => {
-                scan.read_failed = true;
                 scan.warnings.push("Antigravity：部分 SQLite 无法读取或格式不支持；保留可读取的日志，模型与历史覆盖可能不完整。".into());
                 NativeSession::default()
             }

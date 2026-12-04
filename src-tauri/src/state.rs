@@ -298,61 +298,6 @@ pub struct UsageSnapshot {
     pub source: String,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UsageSyncSchedule {
-    #[serde(rename = "5m")]
-    FiveMinutes,
-    #[default]
-    #[serde(rename = "15m")]
-    FifteenMinutes,
-    #[serde(rename = "30m")]
-    ThirtyMinutes,
-    Hourly,
-    Daily,
-    Manual,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UsageSyncStatus {
-    #[default]
-    Idle,
-    Syncing,
-    Partial,
-    Error,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageSyncSnapshot {
-    pub enabled: bool,
-    pub folder_name: Option<String>,
-    pub folder_path: Option<PathBuf>,
-    pub schedule: UsageSyncSchedule,
-    pub daily_time: String,
-    pub status: UsageSyncStatus,
-    pub last_success_at: Option<f64>,
-    pub error: Option<String>,
-    pub version: u64,
-}
-
-impl Default for UsageSyncSnapshot {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            folder_name: None,
-            folder_path: None,
-            schedule: UsageSyncSchedule::default(),
-            daily_time: "12:00".into(),
-            status: UsageSyncStatus::Idle,
-            last_success_at: None,
-            error: None,
-            version: 0,
-        }
-    }
-}
-
 #[derive(Clone, Serialize)]
 pub struct DisplayPrice {
     #[serde(flatten)]
@@ -393,7 +338,6 @@ pub struct AppSnapshot {
     pub antigravity: AntigravitySnapshot,
     pub antigravity_announcements: AnnouncementSnapshot,
     pub usage: UsageSnapshot,
-    pub usage_sync: UsageSyncSnapshot,
     pub prices: Vec<DisplayPrice>,
     pub price_date: String,
     pub updating_prices: bool,
@@ -428,9 +372,6 @@ pub struct SavedAnnouncements {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SavedState {
-    #[cfg(any(target_os = "macos", windows))]
-    #[serde(rename = "oneDriveUsageSync")]
-    pub usage_sync: crate::usage_sync::Preferences,
     pub version: u32,
     pub preferences: BTreeMap<String, Value>,
     pub recovery: RecoveryTracker,
@@ -454,8 +395,6 @@ pub struct SavedState {
 impl Default for SavedState {
     fn default() -> Self {
         Self {
-            #[cfg(any(target_os = "macos", windows))]
-            usage_sync: Default::default(),
             version: 1,
             preferences: BTreeMap::new(),
             recovery: RecoveryTracker::default(),
@@ -624,8 +563,6 @@ fn convert_swift_dates(value: &mut Value, field: &str) {
 }
 
 pub struct Store {
-    #[cfg(any(target_os = "macos", windows))]
-    pub sync_data: crate::usage_sync::UsageSyncData,
     pub saved: SavedState,
     pub snapshot: AppSnapshot,
     pub usage_details: UsageDetails,
@@ -672,8 +609,6 @@ impl Store {
         for record in &mut self.usage_details.records {
             record.cost = quota_core::price_record(record, &prices).map(|v| v.to_string());
         }
-        #[cfg(any(target_os = "macos", windows))]
-        self.update_local_summary();
         self.snapshot.usage.revision += 1;
         let mut display_prices = prices.clone();
         for record in &self.usage_details.records {

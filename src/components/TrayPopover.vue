@@ -3,10 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ChevronLeft, ChevronUp, Moon, Pin, PinOff, RefreshCw, Settings, Sun } from '@lucide/vue'
-import { execute, isDesktop, isPreview, syncUsageNow, usageSyncRows } from '@/lib/app'
+import { execute, isDesktop, isPreview } from '@/lib/app'
 import { locale, quotaErrorText, t } from '@/lib/i18n'
-import { countdown, dayKey, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney, usageDate, type UsageEntry } from '@/lib/usage'
-import type { AppSnapshot, UsageService } from '@/types'
+import { countdown, dayKey, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
+import type { AppSnapshot, UsageRecord, UsageService } from '@/types'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
@@ -98,24 +98,18 @@ const services = [
   { id: 'antigravity', name: 'Antigravity' },
 ] as const
 
-const allDevices = computed(() => props.state.usageSync.enabled)
-const sourceAvailable = computed(() => allDevices.value
-  ? usageSyncRows.value.length > 0 || props.state.usageSync.lastSuccessAt !== null
-  : props.state.usage.scannedAt !== null)
-
-const serviceEntries = computed<UsageEntry[]>(() => {
-  const raw: UsageEntry[] = allDevices.value ? usageSyncRows.value : props.state.usage.records
-  return raw.filter(entry => entry.service === service.value && usageDate(entry) <= props.now)
-})
+const sourceAvailable = computed(() => props.state.usage.scannedAt !== null)
+const serviceEntries = computed(() => props.state.usage.records.filter(entry =>
+  entry.service === service.value && entry.date <= props.now))
 
 const todayStart = computed(() => startOfDay(new Date(props.now * 1000)))
 const summary1d = computed(() => {
   const from = props.now - 86400
-  return summarize(serviceEntries.value.filter(entry => usageDate(entry) >= from))
+  return summarize(serviceEntries.value.filter(entry => entry.date >= from))
 })
 const summary30d = computed(() => {
   const from = shiftDay(todayStart.value, -29).getTime() / 1000
-  return summarize(serviceEntries.value.filter(entry => usageDate(entry) >= from))
+  return summarize(serviceEntries.value.filter(entry => entry.date >= from))
 })
 const summaryTotal = computed(() => summarize(serviceEntries.value))
 
@@ -241,12 +235,12 @@ const activeError = computed(() => {
 
 // 30-day bar chart
 const costBars = computed(() => {
-  const byDay = new Map<string, UsageEntry[]>()
+  const byDay = new Map<string, UsageRecord[]>()
   const firstDay = shiftDay(todayStart.value, -29)
   const fromSec = firstDay.getTime() / 1000
   for (const entry of serviceEntries.value) {
-    if (usageDate(entry) < fromSec) continue
-    const key = dayKey(new Date(usageDate(entry) * 1000))
+    if (entry.date < fromSec) continue
+    const key = dayKey(new Date(entry.date * 1000))
     const list = byDay.get(key)
     if (list) list.push(entry)
     else byDay.set(key, [entry])
@@ -274,9 +268,9 @@ const costBars = computed(() => {
 })
 
 const entriesByDay = computed(() => {
-  const map = new Map<string, UsageEntry[]>()
+  const map = new Map<string, UsageRecord[]>()
   for (const entry of serviceEntries.value) {
-    const key = dayKey(new Date(usageDate(entry) * 1000))
+    const key = dayKey(new Date(entry.date * 1000))
     const list = map.get(key)
     if (list) list.push(entry)
     else map.set(key, [entry])
@@ -365,14 +359,13 @@ const cumulativeSeries = computed(() => {
 const refreshing = computed(() => {
   if (refreshPending.value) return true
   const quotaBusy = service.value === 'codex' ? props.state.quota.refreshing : props.state.antigravity.refreshing
-  const usageBusy = allDevices.value ? props.state.usageSync.status === 'syncing' : props.state.usage.refreshing
-  return quotaBusy || usageBusy
+  return quotaBusy || props.state.usage.refreshing
 })
 
 const lastUpdatedText = computed(() => {
   if (refreshing.value) return t('刷新中…')
   const quotaTime = service.value === 'codex' ? props.state.quota.lastSuccess : props.state.antigravity.lastSuccess
-  const usageTime = allDevices.value ? props.state.usageSync.lastSuccessAt : props.state.usage.scannedAt
+  const usageTime = props.state.usage.scannedAt
   const latest = [quotaTime, usageTime].filter((v): v is number => v !== null).sort((a, b) => b - a)[0] ?? null
   if (latest === null) return t('尚未更新')
   const formatted = new Date(latest * 1000).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -383,7 +376,7 @@ async function refreshNow() {
   refreshPending.value = true
   await Promise.all([
     execute(service.value === 'codex' ? 'refresh_codex' : 'refresh_antigravity'),
-    allDevices.value ? syncUsageNow() : execute('scan_usage', { rescan: false }),
+    execute('scan_usage', { rescan: false }),
   ])
   refreshPending.value = false
 }
