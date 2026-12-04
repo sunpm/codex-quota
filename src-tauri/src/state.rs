@@ -55,6 +55,8 @@ pub struct Settings {
     pub quota_reset_reminder_minutes: Vec<u32>,
     pub announcement_notifications: bool,
     pub show_tray: bool,
+    pub hide_dock_on_close: bool,
+    pub cmd_q_closes_window: bool,
     pub launch_at_login: bool,
     pub animations: bool,
     pub refresh_interval: u64,
@@ -118,6 +120,8 @@ impl Settings {
                 "menuBar.codex.visible",
                 flag("menuBar.visible", true) && flag("service.codex.menuBar", true),
             ),
+            hide_dock_on_close: flag("window.hideDockOnClose", true),
+            cmd_q_closes_window: flag("window.cmdQClosesWindow", false),
             launch_at_login: flag("launchAtLogin", false),
             animations: flag("appearance.animationsEnabled", true),
             refresh_interval: p
@@ -202,6 +206,10 @@ impl Settings {
             ),
             ("quota.resetReminders", self.quota_reset_reminders),
             ("menuBar.codex.visible", self.show_tray),
+            #[cfg(target_os = "macos")]
+            ("window.hideDockOnClose", self.hide_dock_on_close),
+            #[cfg(target_os = "macos")]
+            ("window.cmdQClosesWindow", self.cmd_q_closes_window),
             ("launchAtLogin", self.launch_at_login),
             ("appearance.animationsEnabled", self.animations),
             ("updates.automaticallyChecks", self.automatic_updates),

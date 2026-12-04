@@ -4,11 +4,10 @@ use objc2::{rc::Retained, runtime::Bool, AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSAccessibility, NSCellImagePosition, NSFont, NSFontAttributeName,
     NSFontDescriptorSymbolicTraits, NSFontWeightMedium, NSFontWeightRegular, NSImage,
-    NSImageScaling, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSStringDrawing,
-    NSTextAlignment, NSTextTab,
+    NSImageScaling, NSStringDrawing,
 };
 use objc2_foundation::{
-    ns_string, NSArray, NSAttributedString, NSData, NSDictionary, NSPoint, NSRect, NSSize, NSString,
+    ns_string, NSAttributedString, NSData, NSDictionary, NSPoint, NSRect, NSSize, NSString,
 };
 
 const DOUBLE_FONT_SIZE: f64 = 9.0;
@@ -54,43 +53,17 @@ fn single_title(row: &TrayRow) -> Retained<NSAttributedString> {
         unsafe { NSFontWeightRegular },
     );
     let attrs = NSDictionary::<NSString>::from_slices(&[unsafe { NSFontAttributeName }], &[&font]);
-    let width = unsafe { ns_string!("100%").sizeWithAttributes(Some(&attrs)) }
-        .width
-        .ceil();
-    let (text, stops) = match &row.values {
-        TrayValues::Columns([left, right]) => {
-            let second = 2.0 * width + 5.0;
-            (
-                format!("\t{left}\t{right}"),
-                vec![width, second, second + 7.0],
-            )
-        }
-        TrayValues::Single(value) => (format!("\t{value}"), vec![width, width + 7.0]),
+    let mut text = match &row.values {
+        TrayValues::Columns([left, right]) => format!("{left} {right}"),
+        TrayValues::Single(value) => value.clone(),
     };
-    let tabs = stops
-        .into_iter()
-        .map(|position| unsafe {
-            NSTextTab::initWithTextAlignment_location_options(
-                NSTextTab::alloc(),
-                NSTextAlignment::Right,
-                position,
-                &NSDictionary::new(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let paragraph = NSMutableParagraphStyle::new();
-    paragraph.setTabStops(Some(&NSArray::from_retained_slice(&tabs)));
-    // 末尾的制表符需要后续字符，才能在没有错误时也保留标记位置。
-    let status = if row.stale { "!" } else { "\u{200b}" };
-    let title = NSString::from_str(&format!("{text}\t{status}"));
+    if row.stale {
+        text.push_str(" !");
+    }
     unsafe {
-        let attrs = NSDictionary::<NSString>::from_slices(
-            &[NSFontAttributeName, NSParagraphStyleAttributeName],
-            &[&font, &paragraph],
-        );
         NSAttributedString::initWithString_attributes(
             NSAttributedString::alloc(),
-            &title,
+            &NSString::from_str(&text),
             Some(&attrs),
         )
     }

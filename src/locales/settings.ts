@@ -46,6 +46,8 @@ export default {
   '自定义…': 'Custom…',
   '最低 30 秒': 'Minimum 30 seconds',
   '取消': 'Cancel',
+  '关闭窗口后隐藏程序坞图标': 'Hide the Dock icon when the window closes',
+  '⌘Q 仅关闭窗口': '⌘Q closes the window without quitting',
   '登录时启动': 'Launch at login',
   '动画特性': 'Animations',
   '用量显示': 'Usage display',
