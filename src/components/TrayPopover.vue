@@ -37,6 +37,13 @@ const planLabels: Record<string, string> = {
 
 let unlistenPopover: (() => void) | undefined
 
+type PopoverState = { service: UsageService; pinned: boolean }
+
+function applyPopoverState(state: PopoverState) {
+  service.value = state.service
+  pinned.value = state.pinned
+}
+
 function applyPreviewTheme(mode: 'dark' | 'light') {
   previewTheme.value = mode
   document.documentElement.classList.toggle('dark', mode === 'dark')
@@ -59,15 +66,8 @@ onMounted(async () => {
   }
   window.addEventListener('keydown', onKeydown)
   if (isDesktop) {
-    const initial = await invoke<{ service: string; pinned: boolean }>('get_popover_state').catch(() => null)
-    if (initial) {
-      service.value = initial.service === 'antigravity' ? 'antigravity' : 'codex'
-      pinned.value = initial.pinned
-    }
-    unlistenPopover = await listen<{ service: string; pinned: boolean }>('popover-state', event => {
-      service.value = event.payload.service === 'antigravity' ? 'antigravity' : 'codex'
-      pinned.value = event.payload.pinned
-    })
+    unlistenPopover = await listen<PopoverState>('popover-state', event => applyPopoverState(event.payload))
+    applyPopoverState(await invoke<PopoverState>('get_popover_state'))
   }
   await nextTick()
   scrollActivityToEnd()
@@ -405,6 +405,13 @@ async function hidePopover() {
   }
 }
 
+async function selectService(next: UsageService) {
+  service.value = next
+  if (isDesktop) {
+    await invoke('set_popover_service', { service: next })
+  }
+}
+
 async function togglePin() {
   pinned.value = !pinned.value
   if (isDesktop) {
@@ -465,7 +472,7 @@ async function togglePin() {
           class="popover-service-pill"
           :class="{ active: service === item.id }"
           :aria-pressed="service === item.id"
-          @click="service = item.id"
+          @click="selectService(item.id)"
         >
           <span v-if="item.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
           <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />

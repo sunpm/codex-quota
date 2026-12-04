@@ -16,6 +16,8 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{watch, Mutex as AsyncMutex, Notify};
 
+mod preview;
+
 pub struct Controller {
     pub codex_home: std::path::PathBuf,
     pub store: Mutex<Store>,
@@ -65,7 +67,9 @@ fn t3_home() -> Option<PathBuf> {
 impl Controller {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
         let preview = std::env::var_os("CODEX_QUOTA_PREVIEW").is_some();
-        let data_dir = std::env::var_os("CODEX_QUOTA_DATA_DIR")
+        let data_dir = std::env::var_os("CODEX_QUOTA_DATA_DIR");
+        let isolated_preview = preview && data_dir.is_some();
+        let data_dir = data_dir
             .map(std::path::PathBuf::from)
             .or_else(|| dirs::data_dir().map(|p| p.join("CodexQuotaDock")))
             .ok_or("无法找到应用数据目录")?;
@@ -93,11 +97,16 @@ impl Controller {
             Ok(saved) => (saved, None),
             Err(error) => (SavedState::default(), Some(error)),
         };
+        if isolated_preview {
+            saved.preferences.entry("antigravity.cli.enabled".into()).or_insert(true.into());
+        }
         let mut settings = Settings::from_preferences(&saved.preferences);
         if preview || error.is_some() {
+            settings.automatic_updates = false;
+        }
+        if error.is_some() || (preview && !isolated_preview) {
             settings.monitoring_enabled = false;
             settings.antigravity_enabled = false;
-            settings.automatic_updates = false;
         }
         if !settings.monitoring_enabled {
             saved.recovery.state = None;
@@ -169,6 +178,9 @@ impl Controller {
             next_local_quota_read: 0.0,
             antigravity_readings: Default::default(),
         };
+        if isolated_preview && error.is_none() {
+            preview::populate(&mut store);
+        }
         #[cfg(any(target_os = "macos", windows))]
         if !preview && error.is_none() {
             store.restore_usage_sync();

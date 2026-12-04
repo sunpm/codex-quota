@@ -79,6 +79,10 @@ CODEX_QUOTA_PREVIEW=1 CODEX_QUOTA_DATA_DIR="$PWD/work/native-preview" pnpm tauri
 
 `CODEX_QUOTA_PREVIEW` 停止监测和日志扫描，`CODEX_QUOTA_DATA_DIR` 隔离设置与历史并跳过旧偏好导入，两者配合避免读取真实账号或历史。验收结束后退出应用并删除本次临时目录；正常启动不设置这两个变量。
 
+同时设置这两个变量时，新的空目录默认启用两项匿名额度样例。Codex 显示 85% 和 62%，Antigravity CLI 的 5 小时最低值来自 Claude / GPT（75%），周最低值来自 Argon（68%）。在设置中将来源切换到 IDE 可查看无窗口类型的 78%，切换到桌面 App 可查看仅周额度的 100%。再次启动沿用隔离目录内的偏好。正式版正在运行时，可在上述命令末尾加 `--config '{"identifier":"local.codexquota.traypreview"}'`，为预览使用独立应用标识。
+
+在 macOS 上依次检查两项显示、任一单项和全部隐藏，确认关闭主窗口后仍有菜单栏或 Dock 入口。点击双行区域两端，检查切换服务后固定、取消固定、失焦、Esc 和重启恢复。悬停核对最低值来源与重置时间，右键核对分组、进度条和倒计时。分别在浅深色、选中和外接屏幕上检查清晰度、对齐与系统着色。Windows 需在原生环境检查两个独立图标、悬停提示及各自的面板入口。
+
 macOS 与 Windows 共用 `node scripts/build.mjs`，安装包输出到 `dist/`。构建依赖、架构参数、产物名称和 CI 打包入口统一维护在 [打包、更新与发布](updating.md#本地打包)。
 
 最小验证：
@@ -301,7 +305,7 @@ Antigravity 输入不含缓存、输出已包含思考；这与 Codex 输入拆�
 
 ## 图标再生成
 
-应用图标的源为 `scripts/make-icon.swift`。在 macOS 先生成 1024 像素 PNG，再由项目锁定的 Tauri CLI 转为平台图标；托盘按服务各用一个状态项，源为 `src-tauri/icons/tray-codex.svg` 与 `tray-antigravity.svg`（单色化自已登记的 LobeHub 品牌图标），同样通过官方 CLI 生成 PNG。只修改这些源文件，不手工编辑 PNG、ICNS 或 ICO。
+应用图标的源为 `scripts/make-icon.swift`。在 macOS 先生成 1024 像素 PNG，再由项目锁定的 Tauri CLI 转为平台图标。两项服务的托盘图标源为 `src-tauri/icons/tray-codex.svg` 与 `tray-antigravity.svg`（单色化自已登记的 LobeHub 品牌图标），同样通过官方 CLI 生成 PNG。只修改这些源文件，不手工编辑 PNG、ICNS 或 ICO。
 
 ```sh
 swift scripts/make-icon.swift work/app-icon.iconset
@@ -315,7 +319,11 @@ swift scripts/make-icon.swift work/dark-app-icon.iconset dark
 cp work/dark-app-icon.iconset/icon_512x512@2x.png src-tauri/icons/dock-dark.png
 ```
 
-生成后清理 `work/app-icon.iconset`、`work/app-icons`、`work/tray-codex`、`work/tray-antigravity` 和 `work/dark-app-icon.iconset`。托盘使用独立的单色图形，不从带背景的应用图标裁切。macOS 菜单栏中 Codex 与 Antigravity 为两个独立状态项，图标区分服务、标题只显示额度，各自跟随显示开关；Windows 托盘不支持标题，以图标和提示区分；托盘图标不支持模板着色，运行时读取 `SystemUsesLightTheme` 判断任务栏颜色，深色（或读取失败）时把同一单色图标转为白色，在窗口主题事件与每次托盘更新时复查。
+生成后清理 `work/app-icon.iconset`、`work/app-icons`、`work/tray-codex`、`work/tray-antigravity` 和 `work/dark-app-icon.iconset`。托盘使用独立的单色图形，不从带背景的应用图标裁切。
+
+macOS 共用一个 Tauri 状态项。`platform.rs` 按监测状态及 `menuBar.codex.visible`、`antigravity.cli.showTray` 组合服务分组、提示与倒计时。Codex 优先匹配主额度组的 300 和 10080 分钟窗口。Antigravity 按 `5h`、`weekly` 分别取最低有效读数，未标明窗口的记录只在没有已启用的已知窗口时参与汇总。`platform/macos_tray.rs` 在 AppKit 状态栏按钮上设置单行标题或双行模板图，按屏幕倍率绘制。面板内主动选择的服务保存在 `menuBar.popoverService`，单行入口不会覆盖它。
+
+Windows 为两项服务各保留一个托盘图标和悬停提示。运行时读取 `SystemUsesLightTheme` 判断任务栏颜色，深色（或读取失败）时把同一单色图标转为白色，在窗口主题事件与每次托盘更新时复查。
 
 发布流程与签名配置统一见 [打包、更新与发布](updating.md)。第三方来源与许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
