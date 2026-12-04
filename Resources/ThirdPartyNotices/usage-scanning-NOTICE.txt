@@ -11,3 +11,8 @@ Design references (reviewed 2026-11-05):
 Codex Quota implements complete-line checkpoints and parser-context resumption
 using its existing Foundation parser. It retains its own usage deduplication and
 request timing rules without adding upstream storage or file-watching dependencies.
+
+macOS project grouping and worktree path policy (reviewed 2026-12-04):
+- nanvon/cc-bar: Core/Usage/ConversationModels.swift and ProjectWorktreeResolver.swift
+  https://github.com/nanvon/cc-bar/tree/8ae59c6629c21d264e346d0179834ca33acd938a/Core/Usage
+  Copyright (c) 2026 nanvon. MIT License: cc-bar-LICENSE.txt.
