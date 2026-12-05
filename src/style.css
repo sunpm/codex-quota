@@ -303,9 +303,9 @@ th svg { display: inline; vertical-align: middle; }
 .deadline-countdown .deadline-number { font-weight: 600; }
 .deadline-part + .deadline-part { margin-inline-start: .25em; }
 .deadline-countdown[data-tone=normal] { color: var(--deadline-normal); }
-.deadline-countdown[data-tone=warning] { color: var(--deadline-warning); }
-.deadline-countdown[data-tone=urgent] { color: var(--deadline-urgent); }
-.deadline-countdown[data-tone=critical] { color: var(--deadline-critical); }
+:is(.deadline-countdown, .popover-credit-expiry)[data-tone=warning] { color: var(--deadline-warning); }
+:is(.deadline-countdown, .popover-credit-expiry)[data-tone=urgent] { color: var(--deadline-urgent); }
+:is(.deadline-countdown, .popover-credit-expiry)[data-tone=critical] { color: var(--deadline-critical); }
 .quota-chart + .quota-chart { margin-top: 20px; }
 .quota-chart-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .quota-chart-heading > :first-child { margin-right: auto; }
@@ -641,17 +641,7 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 .popover-kv-row strong.exhausted { color: var(--glass-quota-exhausted); }
 .popover-kv-row strong.unknown { color: var(--glass-muted); }
 
-.popover-reset-badge { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }
-.popover-logo-tile {
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 28px; border-radius: 8px;
-  background: rgba(255, 255, 255, 0.88);
-  color: #161820;
-  box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(0, 0, 0, 0.12);
-}
-.popover-logo-tile .service-icon { width: 16px; height: 16px; }
-.popover-reset-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.popover-reset-meta strong { font-size: 13px; font-weight: 650; }
+.popover-reset-meta { display: flex; flex-direction: column; gap: 2px; }
 
 .popover-ag-list { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; }
 .popover-ag-row { flex-wrap: wrap; gap: 1px 6px; }

@@ -55,6 +55,8 @@ export default {
   '尚未更新': 'Not updated yet',
   '{time}后重置': 'Resets in {time}',
   '{count} 张': '{count}',
+  '{date} 到期': 'Expires {date}',
+  '最早 {date} 到期': 'First expires {date}',
   '最低剩余': 'Lowest remaining',
   '模型分组': 'Model groups',
   '数据来源': 'Source',

@@ -1,5 +1,8 @@
-use crate::{monitor::controller, state::AppSnapshot};
-use quota_core::{localized_format, Language};
+use crate::{
+    monitor::{self, controller},
+    state::{AntigravitySource, AppSnapshot, UpdateState},
+};
+use quota_core::{localized_format, CodexCredits, Language};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -133,11 +136,11 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     taskbar_theme::sync(app);
     #[cfg(not(target_os = "macos"))]
     for (id, content) in [(CODEX_TRAY, codex), (ANTIGRAVITY_TRAY, antigravity)] {
-        apply_tray_content(app, id, content.into_iter().collect(), language);
+        apply_tray_content(app, id, content.into_iter().collect(), language, &snapshot.update);
     }
     #[cfg(target_os = "macos")]
     {
-        apply_tray_content(app, MACOS_TRAY, codex.into_iter().chain(antigravity).collect(), language);
+        apply_tray_content(app, MACOS_TRAY, codex.into_iter().chain(antigravity).collect(), language, &snapshot.update);
         let hidden = app
             .get_webview_window("main")
             .is_some_and(|w| !w.is_visible().unwrap_or(true));
@@ -151,7 +154,6 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
 enum TrayMenuItemSpec {
     /// 带有彩色进度条的额度行，点击可唤起主面板
     Quota {
-        id: String,
         label: String,
         remaining_percent: Option<f64>,
         resets_at: Option<f64>,
@@ -165,6 +167,7 @@ enum TrayMenuItemSpec {
 
 struct TrayContent {
     service: &'static str,
+    title: String,
     #[cfg(target_os = "macos")]
     row: TrayRow,
     tooltip: String,
@@ -393,8 +396,34 @@ fn create_progress_capsule_icon(remaining_percent: Option<f64>) -> tauri::image:
     }
 }
 
+fn quota_timestamp(language: Language, timestamp: Option<f64>, stale: bool, ide: bool) -> Option<String> {
+    let time = chrono::DateTime::from_timestamp(timestamp? as i64, 0)?.with_timezone(&chrono::Local);
+    let format = if stale || time.date_naive() != chrono::Local::now().date_naive() {
+        language.text("%m-%d %H:%M", "%b %-d %H:%M")
+    } else {
+        "%H:%M"
+    };
+    let label = if ide { language.text("上次观察到变化", "Last observed change") } else { language.text("更新于", "Updated") };
+    let tag = if stale { language.text("（已过期）", " (stale)") } else { "" };
+    Some(format!("{label} {}{tag}", time.format(format)))
+}
+
+fn plan_label(plan: &str) -> String {
+    if plan.eq_ignore_ascii_case("prolite") {
+        return "Pro Lite".into();
+    }
+    plan.split('_').map(|word| {
+        let mut chars = word.chars();
+        match chars.next() {
+            Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+            None => String::new(),
+        }
+    }).collect::<Vec<_>>().join(" ")
+}
+
 fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent {
-    let mut windows: Vec<_> = snapshot.quota.windows.iter().collect();
+    let quota = &snapshot.quota;
+    let mut windows: Vec<_> = quota.windows.iter().collect();
     windows.sort_by_key(|window| (window.bucket != "codex", window.duration_minutes.unwrap_or(i64::MAX)));
     let has_codex = windows.first().is_some_and(|window| window.bucket == "codex");
     let mut items = Vec::new();
@@ -407,11 +436,6 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
             .unwrap_or_else(|| "—".into())
     });
 
-    if windows.is_empty() {
-        let waiting = language.text("等待额度数据", "Waiting for quota data");
-        items.push(TrayMenuItemSpec::Info(waiting.into()));
-        tooltip_lines.push(waiting.into());
-    }
     for window in windows {
         let name = if window.bucket == "codex" {
             window.display_label(language)
@@ -420,7 +444,6 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
         };
         let remaining = window.remaining().floor() as u64;
         items.push(TrayMenuItemSpec::Quota {
-            id: format!("open:quota:codex:{}", window.id),
             label: localized_format!(language, "{name} · 剩余 {remaining}%", "{name} · {remaining}% remaining"),
             remaining_percent: Some(window.remaining()),
             resets_at: window.resets_at,
@@ -431,7 +454,21 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
         }
     }
 
-    if let Some(credits) = &snapshot.quota.reset_credits {
+    if let Some(limit) = &quota.individual_limit {
+        let remaining = limit.remaining_percent;
+        let label = localized_format!(language, "个人支出限额 · 剩余 {remaining}%", "Individual spending limit · {remaining}% remaining");
+        let resets_at = limit.resets_at.map(|time| time as f64);
+        tooltip_lines.push(format!("{label}{}", reset_time(language, resets_at)));
+        items.push(TrayMenuItemSpec::Quota { label, remaining_percent: Some(remaining), resets_at });
+    }
+    if let Some(credits) = &quota.credits {
+        let balance = match credits {
+            CodexCredits::Balance(value) => value.as_str(),
+            CodexCredits::Unlimited => language.text("不限量", "Unlimited"),
+        };
+        items.push(TrayMenuItemSpec::ActionNote(localized_format!(language, "积分余额 · {balance}", "Credits · {balance}")));
+    }
+    if let Some(credits) = &quota.reset_credits {
         if credits.available_count > 0 {
             items.push(TrayMenuItemSpec::ActionNote(localized_format!(language, "重置卡 · {} 张可用", "Reset credits · {} available", credits.available_count)));
             tooltip_lines.push(localized_format!(language, "可用重置卡：{} 张", "Available reset credits: {}", credits.available_count));
@@ -447,22 +484,29 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
         }
     }
 
-    if let Some(error) = &snapshot.quota.error {
-        let error = error.tray_text(language, snapshot.quota.retry_seconds);
-        let message = if let Some(time) = snapshot.quota.last_success.and_then(|t| chrono::DateTime::from_timestamp(t as i64, 0)) {
-            let formatted = time.with_timezone(&chrono::Local).format(language.text("%m-%d %H:%M", "%b %-d %H:%M"));
-            localized_format!(language, "上次读取 {formatted}（已过期）：{error}", "Last read {formatted} (stale): {error}")
-        } else {
-            error
-        };
+    if let Some(error) = &quota.error {
+        let message = error.tray_text(language, quota.retry_seconds);
         items.push(TrayMenuItemSpec::Info(format!("⚠️ {message}")));
         tooltip_lines.push(message);
     }
+    if let Some(note) = quota_timestamp(language, quota.last_success, quota.error.is_some(), false) {
+        tooltip_lines.push(note.clone());
+        items.push(TrayMenuItemSpec::Info(note));
+    }
+    if items.is_empty() {
+        let waiting = language.text("等待额度数据", "Waiting for quota data");
+        items.push(TrayMenuItemSpec::Info(waiting.into()));
+        tooltip_lines.push(waiting.into());
+    }
 
     TrayContent {
-        service: "Codex",
+        service: CODEX_TRAY,
+        title: match &quota.plan_type {
+            Some(plan) => format!("Codex · {}", plan_label(plan)),
+            None => language.text("Codex 额度", "Codex quota").into(),
+        },
         #[cfg(target_os = "macos")]
-        row: TrayRow { service: CODEX_TRAY, values: TrayValues::Columns(values), stale: snapshot.quota.error.is_some() },
+        row: TrayRow { service: CODEX_TRAY, values: TrayValues::Columns(values), stale: quota.error.is_some() },
         tooltip: tooltip_lines.join("\n"),
         items,
     }
@@ -567,7 +611,6 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
                 None => localized_format!(language, "{display_name} · {window} · 剩余未知", "{display_name} · {window} · Remaining quota unknown"),
             };
             items.push(TrayMenuItemSpec::Quota {
-                id: format!("open:quota:ag:{}", bucket.id),
                 label,
                 remaining_percent: bucket.remaining_percent,
                 resets_at: bucket.resets_at,
@@ -586,20 +629,20 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
         tooltip_lines.push(message);
     }
 
-    if let Some(time) = quota.last_success.and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp as i64, 0)) {
-        let tag = if quota.error.is_some() { language.text("（已过期）", " (stale)") } else { "" };
-        let formatted = time.with_timezone(&chrono::Local).format(language.text("%m-%d %H:%M", "%b %-d %H:%M"));
-        let label = match snapshot.settings.antigravity_source {
-            crate::state::AntigravitySource::Ide => language.text("上次观察到变化", "Last observed change"),
-            _ => language.text("上次读取", "Last read"),
-        };
-        let note = localized_format!(language, "{label}{tag}：{formatted}", "{label}{tag}: {formatted}");
+    let source = snapshot.settings.antigravity_source;
+    if let Some(note) = quota_timestamp(language, quota.last_success, quota.error.is_some(), source == AntigravitySource::Ide) {
         tooltip_lines.push(note.clone());
         items.push(TrayMenuItemSpec::Info(note));
     }
 
+    let source_label = match source {
+        AntigravitySource::Cli => "CLI",
+        AntigravitySource::Ide => "IDE",
+        AntigravitySource::Desktop => language.text("桌面 App", "Desktop"),
+    };
     TrayContent {
-        service: "Antigravity",
+        service: ANTIGRAVITY_TRAY,
+        title: format!("Antigravity · {source_label}"),
         #[cfg(target_os = "macos")]
         row: TrayRow { service: ANTIGRAVITY_TRAY, values, stale: quota.error.is_some() },
         tooltip: tooltip_lines.join("\n"),
@@ -607,7 +650,20 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
     }
 }
 
-fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayContent>, language: Language) {
+fn update_menu_item(language: Language, update: &UpdateState) -> (String, bool) {
+    match (update.status.as_str(), update.version.as_deref()) {
+        ("checking", _) => (language.text("正在检查更新…", "Checking for Updates…").into(), false),
+        ("downloading", _) => (language.text("正在下载更新…", "Downloading Update…").into(), false),
+        ("installing", _) => (language.text("正在安装更新…", "Installing Update…").into(), false),
+        ("available", Some(version)) => {
+            let version = version.trim_start_matches('v');
+            (localized_format!(language, "更新至 v{version}…", "Update to v{version}…"), true)
+        }
+        _ => (language.text("检查更新…", "Check for Updates…").into(), true),
+    }
+}
+
+fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayContent>, language: Language, update: &UpdateState) {
     let Some(tray) = app.tray_by_id(id) else { return };
     let _ = tray.set_visible(!sections.is_empty());
     if sections.is_empty() {
@@ -620,24 +676,24 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
         use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
         let menu = Menu::new(app)?;
         for content in &sections {
-            let service = content.service;
-            menu.append(&MenuItem::new(app, localized_format!(language, "{service} 额度", "{service} quota"), false, None::<&str>)?)?;
+            let open_id = format!("open:quota:{}", content.service);
+            menu.append(&MenuItem::new(app, &content.title, false, None::<&str>)?)?;
             for spec in &content.items {
                 match spec {
-                    TrayMenuItemSpec::Quota { id, label, remaining_percent, resets_at } => {
+                    TrayMenuItemSpec::Quota { label, remaining_percent, resets_at } => {
                         let icon = create_progress_capsule_icon(*remaining_percent);
                         let text = deadline_text(language, label, *resets_at, false, crate::state::now());
-                        let item = IconMenuItem::with_id(app, id, &text, true, Some(icon), None::<&str>)?;
+                        let item = IconMenuItem::with_id(app, &open_id, &text, true, Some(icon), None::<&str>)?;
                         menu.append(&item)?;
                         countdowns.push(TrayCountdown { language, item, label: label.clone(), timestamp: *resets_at, expires: false, text });
                     }
                     TrayMenuItemSpec::ActionNote(text) => {
-                        let item = MenuItem::with_id(app, "open", text, true, None::<&str>)?;
+                        let item = MenuItem::with_id(app, &open_id, text, true, None::<&str>)?;
                         menu.append(&item)?;
                     }
                     TrayMenuItemSpec::Deadline { label, timestamp, expires } => {
                         let text = deadline_text(language, label, *timestamp, *expires, crate::state::now());
-                        let item = IconMenuItem::with_id(app, "open", &text, true, None, None::<&str>)?;
+                        let item = IconMenuItem::with_id(app, &open_id, &text, true, None, None::<&str>)?;
                         menu.append(&item)?;
                         countdowns.push(TrayCountdown { language, item, label: label.clone(), timestamp: *timestamp, expires: *expires, text });
                     }
@@ -649,7 +705,13 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
             }
             menu.append(&PredefinedMenuItem::separator(app)?)?;
         }
+        let target = if sections.len() == 1 { sections[0].service } else { "all" };
+        menu.append(&MenuItem::with_id(app, format!("refresh:quota:{target}"), language.text("刷新额度", "Refresh Quota"), true, None::<&str>)?)?;
         menu.append(&MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?)?;
+        menu.append(&MenuItem::with_id(app, "settings", language.text("设置…", "Settings…"), true, Some("CmdOrCtrl+,"))?)?;
+        let (label, enabled) = update_menu_item(language, update);
+        menu.append(&MenuItem::with_id(app, "check-updates", label, enabled, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
         menu.append(&MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?)?;
         Ok(menu)
     })();
@@ -659,7 +721,7 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
             app.state::<TrayCountdowns>().0.lock().unwrap().insert(id, countdowns);
         }
     }
-    let tooltip = sections.iter().map(|section| format!("{}\n{}", section.service, section.tooltip))
+    let tooltip = sections.iter().map(|section| format!("{}\n{}", section.title, section.tooltip))
         .collect::<Vec<_>>().join("\n\n");
     #[cfg(target_os = "macos")]
     macos_tray::render(&tray, sections.into_iter().map(|section| section.row).collect(), tooltip);
@@ -1060,9 +1122,29 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         "refresh" => {
             let _ = app.emit("refresh-usage", ());
         }
-        s if s.starts_with("open") => open_window(app),
+        "open" => open_window(app),
+        "check-updates" => {
+            open_window(app);
+            let _ = app.emit_to("main", "check-updates", ());
+        }
         "quit" => app.exit(0),
-        _ => {}
+        id => match id.rsplit_once(':') {
+            Some(("open:quota", service)) => {
+                open_window(app);
+                let _ = app.emit_to("main", "open-quota", service);
+            }
+            Some(("refresh:quota", target)) => {
+                if matches!(target, CODEX_TRAY | "all") {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move { monitor::refresh_quota(&app, true).await });
+                }
+                if matches!(target, ANTIGRAVITY_TRAY | "all") {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move { monitor::refresh_antigravity(&app, true).await });
+                }
+            }
+            _ => {}
+        }
     });
     power::install(app);
     let countdown_app = app.clone();

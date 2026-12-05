@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useCanAnimate } from '@number-flow/vue'
 import { ChartNoAxesCombined, List, ChartPie, Settings as SettingsIcon, RefreshCw, Download, X } from '@lucide/vue'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { backendText, locale, t } from './lib/i18n'
 import { localizePreview } from './lib/preview'
-import type { Page } from './types'
-import { actionError, connected, execute, initialize, isDesktop, isPreview, snapshot } from './lib/app'
-import { countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
-import { chartReturn, restoreChartOverview, usageService, useUsageFilters } from './lib/usage-filters'
+import type { Page, UsageService } from './types'
+import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult } from './lib/app'
+import { availableResetCredits, countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
+import { chartReturn, quotaService, restoreChartOverview, usageService, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
 import UsagePanel from './components/UsagePanel.vue'
 import QuotaPanel from './components/QuotaPanel.vue'
@@ -87,7 +87,7 @@ function nextTickDelay(current: number) {
   if (isPopover || page.value === 'quota') {
     const deadlines = [
       ...snapshot.value.quota.windows.map(window => window.resetsAt),
-      ...(snapshot.value.quota.resetCredits?.credits ?? []).filter(credit => credit.status === 'available' && credit.resetType === 'codexRateLimits').map(credit => credit.expiresAt),
+      ...availableResetCredits(snapshot.value.quota.resetCredits).map(credit => credit.expiresAt),
       ...snapshot.value.antigravity.groups.flatMap(group => group.buckets.map(bucket => bucket.resetsAt)),
     ]
     const tick = countdownTickMs(deadlines, current)
@@ -150,6 +150,23 @@ onMounted(async () => {
   unlisten = await initialize().catch(error => { actionError.value = String(error); return undefined })
   if (isDesktop && !isPopover) {
     menuListeners.push(await listen<Page>('navigate', event => navigate(event.payload)))
+    menuListeners.push(await getCurrentWindow().listen<UsageService>('open-quota', event => {
+      quotaService.value = event.payload
+      quotaChartScroll = 0
+      navigate('quota')
+      pageContent.value?.scrollTo(0, 0)
+    }))
+    menuListeners.push(await getCurrentWindow().listen('check-updates', async () => {
+      const update = snapshot.value.update
+      if (update.status === 'available') {
+        updateResult.value = update
+        return
+      }
+      navigate('settings')
+      await nextTick()
+      pageContent.value?.querySelector('.update-status')?.scrollIntoView({ block: 'center' })
+      void checkForUpdates()
+    }))
     menuListeners.push(await listen('refresh-usage', () => { if (isUsage.value) void refreshUsage() }))
   }
 })

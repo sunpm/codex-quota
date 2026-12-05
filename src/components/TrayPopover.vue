@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { ChevronLeft, ChevronUp, Moon, Pin, PinOff, RefreshCw, Settings, Sun } from '@lucide/vue'
 import { execute, isDesktop, isPreview } from '@/lib/app'
 import { locale, quotaErrorText, t } from '@/lib/i18n'
-import { countdown, dayKey, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
+import { availableResetCredits, countdown, dayKey, deadlineTone, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
 import type { AppSnapshot, UsageRecord, UsageService } from '@/types'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
@@ -170,6 +170,16 @@ const resetCreditsLabel = computed(() => {
   const rc = props.state.quota.resetCredits
   if (!rc) return '—'
   return t('{count} 张', { count: rc.availableCount })
+})
+
+const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
+const nextExpiry = computed(() => availableCredits.value.find(credit => credit.expiresAt !== null && credit.expiresAt > props.now)?.expiresAt ?? null)
+const expiryText = computed(() => {
+  if (nextExpiry.value === null) return ''
+  const date = new Date(nextExpiry.value * 1000).toLocaleString(locale.value, {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  return t(props.state.quota.resetCredits?.availableCount === 1 ? '{date} 到期' : '最早 {date} 到期', { date })
 })
 
 const agGroups = computed(() => props.state.antigravity.groups.map(group => ({
@@ -363,12 +373,9 @@ const refreshing = computed(() => {
 })
 
 const lastUpdatedText = computed(() => {
-  if (refreshing.value) return t('刷新中…')
   const quotaTime = service.value === 'codex' ? props.state.quota.lastSuccess : props.state.antigravity.lastSuccess
-  const usageTime = props.state.usage.scannedAt
-  const latest = [quotaTime, usageTime].filter((v): v is number => v !== null).sort((a, b) => b - a)[0] ?? null
-  if (latest === null) return t('尚未更新')
-  const formatted = new Date(latest * 1000).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (quotaTime === null) return t('尚未更新')
+  const formatted = new Date(quotaTime * 1000).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   return t('更新于 {time}', { time: formatted })
 })
 
@@ -544,14 +551,12 @@ async function togglePin() {
             </div>
           </div>
 
-          <div class="popover-reset-badge">
-            <div class="popover-logo-tile" aria-hidden="true">
-              <span class="service-icon codex-icon" />
-            </div>
-            <div class="popover-reset-meta">
-              <span class="glass-micro">{{ t('重置卡') }}</span>
+          <div class="popover-reset-meta">
+            <div class="popover-kv-row">
+              <span class="glass-sub">{{ t('重置卡') }}</span>
               <strong class="tabular-nums">{{ resetCreditsLabel }}</strong>
             </div>
+            <span v-if="expiryText" class="popover-credit-expiry glass-sub tabular-nums" :data-tone="deadlineTone(nextExpiry, now)">{{ expiryText }}</span>
           </div>
         </section>
 

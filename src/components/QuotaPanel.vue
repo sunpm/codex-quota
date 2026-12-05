@@ -7,7 +7,7 @@ import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AppSnapshot, ChartTimeHover, QuotaSeries } from '@/types'
-import { dailyQuotaUsage, dateText, quotaLabel, startOfDay } from '@/lib/usage'
+import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, quotaLabel, startOfDay } from '@/lib/usage'
 import { openChartRecords, quotaService } from '@/lib/usage-filters'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
@@ -30,12 +30,7 @@ const services = [{ id: 'codex', name: 'Codex' }, { id: 'antigravity', name: 'An
 const period = defineModel<number>('period', { required: true })
 const showCodex = computed(() => quotaService.value === 'all' || quotaService.value === 'codex')
 const showAntigravity = computed(() => quotaService.value === 'antigravity' || (quotaService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
-const availableCredits = computed(() => (props.state.quota.resetCredits?.credits ?? []).filter(credit => credit.status === 'available' && credit.resetType === 'codexRateLimits').sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity)))
-function deadlineTone(deadline: number | null) {
-  if (deadline === null) return undefined
-  const remaining = deadline - props.now
-  return remaining > 86400 ? 'normal' : remaining > 21600 ? 'warning' : remaining > 3600 ? 'urgent' : 'critical'
-}
+const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
 const tone = (used: number) => used >= 100 ? 'exhausted' : used >= 80 ? 'warning' : 'normal'
 const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime() / 1000)
 const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.quota.history)
@@ -163,7 +158,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
               </TooltipRoot></TooltipProvider>
             </div>
             <div class="quota-time-row">
-              <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="deadlineTone(window.resetsAt)" />
+              <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="deadlineTone(window.resetsAt, now)" />
               <span v-if="window.resetsAt" class="muted">{{ t('重置 · {date}', { date: dateText(window.resetsAt) }) }}</span>
             </div>
           </div>
@@ -180,7 +175,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
           <div class="section-heading"><h3>{{ t('重置卡') }}</h3><span>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</span></div>
           <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
             <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>
-            <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
+            <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt, now)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
           </div>
           <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">{{ t('到期明细不完整') }}</p>
         </div>
