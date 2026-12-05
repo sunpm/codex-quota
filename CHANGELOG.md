@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.34.2](https://github.com/sunpm/codex-quota/releases/tag/v0.34.2)
+
+<!-- Release notes generated using configuration in .github/release.yml at 38f2953f2afd8d9532b64e5a28b3b93eb0ffbfda -->
+
+### What's Changed
+#### 更新内容
+* fix(额度): 优先提示手动刷新 Antigravity 额度 by @sunpm in https://github.com/sunpm/codex-quota/pull/82
+* fix(macOS): 居中菜单栏双行额度的缺失占位线 by @sunpm in https://github.com/sunpm/codex-quota/pull/83
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.34.1...v0.34.2
+
 ## [0.34.1](https://github.com/sunpm/codex-quota/releases/tag/v0.34.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at ee6270bc799ff5f9bf752af3959b0be864853606 -->
