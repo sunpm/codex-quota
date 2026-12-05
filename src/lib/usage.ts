@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { UsageRecord, Metric, CostComponent, QuotaSeries } from '@/types'
+import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
@@ -103,6 +103,17 @@ export function metricShare(part: Summary, whole: Summary, metric: Metric) {
   return denominator && (metric === 'tokens' || part.priced) ? metricValue(part, metric) / denominator : null
 }
 export const percent = (value: number | null) => value == null ? '—' : value.toLocaleString(locale.value, numberOptions('rate', value))
+export function availableResetCredits(resetCredits: AppSnapshot['quota']['resetCredits']) {
+  if (!resetCredits?.availableCount || !resetCredits.credits) return []
+  return resetCredits.credits
+    .filter(credit => credit.status === 'available' && credit.resetType === 'codexRateLimits')
+    .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity))
+}
+export function deadlineTone(deadline: number | null, now: number) {
+  if (deadline === null) return undefined
+  const remaining = deadline - now
+  return remaining > 86400 ? 'normal' : remaining > 21600 ? 'warning' : remaining > 3600 ? 'urgent' : 'critical'
+}
 type CountdownPart = { value: number; unit: string; padded?: boolean }
 export function countdown(resetsAt: number | null, now: number): string | CountdownPart[] {
   if (resetsAt == null) return t('重置时间未知')

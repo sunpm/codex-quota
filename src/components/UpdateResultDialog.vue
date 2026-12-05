@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { t } from '@/lib/i18n'
-import { shallowRef, watch } from 'vue'
+import { watch } from 'vue'
 import { useWindowFocus } from '@vueuse/core'
-import type { UpdateState } from '@/types'
-import { execute, manualUpdateCheck, notificationGuideOpen, openExternal, snapshot } from '@/lib/app'
+import { execute, manualUpdateCheck, notificationGuideOpen, openExternal, snapshot, updateResult as result } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import ReleaseNotes from './ReleaseNotes.vue'
 
-const result = shallowRef<UpdateState | null>(null)
 const windowFocused = useWindowFocus()
 let dismissedVersion: string | null = null
 watch(() => snapshot.value.update, update => {

@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { AppSnapshot, NotificationStatus, Settings } from '@/types'
+import type { AppSnapshot, NotificationStatus, Settings, UpdateState } from '@/types'
 import { emptySnapshot, previewSnapshot } from './preview'
 
 export const isDesktop = isTauri()
@@ -18,6 +18,7 @@ if (previewLanguage) initial.settings.language = previewLanguage.value
 export const snapshot = shallowRef<AppSnapshot>(initial)
 export const actionError = shallowRef<string | null>(null)
 export const manualUpdateCheck = shallowRef(false)
+export const updateResult = shallowRef<UpdateState | null>(null)
 export const connected = shallowRef(isPreview)
 export const settings = computed(() => snapshot.value.settings)
 export const notificationStatus = shallowRef<NotificationStatus | null>(null)
@@ -84,7 +85,13 @@ export async function execute(command: string, args?: Record<string, unknown>) {
     return
   }
   if (!isDesktop) { actionError.value = '请在 Codex Quota 桌面应用中操作。'; return }
-  await invoke<DesktopSnapshot>(command, args).then(applySnapshot, error => { actionError.value = String(error) })
+  await invoke<DesktopSnapshot>(command, args).then(applySnapshot, error => {
+    if (command === 'check_update') {
+      snapshot.value = { ...snapshot.value, update: { ...snapshot.value.update, status: 'error', error: String(error) } }
+    } else {
+      actionError.value = String(error)
+    }
+  })
 }
 export async function systemCommand<T = void>(command: string, args?: Record<string, unknown>): Promise<T | undefined> {
   actionError.value = null
@@ -116,9 +123,7 @@ export async function requestNotificationsIfNeeded() {
 
 export async function checkForUpdates() {
   manualUpdateCheck.value = true
-  snapshot.value = { ...snapshot.value, update: { ...snapshot.value.update, status: 'checking' } }
   await execute('check_update')
-  if (actionError.value) manualUpdateCheck.value = false
 }
 export async function cancelUpdate() {
   manualUpdateCheck.value = false
