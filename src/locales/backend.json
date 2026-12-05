@@ -131,7 +131,7 @@
   "Antigravity 报告当前地区不受支持。请在终端用 agy 确认，恢复后重新读取。": "Antigravity reports that your region is unsupported. Check with agy in your terminal, then retry when access is restored.",
   "Antigravity 请求受限，稍后重试。": "Antigravity is rate limiting requests. Try again later.",
   "Antigravity 网络连接失败，请检查网络。": "Antigravity could not connect. Check your network connection.",
-  "Antigravity 需要登录，请在终端运行 agy 登录后重试。": "Antigravity requires sign-in. Sign in with agy in your terminal and try again.",
+  "Antigravity 额度读取失败，已暂停自动刷新。请先刷新，若仍失败，请在终端运行 agy 登录后再次刷新。": "Couldn’t read the Antigravity quota. Auto-refresh is paused. Refresh manually. If that fails, run agy in your terminal to sign in, then refresh again.",
   "剩余额度阈值必须为 1–99 的整数百分比。": "Remaining quota thresholds must be whole percentages from 1 to 99.",
   "刷新间隔必须为 30 秒至 2147483647 秒。": "The refresh interval must be between 30 and 2,147,483,647 seconds.",
   "请至少设置一个提醒时间，提前时间须为正整数分钟。": "Set at least one reminder with a positive whole number of minutes.",

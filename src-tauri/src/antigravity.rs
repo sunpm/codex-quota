@@ -444,7 +444,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
     .any(|marker| text.contains(marker))
     {
         return Some(AntigravityError::new(
-            "Antigravity 需要登录，请在终端运行 agy 登录后重试。",
+            "Antigravity 额度读取失败，已暂停自动刷新。请先刷新，若仍失败，请在终端运行 agy 登录后再次刷新。",
             Login,
         ));
     }
