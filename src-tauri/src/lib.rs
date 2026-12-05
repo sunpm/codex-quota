@@ -486,8 +486,9 @@ pub fn run() {
                     }
                 })?;
             }
-            state.emit(app.handle());
+            // 首次刷新菜单栏前先显示主窗口，避免 macOS 把启动时的隐藏状态当成关窗。
             platform::open_window(app.handle());
+            state.emit(app.handle());
             monitor::start(app.handle().clone());
             Ok(())
         })
