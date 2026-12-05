@@ -2,9 +2,9 @@ use super::{TrayRow, TrayValues, ANTIGRAVITY_ICON, CODEX_ICON, CODEX_TRAY};
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::Bool, AnyThread, MainThreadMarker};
 use objc2_app_kit::{
-    NSAccessibility, NSCellImagePosition, NSFont, NSFontAttributeName,
+    NSAccessibility, NSBezierPath, NSCellImagePosition, NSFont, NSFontAttributeName,
     NSFontDescriptorSymbolicTraits, NSFontWeightMedium, NSFontWeightRegular, NSImage,
-    NSImageScaling, NSStringDrawing,
+    NSImageScaling, NSStringDrawing, NSStringDrawingOptions, NSStringNSExtendedStringDrawing,
 };
 use objc2_foundation::{
     ns_string, NSAttributedString, NSData, NSDictionary, NSPoint, NSRect, NSSize, NSString,
@@ -81,6 +81,16 @@ fn double_image(rows: Vec<TrayRow>) -> Retained<NSImage> {
     let column = unsafe { ns_string!("100%").sizeWithAttributes(Some(&attrs)) }
         .width
         .ceil();
+    let two_digit_width = unsafe { ns_string!("00%").sizeWithAttributes(Some(&attrs)) }.width;
+    let dash_size = unsafe {
+        ns_string!("—").boundingRectWithSize_options_attributes_context(
+            NSSize::ZERO,
+            NSStringDrawingOptions::UsesDeviceMetrics,
+            Some(&attrs),
+            None,
+        )
+    }
+    .size;
     let first = 11.0 + column;
     let second = first + 2.0 + column;
     let size = NSSize::new(second + 4.0, 20.0);
@@ -103,8 +113,16 @@ fn double_image(rows: Vec<TrayRow>) -> Retained<NSImage> {
             };
             match &row.values {
                 TrayValues::Columns([left, right]) => {
-                    draw_text(left, first, false);
-                    draw_text(right, second, false);
+                    for (value, edge) in [(left, first), (right, second)] {
+                        if value == "—" {
+                            // 横线居中于两位数百分比的位置，避免字体基线把它压低。
+                            let x = edge - (two_digit_width + dash_size.width) / 2.0;
+                            let y = center - dash_size.height / 2.0;
+                            NSBezierPath::fillRect(NSRect::new(NSPoint::new(x, y), dash_size));
+                        } else {
+                            draw_text(value, edge, false);
+                        }
+                    }
                 }
                 TrayValues::Single(value) => draw_text(value, (11.0 + second) / 2.0, true),
             }
