@@ -31,11 +31,11 @@ open "/Applications/Codex Quota.app"
 
 ## 第一次查看数据
 
-打开 Codex Quota，在「用量」查看本机已有的 Codex 或 Antigravity 会话记录。查看剩余额度时，前往「设置」，开启所需服务的额度监测。Codex 需要已登录的 Codex CLI。Antigravity 可以选择已同步额度的 IDE、已打开「设置 → 模型」面板的独立桌面 App，或已登录的 Antigravity CLI。
+打开 Codex Quota，在「用量」查看本机已有的 Codex 或 Antigravity 会话记录。查看剩余额度时，前往「设置 → 监测与通知」，开启所需服务的额度监测。Codex 需要已登录的 Codex CLI。Antigravity 可以选择已同步额度的 IDE、已打开「设置 → 模型」面板的独立桌面 App，或已登录的 Antigravity CLI。
 
 ## 更新已有版本
 
-- **跨平台版（0.23 起）** 默认自动检查更新，也可前往「设置 → 软件更新」点击「检查更新」。确认安装后，应用会下载更新并在安装完成后重启。
+- **跨平台版（0.23 起）** 默认自动检查更新，也可前往「设置 → 通用 → 软件更新」点击「检查更新」。确认安装后，应用会下载更新并在安装完成后重启。
 - **旧 Mac 版（Swift / Sparkle）** 需要先按 `⌘Q` 退出应用，再手动安装对应芯片的 DMG。新版沿用原有设置和用量历史，之后可在应用内更新。
 
 如果安装或更新仍未完成，可附上系统版本、安装包名称和错误提示[反馈问题](https://github.com/sunpm/codex-quota/issues)。

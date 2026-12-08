@@ -192,6 +192,10 @@ Antigravity 输入不含缓存、输出已包含思考；这与 Codex 输入拆�
 
 价格按 `service:model` 区分，复用 Rust Decimal；OpenAI / Google / Anthropic 公开文字 Token 单价和自定义价格均按服务匹配。未知模型及未确认的 `trial`、`tiered`、`high`、`-n` 等后缀不自动套价。Antigravity 按公开基准单价作 API 等价估算，不推断订阅扣费、计费档位、地区或工具附加费；原生来源未提供缓存写入时长，有写入计数时费用保持未知。公开价格更新失败保留原目录，自定义价格优先。快照与历史重算沿用现有流程，不新增历史价格版本。
 
+用量首页通过 `usage_cost_buckets` 一次读取筛选范围内的分项费用。前端传入服务、模型、起点和按时间递增的各时段结束时间。结束时间不计入当前时段，按本地日历生成边界，首尾时段裁到当前筛选范围。返回的 `buckets` 与趋势图逐项对应，`total` 是这些时段的分项合计。服务或模型为 `null` 时不限定该项。
+
+对话详情调用 `usage_cost_totals`，一次传入当前线程和筛选范围内的已计价记录 ID。两处汇总都只纳入已计价的记录，复用 `usage_cost_detail` 所用的 `price_record_breakdown` 逐条计算，再用 Decimal 汇总新增输入、输出、缓存命中和缓存写入。长时缓存写入并入缓存写入。没有报告金额的分项省略，已知零金额保留。
+
 ### 上游与版本边界
 
 先阅读 CC Switch #8693、#8914、#8941，再核对当前源码及 MIT 许可证：#8693 已合并，#8914 截至本次复核仍未合并；#8941 已关闭，源码中已有纯索引不遮蔽 transcript 的处理。对照 CodexBar 的本地 SQLite / 时间覆盖说明及 TokenUsageInsights 的原生项目元数据，固定源码与来源声明见 [第三方许可](../THIRD_PARTY_NOTICES.md#antigravity-本地用量)。

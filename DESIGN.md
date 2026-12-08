@@ -1,31 +1,31 @@
 ---
 name: "Codex Quota"
-description: "查看 Codex 与 Antigravity 剩余额度和本地用量的桌面仪表盘。"
+description: "桌面仪表盘，集中查看 Codex 与 Antigravity 的剩余额度、重置时间和本机用量。"
 colors:
   background-light: "#fafafa"
   background-dark: "#18191c"
   foreground-light: "#252629"
   foreground-dark: "#e9eaed"
-  sidebar-light: "#f2f3f4"
-  sidebar-dark: "#131417"
   card-light: "#fff"
   card-dark: "#202125"
   popover-light: "#fff"
   popover-dark: "#27292e"
-  border-light: "#dedfe2"
-  border-dark: "#34363d"
-  input-light: "#d7d9dd"
-  input-dark: "#424650"
-  secondary-light: "#eceef0"
-  secondary-dark: "#2a2c31"
-  muted-light: "#686c72"
-  muted-dark: "#a3a7af"
-  accent-light: "#e6e9ed"
-  accent-dark: "#32353b"
+  sidebar-light: "#f2f3f4"
+  sidebar-dark: "#131417"
   primary-light: "#286fae"
   primary-dark: "#3178b7"
   primary-foreground-light: "#fff"
   primary-foreground-dark: "#fff"
+  secondary-light: "#eceef0"
+  secondary-dark: "#2a2c31"
+  accent-light: "#e6e9ed"
+  accent-dark: "#32353b"
+  muted-light: "#686c72"
+  muted-dark: "#a3a7af"
+  border-light: "#dedfe2"
+  border-dark: "#34363d"
+  input-light: "#d7d9dd"
+  input-dark: "#424650"
   destructive-light: "#bd354b"
   destructive-dark: "#e47786"
   usage-increase-light: "#bd354b"
@@ -54,58 +54,127 @@ colors:
   warning-surface-dark: "#2d2620"
   warning-text-light: "#86531e"
   warning-text-dark: "#e5b983"
+  glass-fg-light: "#151821"
+  glass-fg-dark: "#f1f3f8"
+  glass-muted-light: "rgba(21, 24, 33, 0.62)"
+  glass-muted-dark: "rgba(235, 238, 248, 0.64)"
+  glass-track-light: "rgba(15, 23, 42, 0.11)"
+  glass-track-dark: "rgba(255, 255, 255, 0.14)"
+  glass-control-bg-light: "rgba(15, 23, 42, 0.06)"
+  glass-control-bg-dark: "rgba(255, 255, 255, 0.08)"
+  glass-pill-active-bg-light: "#181a24"
+  glass-pill-active-bg-dark: "#f8fafc"
+  glass-pill-active-fg-light: "#fff"
+  glass-pill-active-fg-dark: "#12141b"
+  glass-quota-normal-light: "#16a34a"
+  glass-quota-normal-dark: "#1ee84e"
+  glass-quota-warning-light: "#d97706"
+  glass-quota-warning-dark: "#f59e0b"
+  glass-quota-exhausted-light: "#dc2626"
+  glass-quota-exhausted-dark: "#f43f5e"
   service-codex: "#3279bd"
   service-antigravity: "#448d86"
-  heatmap-low: "#a3d1ca"
-  heatmap-mid: "#679e94"
-  heatmap-high: "#33786c"
+  heat-1-light: "#bfdbfe"
+  heat-2-light: "#60a5fa"
+  heat-3-light: "#2563eb"
+  heat-4-light: "#1d4ed8"
+  heat-1-dark: "#123b72"
+  heat-2-dark: "#185aa3"
+  heat-3-dark: "#2882e0"
+  heat-4-dark: "#6cc2ff"
+  table-hit-rate: "#00a591"
+  segmented-selection-dark: "#494c54"
+  segmented-focus-dark: "#c8dcff"
   chart-quota-normal: "#647d93"
   chart-quota-warning: "#b87530"
   chart-quota-exhausted: "#c33f53"
+  session-input: "#3386fa"
+  session-output: "#9354fa"
+  session-cached: "#00bba5"
+  session-cache-write: "#ff9d08"
+  session-wait: "#ed3986"
+  session-line-light: "#292c34"
+  session-line-dark: "#f4f4f6"
 typography:
   usage-value:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
-    fontSize: "30px"
+    fontSize: "27px"
     fontWeight: 600
-    lineHeight: 1.15
-    letterSpacing: "-0.025em"
+    lineHeight: 1.1
+    letterSpacing: "-0.5px"
+  overview-ring-value:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+    fontSize: "19px"
+    fontWeight: 600
+    lineHeight: 1.45
+    letterSpacing: "-0.35px"
   quota-value:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
-    fontSize: "22px"
+    fontSize: "30px"
     fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.4px"
+  detail-summary:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+    lineHeight: 1.3
   page-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "18px"
     fontWeight: 600
+    lineHeight: 1.5
     letterSpacing: "-0.2px"
   dialog-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "16px"
     fontWeight: 600
+  ring-value:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+    lineHeight: 1.45
   summary-detail:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "14px"
     fontWeight: 600
+    lineHeight: "20px"
   section-title:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+    fontSize: "14px"
+    fontWeight: 600
+    lineHeight: "22px"
+  navigation:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+    lineHeight: 1.5
+  navigation-selected:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "13px"
     fontWeight: 600
+    lineHeight: 1.5
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "13px"
     fontWeight: 400
+    lineHeight: 1.5
   detail:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "12px"
     fontWeight: 400
+    lineHeight: 1.5
   monospace:
     fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace"
     fontSize: "11px"
     fontWeight: 400
+    lineHeight: 1.5
   caption:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif"
     fontSize: "10px"
     fontWeight: 500
+    lineHeight: "14px"
+    letterSpacing: "0.02em"
 rounded:
   cell: "2px"
   progress: "3px"
@@ -114,13 +183,17 @@ rounded:
   control: "6px"
   selection-track: "7px"
   card: "10px"
+  glass-card: "14px"
+  glass-shell: "18px"
+  pill: "999px"
 spacing:
   tight: "4px"
   related: "8px"
+  analysis: "10px"
   compact: "12px"
   section: "16px"
-  surface: "18px"
-  page: "24px"
+  surface: "14px 16px"
+  page: "18px"
 components:
   button-primary:
     backgroundColor: "{colors.primary-light}"
@@ -154,9 +227,9 @@ components:
     padding: "4px 9px"
   sidebar-item:
     rounded: "{rounded.control}"
-    typography: "{typography.body}"
+    typography: "{typography.navigation}"
     height: "36px"
-    padding: "0 10px"
+    padding: "0 12px"
   segmented:
     backgroundColor: "{colors.secondary-light}"
     rounded: "{rounded.selection-track}"
@@ -182,124 +255,238 @@ components:
     padding: "{spacing.surface}"
   metric-value:
     typography: "{typography.usage-value}"
+  overview-ring:
+    size: "122px"
+    padding: "13px"
+    rounded: "50%"
+    typography: "{typography.overview-ring-value}"
+  overview-fee-strip:
+    height: "14px"
+    rounded: "{rounded.tag}"
+  detail-summary:
+    typography: "{typography.detail-summary}"
+  sidebar-item-selected:
+    backgroundColor: "{colors.primary-light}"
+    textColor: "{colors.primary-foreground-light}"
+    rounded: "{rounded.control}"
+    typography: "{typography.navigation-selected}"
+  segmented-selected:
+    backgroundColor: "{colors.card-light}"
+    textColor: "{colors.foreground-light}"
+    rounded: "{rounded.selection}"
+    height: "22px"
+    padding: "2px 9px"
+  native-select:
+    backgroundColor: "{colors.card-light}"
+    textColor: "{colors.foreground-light}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "3px 30px 3px 10px"
+  quota-track:
+    backgroundColor: "{colors.secondary-light}"
+    rounded: "{rounded.tag}"
+    height: "9px"
+  antigravity-meter-cell:
+    backgroundColor: "{colors.secondary-light}"
+    rounded: "{rounded.cell}"
+    height: "10px"
+  glass-shell:
+    width: "508px"
+    height: "566px"
+    rounded: "{rounded.glass-shell}"
+    textColor: "{colors.glass-fg-light}"
+    padding: "13px 15px 11px"
+  glass-card:
+    rounded: "{rounded.glass-card}"
+    padding: "12px 14px"
+  tray-meter:
+    textColor: "{colors.glass-fg-light}"
+    typography: "{typography.summary-detail}"
+  tray-meter-cell:
+    backgroundColor: "{colors.glass-track-light}"
+    rounded: "{rounded.cell}"
+    height: "10px"
+  tray-service-active:
+    backgroundColor: "{colors.glass-pill-active-bg-light}"
+    textColor: "{colors.glass-pill-active-fg-light}"
+    height: "27px"
+    padding: "0 11px 0 7px"
+    rounded: "{rounded.pill}"
+  session-card:
+    backgroundColor: "{colors.card-light}"
+    rounded: "{rounded.card}"
+    padding: "14px 16px"
+  session-breakdown:
+    size: "100px"
+    padding: "11px"
+    rounded: "50%"
+    typography: "{typography.ring-value}"
+  session-strip:
+    rounded: "{rounded.tag}"
+    height: "15px"
 ---
 
 # Design System: Codex Quota
 
 ## Overview
 
-**Creative North Star: "紧凑的桌面仪表盘"**
+**Creative North Star: "桌面仪表盘 · 一眼看余量，逐层查消耗"**
 
-在 Codex Quota 的桌面主窗口里，开发者既能快速判断还剩多少额度，也能查到哪个模型或项目消耗最多。额度页把剩余比例和重置时间放在同一视线内。用量页先给出总数，再让人沿着趋势、模型和单条记录核对消耗。
+打开悬浮面板，一行就能读完额度窗口、剩余比例和重置时间。回到主窗口，先看总 Tokens、估算费用和缓存命中率。发现某段时间消耗偏高，可以从趋势进入明细，找到对话，再核对其中一条记录的费用。
 
-侧栏和页头提供稳定的位置。最大的字留给读数。期间、单位和数据来源贴近对应数字。控件使用简短中文名称，Codex、Antigravity 和模型名保留原文。
+界面紧凑、克制，便于扫读。最大的字号留给读数，单位、时段和来源紧跟数字。页面切换时，导航和页头留在原位。切换筛选条件时，同一类数字仍在同一列，方便比较。
 
 **Key Characteristics:**
 
-- 用量、明细、额度、设置四个入口共用一个桌面窗口。
-- 跟随系统浅深色，以系统字体和等宽数字呈现密集数据。
-- 颜色分别表达所选项、服务、额度状态和剩余时间。
-- 未知、未定价、过期和真实零值各有对应的显示方式。
+- 用量、明细、额度和设置共用侧栏与页头，菜单栏和托盘提供快速入口。
+- 主窗口用细边框分组，悬浮面板用半透明底色，读数在两处都使用等宽数字。
+- 主窗口的额度条表示剩余，消耗曲线表示已用。倒计时和百分比分开着色。
+- 同一类 Token 在用量首页和对话详情的环图、费用条与堆叠柱中保持同色。
 
 ## Colors
 
-按要回答的问题选色。下表的变量来自桌面主题。浅深值按列内的用途顺序排列。[主题样式](src/style.css)
+主窗口用冷灰区分侧栏、页面和卡片，用选中蓝标出当前选择与主要操作。随主题变化的色值按 `-light` 和 `-dark` 配对。文首的组件配置引用浅色值，深色下使用同名深色值。[主题与控件](src/style.css)
 
-| 用途 | 浅色 | 深色 | 组件与用法 |
-| --- | --- | --- | --- |
-| 当前选项、主要操作（`--primary`） | `#286fae` | `#3178b7` | 侧栏选中行、分段选项和保存按钮用蓝底白字。链接、键盘焦点和缓存命中率进度也用主色。 |
-| 服务识别 | Codex `#3279bd`、Antigravity `#448d86` | 同浅色 | 用量趋势按服务堆叠，切换到单服务时仍用原色。两项服务的公开动态混排时，标签沿用图例色。 |
-| 剩余额度（`--quota-*`） | `#63798c`、`#ae661f`、`#bd354b` | `#96adbf`、`#e5a05b`、`#e47786` | 正常用灰蓝，剩余大于 0% 且不超过 20% 用橙，耗尽用红。百分比和进度条同色，按实际读数判定。 |
-| Codex 重置或到期倒计时（`--deadline-*`） | `#287448`、`#866a08`、`#b45214`、`#bd354b` | `#78c99a`、`#dfc55b`、`#efa063`、`#e47786` | 余时超过 24 小时用绿，6 小时 < 余时 ≤ 24 小时用黄，1 小时 < 余时 ≤ 6 小时用橙，1 小时以内用红。悬浮面板的重置卡到期时间在 24 小时内沿用黄、橙、红三档预警色，其余日期和 Antigravity 的倒计时使用次要文字色。 |
-| 与上期比较（`--usage-increase`、`--usage-decrease`） | `#bd354b`、`#287448` | `#e47786`、`#78c99a` | 消耗增加配红色和加号，减少配绿色和减号。持平用次要文字。上期为零时只给增减量。 |
-| 每日 Tokens | `#a3d1ca` → `#679e94` → `#33786c` | 同浅色 | 热力图的青绿深浅表示数量。无用量和范围外日期均使用当前主题的 `--secondary`，仅范围内日期能打开明细。 |
-| 未定价（`--unpriced`） | `#ab743e` | `#e5a05b` | 费用缺价时配「未定价」文字。读取失败的提示另用 `--warning-surface` 和 `--warning-text`。 |
+### 操作与底色
 
-中性色按层级使用。侧栏、页面、卡片在浅色中依次为冷灰、近白和白色，在深色中依次为近黑和两级深灰。正文用 `--foreground`，时间、单位、图例用次要文字色。表格分隔线用 `--border`，可输入边界用 `--input`。悬停用 `--accent`，选中用 `--primary`。
+- **选中蓝**（`primary`）用于当前导航、保存按钮和开启的开关，实底上用白字。链接、输入光标和焦点也用这一蓝色。主窗口的分段选项用半粗正文标出当前选择，浅色下衬卡片底色，深色下衬 `segmented-selection-dark`。
+- **页面层次**从 `sidebar` 到 `background` 再到 `card` 逐级变亮。正文用 `foreground`，单位、时间和次行说明用 `muted`。普通分隔用 `border`，输入边界用 `input`。
+- **交互状态**用 `secondary` 作轨道和分项的底色，用 `accent` 提示悬停。危险操作用 `destructive`，读取异常用 `warning-surface` 和 `warning-text`，未定价用 `unpriced` 配文字。
+
+### 额度与时间
+
+| 信息 | 着色依据 | 使用位置 |
+| --- | --- | --- |
+| 剩余额度 | 大于 20% 用额度灰蓝，超过 0% 且不高于 20% 用预警橙，耗尽用红。 | 主窗口的百分比和连续条同色。Codex 历史曲线按**已用**比例在 80%、100% 两处分段着色。 |
+| 距离重置或到期 | 超过 24 小时用绿，超过 6 小时至 24 小时用黄，超过 1 小时至 6 小时用橙，1 小时内用红。 | Codex 倒计时使用 `deadline-*`。绝对日期和 Antigravity 倒计时用次要文字色。悬浮面板的重置卡只在 24 小时内着色。 |
+| 悬浮面板余量 | 五格条正常时用面板正文色，预警用警告文字色，耗尽用额度红。 | 预警和耗尽时，右侧重置时间随余量变色。Antigravity 模型列表另用 `glass-quota-*` 的绿、橙、红。 |
+| 用量环比 | 增加用红色和加号，减少用绿色和减号，持平用次要文字色。 | 位于两张概览卡的右上角。上期为零时仅列增减量。 |
+
+**按原始余量判定状态。** 显示的整数只用于阅读。剩余 0.8% 时，文字显示 0%，进度仍保留 0.8% 的宽度，颜色仍为预警橙。
+
+### 服务与分项
+
+用量趋势按服务分组时，以 Codex 蓝、Antigravity 青绿区分服务。单独筛选时保留该服务的颜色。公开重置动态混排时使用同色服务标签，AIHOT 来源标签保持中性。主窗口与悬浮面板的活动图共用四级蓝色表示每日 Token 用量。
+
+对话详情固定使用**输入蓝、输出紫、缓存青、写入橙**。从 Token 环图到估算费用条，再到时间线堆叠柱，四项顺序相同。耗时图用粉色表示等待首字，用紫色表示首字后耗时。时间线折线浅色下近黑、深色下近白，让它跨过不同颜色的柱子时仍可辨认。
 
 ## Typography
 
-界面沿用系统字体栈，macOS 优先系统字体，Windows 优先 Segoe UI 和 Microsoft YaHei。ECharts 使用 `system-ui, sans-serif`。模型名和短 ID 使用等宽字体。金额、百分比、时间与表格数值使用等宽数字，让刷新前后的位数容易对照。
+界面沿用系统字体栈。macOS 优先使用系统字体，Windows 依次使用 Segoe UI、Microsoft YaHei。图表使用 `system-ui, sans-serif`。简体中文和英文共用同一套层级，服务名、模型名和技术标识保留原文。
 
-| 用途 | 字号 / 字重 | 排版 |
+| 读者要找的内容 | 字号与字重 | 排列方式 |
 | --- | --- | --- |
-| 用量概览主读数 | 30px / 600 | 左对齐，行高 1.15。总 Tokens 带千位分隔符。 |
-| 剩余额度 | 22px / 600 | 与窗口名称同一行，靠右。进度条紧随其下。 |
-| 页标题、弹窗标题 | 18px、16px / 600 | 页标题置于固定页头。弹窗标题右侧为关闭按钮留位。 |
-| 分项与明细行内汇总 | 14px / 600 | 主数值高于相邻的 12px 标签，金额和单位保持相邻。 |
-| 正文、分组标题 | 13px / 400、600 | 设置标签和导航使用正文字号，分组标题通过字重区分。 |
-| 表格、紧凑控件、倒计时 | 12px | 数值列右对齐。倒计时的数字用 600 字重，中文单位用常规字重。 |
-| 辅助信息 | 10–11px | 用于短 ID、模型名、版本、图例和次行说明。 |
+| 用量首页的估算费用 | 27px / 600 | 行高 1.1，字距 −0.5px。两卡上下排列时收至 24px。 |
+| 用量首页的 Token 总量 | 19px / 600 | 环心显示缩写，悬停可查完整计数。右侧分项以 15px 显示完整计数，卡底命中率、对话数和记录数用 13px。 |
+| Codex 剩余额度 | 30px / 600 | 百分比靠右，前置「剩余」用 12px。内容宽 < 770px 时，百分比收至 25px。 |
+| 对话估算费用 | 22px / 600 | 费用靠左与计价范围同排。 |
+| 页面与弹窗标题 | 18px、16px / 600 | 页标题靠左，弹窗右上角为关闭按钮留位。 |
+| 明细汇总 | 17px / 600 | 标签在上，数值在下。内容宽 < 860px 时，数值收至 15px。 |
+| 对话环图中心 | 15px / 600 | 环心先放总值，再放口径。 |
+| 主窗口分组标题 | 14px / 600 | 标题与图标居中对齐，图标与文字相隔 7px。 |
+| 侧栏导航 | 13px / 500、600 | 当前页加粗，图标与名称靠左对齐。 |
+| 设置项 | 13px / 400 | 名称靠左，与右侧控件垂直居中。 |
+| 表格、筛选与倒计时 | 12px | 表头用 500。倒计时数字用 600，单位用常规字重。 |
+| 模型、短 ID 与来源 | 10–11px | 模型列与短 ID 使用等宽字体，来源标签沿用系统字体。 |
+
+百分比、金额和倒计时使用 `tabular-nums`，数字列连同表头一起右对齐。额度窗口的剩余百分比向下取整，统计占比保留一位小数，美元金额通常保留两位。小于 0.01 美元的正数最多显示六位，避免把微小费用看作零。[数字格式](src/lib/number-format.ts)
 
 ## Layout
 
-主窗口默认 1140 × 760px，最小 860 × 560px。左侧栏初始宽 168px，可拖动分隔线或按左右方向键调至 300px。导航在顶部，用户选定的今日指标固定在底部。右侧页头高 56px，标题居左，页面级操作居右。[窗口配置](src-tauri/tauri.conf.json) · [窗口与导航](src/App.vue)
+[主窗口](src-tauri/tauri.conf.json)默认 1140 × 760px，最小 860 × 560px。[侧栏](src/App.vue)宽 168–300px，拖动分隔线调整，左右方向键每次调整 8px。四个导航入口位于顶部，用户选定的今日指标靠底。右侧页头左放标题，右放页面操作。
 
-| 尺寸条件 | 布局变化 |
-| --- | --- |
-| 常规窗口 | 页面内边距 24px。概览区块间距 18px，三张汇总卡间距 12px，Tokens 卡最宽。额度和设置分组间距 16px。 |
-| **窗口**宽 ≤ 960px | 页头水平内边距、内容内边距收至 18px。筛选项更紧凑。汇总表隐藏次要列。 |
-| **概览内容区**宽 ≤ 780px | Tokens 卡独占首行，四项构成移到总量右侧。估算费用和缓存命中率并排在下一行。拖宽侧栏也能触发。 |
-| **概览表格容器**宽 ≤ 800px | 模型表压缩水平内边距和数值列宽，保留 Tokens 与费用两列占比。 |
-| **视口**宽 ≤ 820px | 额度窗口改为一列。这条样式断点低于桌面主窗口允许的最小宽度。 |
+| 场景 | 常规布局 | 空间收窄时 |
+| --- | --- | --- |
+| 主窗口各页 | 页头高 52px，左右各留 18px。卡片内边距为 14px 16px，区块相隔 12px。 | 窗口宽 ≤ 960px 时，页头高 48px，两侧各留 14px，区块相隔 10px。 |
+| 用量与明细 | 标题旁放日志来源和日期范围，刷新入口靠右。首页按概览、趋势、消耗排行和 Token 活动排列。明细的筛选、五项汇总和分页留在表格外，表体占用剩余高度。 | 内容宽 < 860px 时，服务选项收为图标，汇总项间距从 10px 收至 4px。 |
+| 用量概览 | Token 统计与估算费用按 1.05 ∶ 1 并排，相隔 12px。默认窗口首屏可读完两卡和趋势。 | 内容宽 < 860px 时，环图直径从 122px 收至 106px。内容宽 < 800px 时，Token 统计在上，估算费用在下，相隔 10px。 |
+| 消耗排行与明细汇总表 | 表头固定，首页排行表体最高 420px。悬停、聚焦或选中时突出整行。 | 内容宽 < 860px 时收窄数字列，隐藏项目目录或对话最近用量。表格最小宽度 648px，空间不足时在表内横向滚动。 |
+| Codex 额度 | 额度窗口与趋势各分两列，列间距分别为 30px 和 24px，行间距 18px。奇数个窗口的末项跨两列。 | 内容宽 < 770px 时，两组列间距分别收至 18px 和 12px。内容宽 < 625px 时均改为单列。 |
+| 对话详情 | 弹窗宽度上限 1180px，四边至少留 24px。标题、线程选择和底部操作留在视野内，中间内容滚动。 | 分析区宽 < 1000px 时，费用分项由四列变两列。环图旁的分项始终两列。 |
 
-概览随页面纵向滚动，汇总表在 420px 高度内滚动。明细页让筛选、行内汇总和分页各占所需高度，把剩余空间交给表格。表头保持可见。长名称列可收窄，数字列保留可读宽度，空间不足时横向滚动。额度窗口通常两列并排，奇数个窗口的末项占满一行。
+拖宽侧栏也会触发内容重排。对话详情里，记录表接在图表和会话信息之后，表体最高 310px。
+
+[悬浮面板](src-tauri/src/platform.rs)为 508 × 566px。外壳上、左右、下分别留 13、15、11px，各区相隔 10px。顶部两张卡高 168px，按 1.56 ∶ 1 分配给余量和账户或模型。下方依次是近期费用、Token 活动和刷新时间。模型列表纵向滚动，活动图横向滚动。
 
 ## Elevation & Depth
 
-内容卡用一层细边框和底色划分区域。卡片底部的 Token 分项和费用口径用一层淡底衬托。常规按钮的 outline 样式和文本输入保留 `shadow-xs`，原生选择框保持平面。本机日志的范围提示使用细边框。多选和间隔编辑使用 `shadow-md` 浮层。对话框使用 `shadow-lg` 与黑色遮罩。深色浮层（`#27292e`）比卡片（`#202125`）略亮。
+**主窗口。** 静态卡片用底色和 1px 边框分组。用量概览卡底部沿用卡片底色，以细线隔开分项与汇总信息。描边按钮和常规文本框保留轻微底影，原生选择框保持平面。
+
+**悬浮面板。** 半透明外壳对背后内容做 28px 模糊、145% 饱和度处理。浅色卡片透白，深色卡片由上到下略微加深，两者都用内侧高光勾出上缘。服务选中项用明暗反转的实底。面板内的文字、轨道和控件使用独立的 `glass-*` 色值。
+
+**提示、浮层与弹窗。** 统计范围提示靠近触发点，宽度不超过 280px。多选和间隔编辑使用带中等阴影的 Popover。定价、费用明细和确认使用带大阴影的 Dialog，背后铺 80% 黑色遮罩。常规弹窗使用浮层底色，对话分析使用页面底色衬托各张卡片。
 
 ## Shapes
 
-按钮、输入框和导航项采用 6px 圆角。分段选择器的轨道为 7px，内侧选中块为 5px，四周留 3px。卡片与对话框为 10px。占比横条末端为 2px，额度进度条为 3px。短条仍能分辨起止位置。
+| 元素 | 圆角和边界 |
+| --- | --- |
+| 占比条、图例色块、五格额度条 | 2px 圆角。Codex 连续额度条高 9px，圆角 4px。 |
+| 来源标签、耗时条、费用条 | 4px 圆角。相邻色段无间隔，只裁切整条的外沿。 |
+| 按钮、输入框、导航项 | 6px 圆角。分段选择器外轨 7px，内块 5px，四周各留 3px。 |
+| 内容卡与弹窗 | 10px 圆角。表格在外框内滚动，表头和行分隔线延伸至边缘。 |
+| 悬浮面板 | 外壳 18px，内卡 14px。服务与活动视图使用胶囊形按钮，固定、收起、刷新和设置使用直径 26px 的圆按钮。 |
 
-键盘焦点用 2px 内侧描边。普通控件用主色，主色选中项用白色。输入框同时改变边框色。聚焦前后保持相同的高度与间距，分段选项的焦点绘制在滑动高亮之上。
+键盘焦点使用 2px 内描边。普通控件向内收 2px，输入框同步改变边框色。当前导航项使用白色焦点，主窗口分段选项选中时使用蓝色焦点，深色下改用浅蓝色。搜索框聚焦时整组描边，分段选项的焦点始终覆盖在滑动高亮之上，邻近控件保持原位。
 
 ## Components
 
-### 执行动作与选择范围
+### 导航、按钮与表单
 
-| 用途 | 控件 | 状态与尺寸 |
-| --- | --- | --- |
-| 保存、完成 | 默认按钮 | 主色底，常规高度 32px。紧凑操作行可用 28px。禁用时降低不透明度。 |
-| 刷新、管理定价 | outline 按钮 | 工具栏使用 28px 小按钮和 14px 图标。刷新中显示进行中的动作，并暂时禁用入口。 |
-| 返回图表、行内编辑 | ghost 按钮 | 默认透明，悬停显示底色。纯图标入口保留可访问名称。 |
-| 清除历史 | destructive 按钮 | 确认弹窗写明所选服务和清除范围，最终确认使用危险色。 |
-| 服务、期间和趋势指标 | 单选分段 | 原生 radio 负责键盘选择，蓝色选中块跟随选项。额度趋势的「24 小时」「7 天」等宽。 |
-| 模型、日期时间、数值 | 原生选择框和输入框 | 工具栏为 28px，编辑字段为 32px。自定义期间有「开始」「结束」两个日期时间字段。错误文字紧贴字段组。 |
-| 开关、依赖设置和多选 | Switch、Popover、Checkbox | 设置名在左，控件在右。子项以左细线和 16px 缩进关联主开关，停用时整组淡化。多选入口直接显示所选名称。空选显示「不显示」。 |
+控件沿用桌面操作习惯。优先用已有的 [shadcn-vue 组件](src/components/ui)和原生输入。工具栏常用 28px 高度与 12px 文字，常规编辑和确认用 32px 高度与 13px 文字，两者行高均为 20px。
 
-侧栏选中项高至少 36px，图标和文字相距 10px。普通行悬停出现底色，当前页使用主色底和半粗白字。设置与前三个数据入口间隔 12px。[滑动选择](src/components/SlidingSelection.vue) · [设置](src/components/SettingsPanel.vue)
+| 场景 | 形态与操作 |
+| --- | --- |
+| 导航 | 顶部 58px 高的区域放 28px 应用图标和 Codex Quota。导航行高至少 36px，相隔 4px，17px 图标与名称相隔 11px。当前页蓝底白字，悬停时未选中行显示淡底。「设置」与三个数据入口额外隔开 12px。底部今日指标跟随用量服务筛选，数值靠右。 |
+| 主要与危险操作 | 「保存」「完成」使用实底主按钮。清除历史先在弹窗中写明服务和范围，最终确认用危险色。实底按钮悬停时底色为 90% 不透明度，禁用时整个按钮淡化。 |
+| 工具栏与行内操作 | 刷新和管理定价用小号描边按钮，图标 14px。行内编辑和返回用透明按钮，悬停时显底色。只显示图标时保留可访问名称。 |
+| 互斥选择 | 服务、期间、趋势、明细视图和设置分组共用 28px 高的[分段选择器](src/components/SlidingSelection.vue)，选中块高 22px。原生单选项支持方向键切换，选中块移动时各项宽度保持稳定。 |
+| 表单 | 模型用原生选择框，自定义期间保留开始、结束两个日期时间字段。错误文字紧贴对应字段组。数值输入保留步进操作。 |
+| [设置](src/components/SettingsPanel.vue) | 页头分「通用」「监测与通知」「用量与定价」三组。卡内各行用细线分隔。提醒时间和阈值在对应开关下方用淡底展开，内边距为 6px 12px。停用时整组转灰并降至 45% 不透明度。多选入口列出已选名称，空选显示「不显示」。 |
 
-### 查看用量与核对记录
+### 额度窗口与系统入口
 
-- **用量卡。** 三项主读数为总 Tokens、估算费用和缓存命中率。Token 构成、上期范围、对话数与记录数放在各自卡片底部。已知零值直接显示，缺失计数用「—」，无定价的费用用「未定价」。明细页将同类指标收为行内汇总。
-- **趋势与热力图。** 用量趋势高 210px，一次显示 Tokens 或费用。悬停读数列出两项指标并突出当前指标。未定价时段保留缺价信息。「今天」标出当前时刻，未来仅留时间轴。热力图至少铺满 53 周，始终按每日 Tokens 着色。点击有效时段进入逐条记录，「返回图表」恢复原来的范围。
-- **占比。** 模型表将 Tokens 和费用占比并列放在各自的右对齐列。26px 高的单元格底条从左向右填充，主色以 29% 不透明度铺在等宽百分比后方。项目和对话则使用 4px 横条，数值在条外右侧。两者都按当前筛选的全部汇总项计算，真实零占比保留为 0.0%，分母为零或费用未知时显示「—」。
-- **逐条明细。** 表头提供排序，表尾提供每页 20 / 50 / 100 条、翻页和页码跳转。可选列入口放在记录表旁。点记录时间打开费用拆分，金额列右对齐、合计在底部。分组详情中的二级弹窗只响应最上层的 Esc，关闭后焦点回到入口。
+页头可切换全部服务、[Codex](src/components/QuotaPanel.vue) 或 [Antigravity](src/components/AntigravityPanel.vue)。每张服务卡右上角显示时间和刷新入口。Antigravity IDE 显示上次观察到变化的时间，其他来源显示上次成功读取时间。读取失败时保留上次读数和时间，标明过期。
 
-[用量与汇总表](src/components/UsagePanel.vue) · [逐条记录](src/components/UsageRecordTable.vue) · [分页](src/components/TablePagination.vue)
+Codex 左侧列窗口名与今日已用，右侧列剩余百分比。连续条按实际余量填充，条下左侧放倒计时，右侧放绝对重置时间。超过七天只列日期和时间，归零后显示「等待实际重置」。周额度可计算均匀进度时，用细竖线标出预期位置，在下方常显「均匀应剩」和百分比。悬停或聚焦刻度可比较周期进度与已用比例。卡底按可用数据列出 Credits 余额、个人支出限额与重置卡，可展开查看各卡到期时间。
 
-### 判断额度与读取状态
+Codex 额度消耗趋势可切换 24 小时和 7 天。每幅图高 128px，标题旁显示已用比例，悬停可查对应时间的采样。重置或缺少连续采样时断开，点击上升区段查看同期本机记录。
 
-每项服务各有刷新入口、读取状态和上次成功时间。窗口名称和剩余百分比在第一行，6px 的进度条表示剩余量。Codex 的「今日已用」紧跟窗口名称。7 天额度条用细线标出均匀使用进度，「均匀应剩」与百分比常驻刻度下方。悬停或聚焦时提示额度用得快慢，并列出周期已过和周额度已用的比例。额度条下方分别放相对时间和绝对重置日期。趋势折线画已用比例，按采样时的状态分色，遇到采样中断就断开。超过七天只列绝对日期，七天内按余时显示天与小时、小时与分钟或分秒。重置倒计时归零时显示「等待实际重置」。
+Antigravity 表格按模型或模型分组列出窗口、剩余、倒计时与重置时间。每行的五格条高 10px，格间距 3px，按实际余量连续填充，右侧以 14px 数字显示百分比。窗口按来源标为 5h、7d 或「额度」。未知值显示「未知」，来源明确禁用时显示「未启用」，两者都省略五格条。
 
-Antigravity 按来源返回的分组、模型与窗口排列。只报告一个窗口时占满可用列。未知额度显示「未知」，服务禁用的额度显示「未启用」。读取失败时保留上次成功的数值、时间，并提示过期。AIHOT 公开重置动态单列来源和适用服务。[Codex 额度](src/components/QuotaPanel.vue) · [Antigravity 额度](src/components/AntigravityPanel.vue)
+[悬浮面板](src/components/TrayPopover.vue)将窗口、五格条、百分比和重置时间排成一行，后两列分别宽 42px 和 78px，均靠右。优先按 5h、7d 排列。每格高 10px，相隔 3px，代表 20% 额度。例如剩余 72% 时，前三格填满，第四格填 60%。悬停在重置时间上可查完整日期。仅有个人支出限额时，额度条延伸到标签列。Antigravity 每种窗口取已启用模型的最低已知值，未标窗口的读数另起一行。
 
-macOS 菜单栏使用一个点击区域。双行时 Codex 在上、Antigravity 在下，9 pt 单色品牌图标与系统 Medium 等宽数字按字面高度居中。左列为 5 小时额度，右列为周额度，分别按 `100%` 的宽度预留并右对齐。缺少读数显示「—」，无窗口类型的单个读数跨列居中。双行右侧为读取失败的「!」预留位置。单行使用 16 pt 图标和系统菜单栏字号，按实际读数排版，两个读数之间留一个空格，读取失败时在末尾显示「!」。图标和文字跟随系统着色，菜单栏读数直接更新。
+[macOS 菜单栏](src-tauri/src/platform/macos_tray.rs)共用一个入口。双行模式上方为 Codex，下方为 Antigravity。9pt 单色图标配 9pt 等宽数字，两列各预留 `100%` 的宽度，依次放 5 小时和周额度。单行模式使用 16pt 图标和系统菜单栏字号。缺值用「—」，读取失败标「!」。[Windows 托盘](docs/quota/README.md#菜单栏与系统托盘)按服务分设图标，悬停查看模型和重置时间。
 
-Windows 托盘按服务显示独立图标。悬停提示给出窗口、对应模型和重置时间。快捷菜单按服务分组，窗口名称、剩余比例和倒计时同排，保留进度条，公共操作排在最后。[系统入口](docs/quota/README.md#菜单栏与系统托盘)
+### 用量、趋势与表格
 
-### 浮层、键盘与动效
+[用量概览](src/components/UsageSummary.vue)的环图、费用条和分类趋势沿用对话详情的新增输入蓝、输出紫、缓存命中青、缓存写入橙。Token 卡底部列出缓存命中率、对话数与记录数。费用卡在总额下方用 14px 高的色条和两列分项展示已计价费用的构成，底部列出 API 等价估算口径和已计价条数。全部缺价时显示「未定价」，合计为零时省略色条。
 
-统计范围说明可通过悬停或聚焦打开。Popover 贴近触发控件，用于多选或少量字段编辑。涉及确认、定价或费用明细时使用 Dialog。费用明细最宽 760px，定价最宽 820px。长表与字段区自行滚动，底部操作保持可达。
+- **[用量趋势](src/components/UsageOverview.vue)。** 图高 168px。左轴堆叠柱显示 Tokens 或费用，可按服务或分类分组。右轴折线显示缓存命中率，缺值处断开，点击图例可隐藏。悬停或用左右键可核对时段总量、费用和分项。「今天」的柱子与可选范围止于当前时刻。点击或按回车进入该时段明细，返回时恢复原筛选。
+- **[消耗排行](src/components/UsagePanel.vue)。** 模型表并列 Tokens 占比、费用占比和缓存命中率。项目与对话表保留当前指标的占比和命中率。三种百分比依次用蓝、灰蓝、青绿衬底，填充色不透明度为 29%，条高 26px，数字靠右。占比分母取筛选范围内的全部汇总项，命中率按各行的全部输入计算。零占比显示 0.0%，分母为零或费用未知时显示「—」。明细的对话和项目汇总表沿用同样的占比背景。
+- **[Token 活动](src/components/UsageActivity.vue)。** 按周排列截至今天的 53 周，沿用服务和模型筛选，独立于上方日期范围。悬停或聚焦时，标题旁显示日期、Tokens 和费用。左右键跨周，上下键逐日移动，选择日期进入当天明细。内容宽 < 700px 时，格间距从 3px 收至 2px。
+- **明细汇总。** 按总 Tokens、估算费用、缓存命中率、对话数、记录数排列五列，列间用细线分隔。搜索时同步汇总匹配结果。表格工具栏左侧切换记录、对话与项目，右侧放搜索框。按记录查看时还可选列和导出 CSV。
+- **[逐条记录](src/components/UsageRecordTable.vue)。** 明细页横向滚动时固定最左侧的时间列。表头标明排序方向，列宽可拖动或用左右键调整。悬停或聚焦时突出整行，点击记录或激活时间按钮进入单条费用明细。表尾提供每页 20、50 或 100 条、翻页和页码跳转。
 
-侧栏和分段选择器的高亮滑动为 160ms ease-out。图表入场为 220ms，概览主读数与剩余额度的数字滚动为 240ms ease-out。表格、倒计时及辅助读数直接更新。关闭应用动画或启用系统减少动态效果时，直接呈现相应终态。[图表](src/components/Chart.vue) · [数字读数](src/components/AnimatedNumber.vue)
+### 对话分析
+
+[对话详情](src/components/UsageDetailDialog.vue)沿用当前时间和模型筛选。有子线程时在标题旁放对话选择框，切换后图表和记录表一起更新。分析卡相隔 10px，内边距为 14px 16px。
+
+1. **[Token 构成](src/components/SessionBreakdown.vue)** 在左侧 112px 宽的区域放直径 100px、环宽 11px 的环图。右边两列先列色块、名称和百分比，再列完整计数。分项占比以已知总量为分母，缓存命中率以全部输入为分母。
+2. **[耗时](src/components/SessionAnalysis.vue)** 只纳入同时有响应耗时和首字时间的记录。环图下方的 15px 色条按响应时长分配宽度，略去请求间的空档。点选一段后，底部 3px 实线标记当前记录。没有可计时记录时省略整张卡。
+3. **估算费用** 将金额与已计价条数放在同一行。分项按已计价金额分配条宽，各自列出金额和占比。所有记录都缺价时显示「未定价」，已知合计为零时省略比例条。
+4. **[用量时间线](src/components/SessionTimeline.vue)** 每根堆叠柱对应一条记录。左轴读 Tokens，右轴折线可切换耗时、吞吐率和缓存命中率。默认选中最新记录，竖虚线标明位置。点击柱子或耗时色段同步选择，也可在下方记录区用左右方向键逐条查看。「费用明细」打开单条计价，关闭后焦点回到入口。
+
+### 浮层与动效
+
+小范围选择和编辑贴近触发控件展开。多选面板宽 195px，刷新间隔编辑宽 235px。单条费用明细最宽 760px，定价弹窗最宽 820px。长内容在弹窗内滚动，底部操作靠右。Esc 逐层关闭。
+
+[滑动高亮](src/components/SlidingSelection.vue)用 160ms 缓出。[主读数](src/components/AnimatedNumber.vue)、费用条、表格百分比与 Antigravity 五格条的填充宽度用 240ms 缓出。[用量与额度趋势](src/components/Chart.vue)入场用 220ms。表格文字、倒计时、主窗口活动图和对话时间线直接更新。关闭应用动画或系统要求减少动态效果时，主读数和趋势图直接呈现终态。
 
 ## Do's and Don'ts
 
-- **Do** 让数字与其单位、时段和来源靠近。紧凑显示的计数提供查看完整值的入口。
-- **Do** 使用当前主题和控件已有的尺寸、变体，保留原生选择、键盘操作与内侧焦点。
-- **Do** 用文字、符号或图例与颜色共同表达服务、状态和变化。
-- **Don't** 用 0% 或满格进度条填补未知额度，将缺失定价显示为免费，或将过期快照显示为刚刚读取。
-- **Don't** 为解释布局重复写标题、提示或状态标签。保留能帮助用户选择、核对或处理错误的文字。
+- **Do** 把单位、时段和来源放在对应读数旁。用「已知用量」「已计价」和「≈」说明统计范围与估算值。
+- **Do** 给颜色配上名称、符号或刻度，让用户能从图表核对到具体记录。
+- **Do** 保留原生键盘操作。聚焦、选中和刷新时，控件边界与相邻文字保持对齐。
+- **Don't** 用零或满格填补未知额度，把缺价显示为免费，或把上次成功的读数标成刚刚更新。
+- **Don't** 把服务识别色用作余量预警，或把重置倒计时归零当作额度恢复。
+- **Don't** 重复解释布局。保留字段名、控件名称、数据口径和能帮助用户处理问题的提示。
