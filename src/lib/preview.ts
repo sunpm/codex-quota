@@ -1,5 +1,5 @@
 import type { Message } from './i18n'
-import type { AppSnapshot, CostBreakdown, UsageRecord, UsageTokens } from '@/types'
+import type { AppSnapshot, CostBreakdown, SessionCosts, UsageRecord, UsageTokens } from '@/types'
 import officialPrices from '../../crates/quota-core/src/official-pricing.json'
 import { version } from '../../package.json'
 const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail: CostBreakdown }[] = [
@@ -47,6 +47,18 @@ export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
     { kind: 'cacheWrite', tokens: 0, rate: null, amount: '0' },
     { kind: 'cacheWriteLong', tokens: 0, rate: null, amount: '0' },
   ] }
+}
+export function previewSessionCosts(records: UsageRecord[]): SessionCosts {
+  const totals: SessionCosts = {}
+  for (const record of records) {
+    if (record.cost === null) continue
+    for (const part of previewCostBreakdown(record).components) {
+      const kind = part.kind === 'cacheWriteLong' ? 'cacheWrite' : part.kind
+      if (part.amount === null || (kind === 'cacheWrite' && !record.tokens.cacheWriteReported && !record.tokens.cacheWrite)) continue
+      totals[kind] = String(Number(totals[kind] ?? 0) + Number(part.amount))
+    }
+  }
+  return totals
 }
 export function emptySnapshot(): AppSnapshot {
   return {

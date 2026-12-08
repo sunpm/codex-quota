@@ -15,6 +15,7 @@ mod upgrade;
 
 use monitor::{controller, Controller, UsageRead};
 use state::{AppSnapshot, Settings};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "macos"))]
@@ -41,6 +42,73 @@ fn usage_cost_detail(app: AppHandle, record_id: String) -> Result<quota_core::Co
     let record = store.usage_details.records.iter().find(|record| record.id == record_id)
         .ok_or("这条用量记录已不在当前历史中，请刷新后重试。")?;
     Ok(quota_core::price_record_breakdown(record, &store.saved.prices()))
+}
+
+type CostTotals = BTreeMap<&'static str, quota_core::Decimal>;
+
+fn add_costs(totals: &mut CostTotals, breakdown: quota_core::CostBreakdown) {
+    for part in breakdown.components {
+        if let Some(amount) = part.amount {
+            let kind = if part.kind == "cacheWriteLong" { "cacheWrite" } else { part.kind };
+            *totals.entry(kind).or_default() += amount;
+        }
+    }
+}
+
+#[tauri::command]
+async fn usage_cost_totals(app: AppHandle, record_ids: HashSet<String>) -> CostTotals {
+    let state = controller(&app);
+    let store = state.store.lock().unwrap();
+    let prices = store.saved.prices();
+    let mut totals = BTreeMap::new();
+    for record in &store.usage_details.records {
+        if record.cost.is_none() || !record_ids.contains(&record.id) {
+            continue;
+        }
+        add_costs(&mut totals, quota_core::price_record_breakdown(record, &prices));
+    }
+    totals
+}
+
+#[derive(serde::Serialize)]
+struct UsageCosts {
+    total: CostTotals,
+    buckets: Vec<CostTotals>,
+}
+
+#[tauri::command]
+async fn usage_cost_buckets(
+    app: AppHandle,
+    service: Option<String>,
+    model: Option<String>,
+    from: f64,
+    ends: Vec<f64>,
+) -> UsageCosts {
+    let state = controller(&app);
+    let store = state.store.lock().unwrap();
+    let prices = store.saved.prices();
+    let mut buckets = vec![CostTotals::new(); ends.len()];
+    for record in &store.usage_details.records {
+        if record.cost.is_none()
+            || record.date < from
+            || service.as_ref().is_some_and(|s| s != &record.service)
+            || model.as_ref().is_some_and(|m| m != &record.model)
+        {
+            continue;
+        }
+        // Use the chart's local-time boundaries, including partial hours and DST days.
+        let index = ends.partition_point(|end| *end <= record.date);
+        if let Some(bucket) = buckets.get_mut(index) {
+            add_costs(bucket, quota_core::price_record_breakdown(record, &prices));
+        }
+    }
+    let mut total = CostTotals::new();
+    for bucket in &buckets {
+        for (&kind, &amount) in bucket {
+            *total.entry(kind).or_default() += amount;
+        }
+    }
+    UsageCosts { total, buckets }
 }
 
 #[tauri::command]
@@ -414,6 +482,8 @@ pub fn run() {
             get_snapshot,
             get_usage_details,
             usage_cost_detail,
+            usage_cost_totals,
+            usage_cost_buckets,
             usage_export::save_usage_csv,
             import_antigravity_folder,
             refresh_quota,
