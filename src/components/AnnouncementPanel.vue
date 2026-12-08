@@ -68,7 +68,6 @@ function status(item: MergedItem) {
       <div class="service-title-group">
         <template v-if="activeService === 'all'">
           <h2>{{ t('公开重置动态') }}</h2>
-          <span class="brand-meta-tag">AIHOT</span>
         </template>
         <template v-else>
           <span v-if="activeService === 'Codex'" class="service-icon codex-icon" aria-hidden="true" />
@@ -90,7 +89,7 @@ function status(item: MergedItem) {
         <span>{{ status({ service: itemService, event, post }) }}</span>
       </div>
       <p v-if="event.presentation?.scopeLabel" class="muted">{{ t('适用范围 · {scope}', { scope: event.presentation.scopeLabel }) }}</p><p v-if="post">{{ post.text }}</p>
-      <div class="announcement-footer"><span v-if="post">{{ t('原帖 · {date}', { date: dateText(post.publishedAt) }) }}</span><button v-if="post" class="text-link" @click="openExternal(post.url)">{{ t('查看原帖') }} <ArrowUpRight :size="13" /></button></div>
+      <div class="announcement-footer"><span v-if="!post">{{ dateText(event.updatedAt) }}</span><span v-if="post">{{ t('原帖 · {date}', { date: dateText(post.publishedAt) }) }}</span><button v-if="post" class="text-link" @click="openExternal(post.url)">{{ t('查看原帖') }} <ArrowUpRight :size="13" /></button></div>
       <p v-if="event.status === 'announced' && event.schedule" class="muted">{{ t('预告 · {time}', { time: event.schedule.label }) }}</p><p v-else-if="event.status === 'announced' && event.estimate" class="muted">{{ t('AIHOT 估计 · {time}', { time: event.estimate.label }) }}</p>
     </article>
   </section>

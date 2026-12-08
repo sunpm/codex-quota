@@ -49,7 +49,7 @@ Codex 额度监测复用官方 CLI 登录态。Antigravity 监测默认关闭，
 1. **准备所需 CLI**：Codex 按 [官方指南](https://learn.chatgpt.com/docs/codex/cli) 安装并在终端登录。仅在选择 Antigravity CLI 额度来源时，需要安装[官方 CLI](https://github.com/google-antigravity/antigravity-cli) 并运行 `agy` 登录。
 2. **下载安装包**：在 [最新发行版](https://github.com/sunpm/codex-quota/releases/latest) 选择对应系统和芯片的安装包。Mac 芯片类型可在“关于本机”中查看；功能与平台以该版本说明为准。
 3. **安装应用**：macOS 打开 DMG，将 **Codex Quota** 拖入“应用程序”；Windows 运行安装器，按提示完成安装。
-4. **开始使用**：打开 Codex Quota 查看用量，在“设置”中按需开启 Codex / Antigravity 监测、菜单栏 / 托盘与通知。
+4. **开始使用**：打开 Codex Quota 查看用量，在“设置 → 监测与通知”开启需要的服务和提醒，在“设置 → 通用”选择菜单栏或托盘的显示内容。
 
 Antigravity IDE 和独立桌面 App 来源均可手动或定时读取，无需安装 `agy`。独立 App 的额度面板关闭后，本次运行保留最后一次面板读数。更多条件见[使用说明](docs/quota/README.md#antigravity-额度)，实际验收结果与未验收平台见[开发说明](docs/development.md)。
 

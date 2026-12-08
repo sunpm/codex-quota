@@ -41,6 +41,8 @@ export interface UsageRecord {
   estimatedDuration?: number | null; estimatedFirstToken?: number | null; cost: string | null
 }
 export interface CostComponent { kind: 'input' | 'output' | 'cached' | 'cacheWrite' | 'cacheWriteLong'; tokens: number; rate: string | null; amount: string | null }
+export type SessionTokenKind = Exclude<CostComponent['kind'], 'cacheWriteLong'>
+export type SessionCosts = Partial<Record<SessionTokenKind, string>>
 export interface CostBreakdown {
   unpricedReason: 'unknownModel' | 'missingTokens' | 'unknownCacheDuration' | 'unsupportedTier' | 'missingRates' | 'missingLongContextRates' | 'missingMultiplier' | null
   pricingModel: string | null; longContext: boolean; contextThreshold: number | null

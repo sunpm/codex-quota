@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries } from '@/types'
+import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries, SessionCosts, SessionTokenKind } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
@@ -15,6 +15,15 @@ export function reportedTokenCount(record: UsageRecord, kind: CostComponent['kin
   return reported ? record.tokens[kind] : null
 }
 export const tokenCount = (record: UsageRecord) => record.tokens.input + record.tokens.output + record.tokens.cached + record.tokens.cacheWrite
+export function outputSpeed(record: UsageRecord) {
+  const duration = record.estimatedDuration
+  return duration != null && duration >= 1 && (reportedTokenCount(record, 'output') ?? 0) >= 200
+    ? record.tokens.output / duration : null
+}
+export function cacheHitRate(tokens: Pick<UsageRecord['tokens'], 'input' | 'cached' | 'cacheWrite'>) {
+  const incoming = tokens.input + tokens.cached + tokens.cacheWrite
+  return incoming ? tokens.cached / incoming : null
+}
 export const shortTokens = (value: number) => value.toLocaleString(locale.value, numberOptions('tokens', value))
 export const dateText = (seconds: number | null | undefined, full = false) => seconds == null ? '—' : new Date(seconds * 1000).toLocaleString(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...(full ? { year: 'numeric', second: '2-digit' } : {}) })
 export const dayKey = (date: Date) => formatDate(date, 'YYYY-MM-DD')
@@ -61,9 +70,33 @@ export function summarize(records: UsageRecord[]): Summary {
   result.sessions = sessions.size
   result.unpriced = result.count - result.priced
   result.tokens = result.input + result.output + result.cached + result.cacheWrite
-  const incoming = result.input + result.cached + result.cacheWrite
-  result.hitRate = incoming && !result.incomplete ? result.cached / incoming : null
+  result.hitRate = result.incomplete ? null : cacheHitRate(result)
   return result
+}
+export function tokenCategories() {
+  return [
+    { kind: 'input', label: t('新增输入'), color: '#3386fa' },
+    { kind: 'output', label: t('输出'), color: '#9354fa' },
+    { kind: 'cached', label: t('缓存命中'), color: '#00bba5' },
+    { kind: 'cacheWrite', label: t('缓存写入'), color: '#ff9d08' },
+  ] as const
+}
+export function categoryTokens(summary: Summary, kind: SessionTokenKind) {
+  return summary[`${kind}Known`] || summary[kind] ? summary[kind] : null
+}
+export function tokenParts(summary: Summary) {
+  return tokenCategories().map(part => {
+    const value = categoryTokens(summary, part.kind)
+    return { ...part, value, text: value?.toLocaleString(locale.value) ?? '—' }
+  })
+}
+export function costParts(summary: Summary, costs?: SessionCosts) {
+  const sum = Number(summary.amount)
+  return tokenCategories().map(part => {
+    const amount = costs?.[part.kind]
+    const value = amount == null ? null : Number(amount)
+    return { ...part, value, share: sum && value !== null ? value / sum : null }
+  })
 }
 export const costLabel = (_summary?: Summary) => t('估算费用')
 export const costColumnLabel = (_summary?: Summary) => t('估算费用')

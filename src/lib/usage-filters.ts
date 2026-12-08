@@ -60,7 +60,7 @@ const details = ref<UsageFilters>({ ...initialDefaults, ...detailPreferences.val
 watch([() => details.value.view, () => details.value.metric, () => details.value.sort, () => details.value.direction], ([view, metric, sort, direction]) => {
   detailPreferences.value = { view, metric, sort, direction }
 })
-const overview = ref<UsageFilters>({ ...initialDefaults })
+const overview = ref<UsageFilters>({ ...initialDefaults, period: '30' })
 type ServiceFilter = UsageService | 'all'
 export const usageService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
   serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },
@@ -71,6 +71,8 @@ export const quotaService = useLocalStorage<QuotaService>('quota.service.v1', 'a
 // Apply the service reset before restoring the saved chart model.
 watch(usageService, () => { details.value.model = 'all'; overview.value.model = 'all' }, { flush: 'sync' })
 export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
+export const overviewTrendGroup = ref<'service' | 'category'>('service')
+export const overviewHitRate = ref(true)
 export const overviewTrendMetric = ref<Metric>('tokens')
 export const chartReturn = ref<{
   page: 'overview' | 'quota'
@@ -78,7 +80,7 @@ export const chartReturn = ref<{
   filters: UsageFilters
 } | null>(null)
 
-export function syncOverviewToDetails(view: 'session' | 'project' = 'session') {
+export function syncOverviewToDetails(view: UsageFilters['view'] = 'session') {
   chartReturn.value = null
   details.value = { ...overview.value, view, search: '' }
 }
