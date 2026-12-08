@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.35.0](https://github.com/sunpm/codex-quota/releases/tag/v0.35.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 65b44236ea459ade65e05161e204059c7f512eb4 -->
+
+### What's Changed
+#### 更新内容
+* feat(tray): 完善额度菜单信息 by @sunpm in https://github.com/sunpm/codex-quota/pull/84
+* feat(usage): 新增单次对话分析，重构用量概览、额度与设置界面 by @sunpm in https://github.com/sunpm/codex-quota/pull/85
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.34.2...v0.35.0
+
 ## [0.34.2](https://github.com/sunpm/codex-quota/releases/tag/v0.34.2)
 
 <!-- Release notes generated using configuration in .github/release.yml at 38f2953f2afd8d9532b64e5a28b3b93eb0ffbfda -->
