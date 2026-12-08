@@ -18,5 +18,8 @@ function select(value: string, checked: boolean | 'indeterminate') {
 </script>
 
 <template>
-  <Popover><PopoverTrigger as-child><Button variant="outline" size="sm" :aria-label="t('明细可选列：{columns}', { columns: label })">{{ label }}<ChevronDown aria-hidden="true" /></Button></PopoverTrigger><PopoverContent class="choices-popover" align="end"><label v-for="item in columns" :key="item.value" class="checkbox-row"><Checkbox :model-value="selected.includes(item.value)" @update:model-value="select(item.value, $event)" />{{ item.label }}</label></PopoverContent></Popover>
+  <Popover><PopoverTrigger as-child><Button variant="outline" size="sm" :aria-label="t('明细可选列：{columns}', { columns: label })"><span class="column-label">{{ label }}</span><ChevronDown aria-hidden="true" /></Button></PopoverTrigger><PopoverContent class="choices-popover" align="end"><label v-for="item in columns" :key="item.value" class="checkbox-row"><Checkbox :model-value="selected.includes(item.value)" @update:model-value="select(item.value, $event)" />{{ item.label }}</label></PopoverContent></Popover>
 </template>
+<style scoped>
+.column-label { overflow-wrap: anywhere; white-space: normal; text-align: left; }
+</style>
