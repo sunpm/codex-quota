@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { quotaErrorText, locale, t } from '@/lib/i18n'
-import { RefreshCw } from '@lucide/vue'
+import { ChartLine, ChevronDown, RefreshCw, Ticket } from '@lucide/vue'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
@@ -68,23 +68,31 @@ function inspectSample(series: QuotaSeries, hover: ChartTimeHover | null) {
   const sample = closest && Math.abs(closest.date - date) * 1000 <= hover.tolerance ? closest : null
   hovered.value[series.window.id] = { date: sample?.date ?? date, used: sample?.usedPercent ?? null }
 }
-const axisDate = computed(() => new Intl.DateTimeFormat(locale.value, { month: '2-digit', day: '2-digit', ...(period.value === 24 ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const : {}) }))
+const axisDate = computed(() => new Intl.DateTimeFormat(locale.value, period.value === 24
+  ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+  : { month: 'numeric', day: 'numeric' }))
 function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreOption {
   const segments = [...new Set(points.map(point => point.segment))]
   return {
-    grid: { left: 42, right: 12, top: 14, bottom: 28 },
+    grid: { left: 42, right: 12, top: 9, bottom: 23 },
     tooltip: { trigger: 'axis', showContent: false, axisPointer: { type: 'line', snap: false } },
     xAxis: {
       type: 'time', min: chartStart.value * 1000, max: chartEnd.value * 1000,
       axisPointer: { triggerEmphasis: false }, axisTick: { show: false }, axisLine: { show: false },
-      axisLabel: { hideOverlap: true, showMinLabel: false, showMaxLabel: false, formatter: axisDate.value.format },
+      axisLabel: { fontSize: 10, hideOverlap: true, showMinLabel: false, showMaxLabel: false, formatter: axisDate.value.format },
     },
-    yAxis: { type: 'value', min: 0, max: 100, interval: 50, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: '#88888820' } } },
+    yAxis: { type: 'value', min: 0, max: 100, interval: 50, axisLabel: { fontSize: 10, formatter: '{value}%' }, splitLine: { lineStyle: { color: '#88888820' } } },
     visualMap: {
       type: 'piecewise', show: false, dimension: 1,
       pieces: [{ lt: 80, color: '#647d93' }, { gte: 80, lt: 100, color: '#b87530' }, { gte: 100, color: '#c33f53' }],
     },
-    series: segments.map(segment => ({ name: quotaLabel(series.window.durationMinutes, series.window.label), type: 'line', triggerEvent: 'line', symbol: 'circle', symbolSize: 4, showSymbol: true, connectNulls: false, lineStyle: { width: 2 }, data: points.filter(point => point.segment === segment).map(point => [point.date * 1000, point.usedPercent]) })),
+    series: segments.map(segment => {
+      const data = points.filter(point => point.segment === segment).map(point => [point.date * 1000, point.usedPercent])
+      return {
+        name: quotaLabel(series.window.durationMinutes, series.window.label), type: 'line', triggerEvent: 'line',
+        symbol: 'circle', symbolSize: 4, showSymbol: data.length === 1, lineStyle: { width: 2 }, data,
+      }
+    }),
   }
 }
 const history = computed(() => Object.values(props.state.quota.history))
@@ -109,7 +117,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
 
 <template>
   <div class="quota-page">
-    <div class="quota-toolbar">
+    <Teleport defer to="#page-tools">
       <SlidingSelection v-slot="{ highlight }" :selection="quotaService" class="segmented service-filter" role="group" :aria-label="t('服务筛选')">
         <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="quotaService === 'all'">
           <input v-if="!highlight" v-model="quotaService" class="sr-only" type="radio" name="quota-service" value="all" :aria-label="t('全部服务')" />{{ t('全部') }}
@@ -118,9 +126,10 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
           <input v-if="!highlight" v-model="quotaService" class="sr-only" type="radio" name="quota-service" :value="service.id" :aria-label="service.name" />
           <span v-if="service.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
           <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />
+          {{ service.name }}
         </component>
       </SlidingSelection>
-    </div>
+    </Teleport>
 
     <template v-if="showCodex">
       <div v-if="!state.settings.monitoringEnabled" class="notice">{{ t('Codex 监测已关闭，可在设置中开启。') }}</div>
@@ -130,8 +139,12 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
           <div class="service-title-group">
             <span class="service-icon codex-icon" aria-hidden="true" />
             <h2>Codex</h2>
+            <span v-if="state.quota.planType" class="brand-meta-tag">{{ state.quota.planType.toUpperCase() }}</span>
           </div>
-          <div class="setting-actions"><span v-if="state.quota.windows.length" class="muted">{{ t('剩余') }}</span><Button variant="outline" size="sm" :disabled="!state.settings.monitoringEnabled || refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button></div>
+          <div class="setting-actions">
+            <span v-if="state.quota.lastSuccess !== null" class="muted">{{ t('上次读取 · {date}', { date: dateText(state.quota.lastSuccess, true) }) }}</span>
+            <Button variant="outline" size="sm" :disabled="!state.settings.monitoringEnabled || refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button>
+          </div>
         </div>
         <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? t('正在读取 Codex 额度…') : state.settings.monitoringEnabled ? t('尚无可用额度数据，请确认 Codex 已登录。') : t('暂无额度数据') }}</div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
@@ -144,7 +157,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
                 </div>
                 <small v-if="window.bucket !== 'codex'">{{ window.name }}</small>
               </div>
-              <strong><AnimatedNumber :value="Math.floor(100 - window.usedPercent)" suffix="%" /></strong>
+              <strong><small>{{ t('剩余') }}</small><AnimatedNumber :value="Math.floor(100 - window.usedPercent)" suffix="%" /></strong>
             </div>
             <div class="quota-track" :class="{ 'weekly-quota-track': pace }">
               <div aria-hidden="true" :style="{ width: `${100 - window.usedPercent}%` }" />
@@ -163,39 +176,44 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             </div>
           </div>
         </div>
-        <div v-if="state.quota.individualLimit" class="credits section-heading">
-          <h3>{{ t('个人支出限额') }}</h3>
-          <span class="credit-expiry"><strong>{{ t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong><span v-if="state.quota.individualLimit.resetsAt !== null" class="muted">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span></span>
-        </div>
-        <div v-if="state.quota.credits" class="credits section-heading">
-          <h3>{{ t('Credits 余额') }}</h3>
-          <span class="tabular-nums">{{ state.quota.credits.kind === 'unlimited' ? t('不限量') : state.quota.credits.balance }}</span>
-        </div>
-        <div v-if="state.quota.resetCredits" class="credits">
-          <div class="section-heading"><h3>{{ t('重置卡') }}</h3><span>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</span></div>
-          <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
-            <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>
-            <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt, now)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
+        <div v-if="state.quota.credits || state.quota.individualLimit || state.quota.resetCredits" class="account-line">
+          <div v-if="state.quota.credits">
+            <span>{{ t('Credits 余额') }}</span>
+            <strong>{{ state.quota.credits.kind === 'unlimited' ? t('不限量') : state.quota.credits.balance }}</strong>
           </div>
-          <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">{{ t('到期明细不完整') }}</p>
-        </div>
-        <div v-if="state.quota.lastSuccess !== null" class="quota-updated muted">{{ t('上次读取 · {date}', { date: dateText(state.quota.lastSuccess, true) }) }}</div>
-        <div v-if="state.quota.windows.length || history.length || !state.quota.individualLimit" class="quota-trends">
-          <div class="section-heading">
-            <h3>{{ t('Codex 额度消耗趋势') }}</h3>
-            <SlidingSelection v-slot="{ highlight }" :selection="period" class="segmented equal-options" role="group" :aria-label="t('额度趋势时间范围')">
-              <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="period === 24"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="quota-period" :value="24" /> {{ t('24 小时') }}</component>
-              <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="period === 168"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="quota-period" :value="168" /> {{ t('7 天') }}</component>
-            </SlidingSelection>
+          <div v-if="state.quota.individualLimit">
+            <span>{{ t('个人支出限额') }}</span>
+            <strong>{{ t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong>
+            <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
           </div>
-          <div v-if="!quotaCharts.length" class="empty-state chart-empty">{{ history.length ? t('所选时段无采样') : t('成功读取额度后开始积累趋势') }}</div>
+          <details v-if="state.quota.resetCredits?.availableCount">
+            <summary><Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong><ChevronDown :size="14" /></summary>
+            <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
+              <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>
+              <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt, now)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
+            </div>
+            <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">{{ t('到期明细不完整') }}</p>
+          </details>
+          <div v-else-if="state.quota.resetCredits">{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: 0 }) }}</strong></div>
+        </div>
+      </section>
+      <section v-if="state.quota.windows.length || history.length" class="surface quota-trends">
+        <div class="section-heading">
+          <h2><ChartLine />{{ t('Codex 额度消耗趋势') }}</h2>
+          <SlidingSelection v-slot="{ highlight }" :selection="period" class="segmented equal-options" role="group" :aria-label="t('额度趋势时间范围')">
+            <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="period === 24"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="quota-period" :value="24" /> {{ t('24 小时') }}</component>
+            <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="period === 168"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="quota-period" :value="168" /> {{ t('7 天') }}</component>
+          </SlidingSelection>
+        </div>
+        <div v-if="!quotaCharts.length" class="empty-state chart-empty">{{ history.length ? t('所选时段无采样') : t('成功读取额度后开始积累趋势') }}</div>
+        <div v-else class="history-grid">
           <div v-for="{ series, option, latest, points } in quotaCharts" :key="series.window.id" class="quota-chart">
             <div class="quota-chart-heading">
               <span>{{ quotaLabel(series.window.durationMinutes, series.window.label) }}</span>
               <span v-if="hovered[series.window.id]">{{ dateText(hovered[series.window.id]!.date) }} · {{ hovered[series.window.id]!.used === null ? t('无采样') : t('已用 {percent}%', { percent: hovered[series.window.id]!.used!.toLocaleString(locale, { maximumFractionDigits: 1 }) }) }}</span>
               <span v-else>{{ t('已用 {percent}%', { percent: latest.usedPercent.toLocaleString(locale, { maximumFractionDigits: 1 }) }) }}</span>
             </div>
-            <Chart :option="option" time-hover @time-hover="inspectSample(series, $event)" @time-select="showUsageAt(points, $event)" :label="t('{window}已用百分比趋势，点击上升区段查看同期本机用量', { window: quotaLabel(series.window.durationMinutes, series.window.label) })" :height="120" :animations="state.settings.animations" />
+            <Chart :option="option" time-hover @time-hover="inspectSample(series, $event)" @time-select="showUsageAt(points, $event)" :label="t('{window}已用百分比趋势，点击上升区段查看同期本机用量', { window: quotaLabel(series.window.durationMinutes, series.window.label) })" :height="128" :animations="state.settings.animations" />
           </div>
         </div>
       </section>

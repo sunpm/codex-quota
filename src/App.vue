@@ -19,6 +19,7 @@ import UpdateResultDialog from './components/UpdateResultDialog.vue'
 import InstalledReleaseNotesDialog from './components/InstalledReleaseNotesDialog.vue'
 import NotificationGuide from './components/NotificationGuide.vue'
 import SlidingSelection from './components/SlidingSelection.vue'
+import appIcon from '../src-tauri/icons/128x128.png'
 
 const searchParams = new URLSearchParams(location.search)
 const isPopover = searchParams.has('popover')
@@ -29,6 +30,7 @@ const initialPage: Page = requestedPage === 'details' || requestedPage === 'quot
 const viewState = computed(() => isPreview && locale.value === 'en' ? localizePreview(snapshot.value, t) : snapshot.value)
 const page = ref<Page>(initialPage)
 const quotaPeriod = ref(24)
+const settingsSection = ref('general')
 let quotaChartScroll = 0
 const numberMotionSupported = useCanAnimate()
 provide('numberAnimations', computed(() => snapshot.value.settings.animations && numberMotionSupported.value))
@@ -71,7 +73,7 @@ const today = computed(() => {
 })
 const todayItems = computed(() => [
   { key: 'tokens', label: t('Token'), value: shortTokens(today.value.tokens), title: today.value.tokens.toLocaleString(locale.value) },
-  { key: 'cost', label: t('估算费用'), value: summaryMoney(today.value), title: t('API 等价估算，非订阅账单') },
+  { key: 'cost', label: locale.value === 'en' ? 'Est. cost' : t('估算费用'), value: summaryMoney(today.value), title: t('API 等价估算，非订阅账单') },
   { key: 'records', label: t('用量记录数'), value: t('{count} 条', { count: shortTokens(today.value.count) }), title: t('已解析的用量事件数，不代表全部网络请求数') },
   { key: 'hitRate', label: t('缓存命中率'), value: percent(today.value.hitRate), title: t('缓存命中 ÷ 全部输入') },
 ].filter(item => snapshot.value.settings.todayMetrics.includes(item.key)))
@@ -107,7 +109,7 @@ function scheduleClock() {
   clock = setTimeout(scheduleClock, nextTickDelay(current))
 }
 watch(() => snapshot.value.settings.animations, enabled => document.documentElement.classList.toggle('no-animation', !enabled), { immediate: true })
-watch(page, value => { pageContent.value?.scrollTo(0, value === 'quota' ? quotaChartScroll : 0); scheduleClock() }, { flush: 'post' })
+watch([page, settingsSection], ([value]) => { pageContent.value?.scrollTo(0, value === 'quota' ? quotaChartScroll : 0); scheduleClock() }, { flush: 'post' })
 watch(snapshot, scheduleClock)
 watch(usagePeriod, scheduleClock)
 function updateTheme() { document.documentElement.classList.toggle('dark', darkQuery.matches) }
@@ -162,6 +164,7 @@ onMounted(async () => {
         updateResult.value = update
         return
       }
+      settingsSection.value = 'general'
       navigate('settings')
       await nextTick()
       pageContent.value?.querySelector('.update-status')?.scrollIntoView({ block: 'center' })
@@ -175,8 +178,26 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
 <template>
   <TrayPopover v-if="isPopover" :state="viewState" :now="now" />
   <div v-else class="app-shell" :class="{ 'no-animation': !snapshot.settings.animations }" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
-    <aside class="sidebar"><SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" :aria-label="t('主导航')"><component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }" :data-selected="page === item.id" :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)"><component :is="item.icon" :size="17" :stroke-width="1.6" /><span>{{ t(item.label) }}</span><Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" :aria-label="t('有新版本')" /></component></SlidingSelection><div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
-    <main class="main-panel"><header class="page-header"><h1>{{ title }}</h1><Button v-if="isUsage" variant="outline" size="sm" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="refreshUsage"><RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}</Button></header><div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div><div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div><div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div><div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected"><UsagePanel v-if="isUsage" :state="viewState" :page="page" :clock="usageClock" @navigate="navigate" /><QuotaPanel v-else-if="page === 'quota'" v-model:period="quotaPeriod" :state="viewState" :now="now" @navigate="navigate" /><SettingsPanel v-else :state="viewState" /></div></main>
+    <aside class="sidebar">
+      <div class="app-name"><img :src="appIcon" alt="" />Codex Quota</div>
+      <SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" :aria-label="t('主导航')"><component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }" :data-selected="page === item.id" :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)"><component :is="item.icon" :size="17" :stroke-width="1.6" /><span>{{ t(item.label) }}</span><Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" :aria-label="t('有新版本')" /></component></SlidingSelection><div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
+    <main class="main-panel">
+      <header class="page-header">
+        <h1>{{ title }}</h1>
+        <div id="page-tools" />
+        <Button v-if="isUsage" variant="outline" size="sm" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="refreshUsage">
+          <RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}
+        </Button>
+      </header>
+      <div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div>
+      <div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div>
+      <div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div>
+      <div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected">
+        <UsagePanel v-if="isUsage" :state="viewState" :page :clock="usageClock" @navigate="navigate" />
+        <QuotaPanel v-else-if="page === 'quota'" v-model:period="quotaPeriod" :state="viewState" :now @navigate="navigate" />
+        <SettingsPanel v-else v-model:section="settingsSection" :state="viewState" />
+      </div>
+    </main>
     <UpdateResultDialog />
     <InstalledReleaseNotesDialog />
     <NotificationGuide />
