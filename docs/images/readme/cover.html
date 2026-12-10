@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Codex Quota · README 封面</title>
+<!--
+用 Chromium 打开本文件，视口 1440 × 928、DPR 1.5，截取原始设备像素为 cover.png（2160 × 1392）。
+在 docs/images 下从 2× 示例窗口截取功能图，参数均为像素：
+sips -c 460 920 --cropOffset 122 368 showcase/quota-dark.png --out readme/quota.png
+sips -c 480 960 --cropOffset 204 366 showcase/usage-dark.png --out readme/tokens.png
+sips -c 540 1056 --cropOffset 480 612 showcase/details-dark.png --out readme/details.png
+sips -c 554 1016 --cropOffset 444 0 showcase/tray-dark.png --out readme/tray.png
+README 服务图标沿用应用的单色标记，使用浅深背景都可见的中灰色：
+sed 's/fill="currentColor"/fill="#78838e"/' ../../src/assets/openai.svg > readme/codex.svg
+另两张由桌面离线预览 ?preview 截取，深色、中文、860 × 760、DPR 2，坐标为 CSS 像素：
+privacy.png：设置 → 通用，开启隐私模式，截取 (177, 54, 674, 341)。
+alerts.png：设置 → 监测与通知，开启 Codex 低额度提醒，截取 (177, 51, 674, 341)。
+-->
+<style>
+  html, body { margin: 0; background: #090e10; }
+  main {
+    position: relative; isolation: isolate; overflow: hidden;
+    width: 1440px; height: 928px;
+    background:
+      radial-gradient(ellipse 58% 86% at 19% -18%, #b6d5d5a6, transparent 68%),
+      radial-gradient(ellipse 76% 74% at 36% -16%, #31565b, transparent),
+      radial-gradient(ellipse 45% 66% at 103% 61%, #164443, transparent),
+      linear-gradient(135deg, #24373a, #0d1215 50%, #090c0f);
+  }
+  main::before {
+    content: ""; position: absolute;
+    width: 1830px; height: 1450px; left: -210px; top: -1080px;
+    transform: rotate(16deg); border-radius: 50%;
+    box-shadow: 0 4px 9px #a3ffe013, 0 18px 95px #6bf6f038, 0 90px 240px #27787963;
+    background: linear-gradient(170deg, transparent 72%, #0b262941 93%, #70c8c826);
+  }
+  canvas { position: absolute; opacity: 0.028; }
+  img { position: absolute; display: block; height: auto; }
+  .usage {
+    left: 62px; top: 62px; width: 1140px; border-radius: 18px;
+    box-shadow: 0 0 0 1.5px #e9ffff52, 0 2px 5px #0005, 0 32px 85px -10px #000b;
+  }
+  .tray {
+    right: 62px; bottom: 44px; width: 492px; border-radius: 18px;
+    box-shadow: 0 0 0 1.5px #e9ffff54, 0 6px 16px #0006, -15px 34px 80px #000b;
+  }
+</style>
+<main>
+  <canvas width="1440" height="928"></canvas>
+  <img class="usage" src="../showcase/usage-dark.png" alt="用量分析">
+  <img class="tray" src="../showcase/tray-dark.png" alt="菜单栏悬浮面板">
+</main>
+<script>
+  const ctx = document.querySelector('canvas').getContext('2d')
+  const grain = ctx.createImageData(1440, 928)
+  let seed = 121
+  for (let i = 3; i < grain.data.length; i += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    grain.data[i - 3] = grain.data[i - 2] = grain.data[i - 1] = seed >>> 24
+    grain.data[i] = 255
+  }
+  ctx.putImageData(grain, 0, 0)
+</script>
+</html>

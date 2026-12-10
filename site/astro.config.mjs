@@ -30,7 +30,6 @@ export default defineConfig({
       ],
       components: {
         Header: './src/components/Header.astro',
-        Hero: './src/components/DownloadHero.astro',
       },
       customCss: ['./src/theme.css'],
     }),

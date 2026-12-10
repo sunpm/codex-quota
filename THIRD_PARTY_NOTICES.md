@@ -41,7 +41,9 @@ Rust 业务核心由本仓库 Swift 规则迁移，保留以下 cc-bar、cc-swit
 
 ## 官网与文档
 
-官网用 [Astro](https://github.com/withastro/astro) 生成静态页面，文档主题、导航、截图标签页和图标使用 [Starlight](https://github.com/withastro/starlight)。两者使用 MIT 许可。网站依赖版本记录在 `site/pnpm-lock.yaml`，构建产物附带 `licenses.md`。
+官网用 [Astro](https://github.com/withastro/astro) 生成静态页面，文档主题、导航和部分图标使用 [Starlight](https://github.com/withastro/starlight)。两者使用 MIT 许可。网站依赖版本记录在 `site/pnpm-lock.yaml`，构建产物附带 `licenses.md`。
+
+官网与 README 的展示设计参考 [QuotaView](https://quotaview.app/) 和[项目介绍](https://github.com/Duoasa/QuotaView)。页面、动效与封面由本项目独立实现，产品截图取自本应用的离线示例。OpenAI 和 Antigravity 标识沿用下文登记的 LobeHub Icons 资源，README 的 `docs/images/readme/codex.svg` 将 OpenAI 标识填色改为适配浅深背景的灰色。
 
 ## AIHOT 重置动态数据
 

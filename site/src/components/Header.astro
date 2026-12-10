@@ -12,7 +12,7 @@ const sections = [
 ]
 ---
 
-<div class:list={['bar', { 'home-bar': id === '' }]}>
+<div class="bar">
   <SiteTitle />
   <nav aria-label="网站导航">
     {sections.map(({ slug, label }) => (
@@ -22,7 +22,7 @@ const sections = [
   <div class="tools">
     <Search />
     <div class="repository"><SocialIcons /></div>
-    <div class:list={['theme', { home: id === '' }]}><ThemeSelect /></div>
+    <div class="theme"><ThemeSelect /></div>
   </div>
 </div>
 
@@ -36,11 +36,6 @@ const sections = [
   .tools :global(site-search button) { max-width: 13rem; }
   @media (max-width: 49.99rem) {
     .bar, .tools { gap: 0.5rem; }
-    nav, .repository, .theme:not(.home) { display: none; }
-    :global(:root:has(.home-bar)) { --sl-nav-height: 5.75rem; }
-    .home-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; row-gap: 0; }
-    .home-bar :global(.site-title img) { height: 2rem; }
-    .home-bar nav { display: flex; grid-row: 2; grid-column: 1 / -1; gap: 1.25rem; }
-    .home-bar nav a { padding-block: 0.25rem; }
+    nav, .repository, .theme { display: none; }
   }
 </style>

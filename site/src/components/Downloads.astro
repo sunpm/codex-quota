@@ -11,7 +11,7 @@ const packages = [
 
 <ul class="packages not-content" aria-label="下载安装包">
   {packages.map(({ platform, arch, file }) => (
-    <li><a href={release + file} aria-label={`下载 ${platform} ${arch} 安装包`}>
+    <li data-platform={platform}><a href={release + file} aria-label={`下载 ${platform} ${arch} 安装包`}>
       <span><strong>{platform}</strong>{arch}</span><Icon name="download" size="1.15rem" />
     </a></li>
   ))}
