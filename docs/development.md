@@ -190,7 +190,7 @@ Antigravity 输入不含缓存、输出已包含思考；这与 Codex 输入拆�
 
 新记录使用 `antigravity:v2:` ID 前缀，沿用历史文件版本及 Swift epoch 存储兼容。旧版 Antigravity 记录保持原值，不自动加入统计；从可读源文件重新导入，因此不会把旧记录再加一次。清除历史按所选服务进行，包括该服务的旧记录，保留其他服务与模型定价；源文件不删除。重新扫描只失效所选服务缓存。
 
-价格按 `service:model` 区分，复用 Rust Decimal；OpenAI / Google / Anthropic 公开文字 Token 单价和自定义价格均按服务匹配。未知模型及未确认的 `trial`、`tiered`、`high`、`-n` 等后缀不自动套价。Antigravity 按公开基准单价作 API 等价估算，不推断订阅扣费、计费档位、地区或工具附加费；原生来源未提供缓存写入时长，有写入计数时费用保持未知。公开价格更新失败保留原目录，自定义价格优先。快照与历史重算沿用现有流程，不新增历史价格版本。
+价格按 `service:model` 区分，复用 Rust Decimal。Antigravity 优先匹配完整名称，再匹配标准模型 ID 和[已确认的别名](data/README.md#token-与估算费用)。`trial`、`-n` 等未确认后缀保持未定价。Orchestrator 的规划别名只在 SQLite 逐次生成记录中解析，JSONL 模式名不能覆盖已识别的模型。原生来源未提供缓存写入时长，有写入计数时费用保持未知。公开价格更新失败保留原目录，自定义价格优先。历史记录按当前价格重新估算。
 
 用量首页通过 `usage_cost_buckets` 一次读取筛选范围内的分项费用。前端传入服务、模型、起点和按时间递增的各时段结束时间。结束时间不计入当前时段，按本地日历生成边界，首尾时段裁到当前筛选范围。返回的 `buckets` 与趋势图逐项对应，`total` 是这些时段的分项合计。服务或模型为 `null` 时不限定该项。
 
@@ -311,7 +311,7 @@ Windows 为两项服务各保留一个托盘图标和悬停提示。运行时读
 
 桌面端的“自动检查更新”同时控制官方定价的每日刷新。定价有独立的持久化调度，手动刷新和后台刷新共用下载、校验与重算流程。三家来源全部解析成功后提交快照，自定义单价始终优先。
 
-运行 `node scripts/update-prices.mjs` 下载公开文档并通过 `src-tauri/examples/update-prices.rs` 生成 `official-pricing.json`，同步 `BUNDLED_PRICE_DATE` 后审查 diff；不要手工修改生成 JSON。旧 `pricing-catalog.json` 只为当前官方页面未列出的历史模型提供兼容价格。旧设置的 models.dev 下载目录不覆盖新官方快照，自定义价格仍优先；`official_pricing` 标记新下载目录。当前官方快照核验日期为 2026-11-09，包含 86 条服务/模型价格。
+运行 `node scripts/update-prices.mjs` 下载公开文档并通过 `src-tauri/examples/update-prices.rs` 生成 `official-pricing.json`，同步 `BUNDLED_PRICE_DATE` 后审查 diff；不要手工修改生成 JSON。旧 `pricing-catalog.json` 只为当前官方页面未列出的历史模型提供兼容价格。旧设置的 models.dev 下载目录不覆盖新官方快照，自定义价格仍优先；`official_pricing` 标记新下载目录。内置快照共 89 条，Gemini 4 的 Argon、Carbon、Hydrogen、Neon 核验于 2026-12-10，其余价格核验于 2026-11-09。
 
 官方页面没有本项目可直接使用的统一价格 JSON API，解析结构变化时更新会报错并保留原目录。2026-11-09 查阅 AIHOT 公开 OpenAPI，未找到模型价格查询端点；其价格榜单未作为机器更新来源。价格日期是快照核验/更新日期，不是历史账单日期；Google 促销到期后需更新，不在本地猜测未公布的未来价格。
 

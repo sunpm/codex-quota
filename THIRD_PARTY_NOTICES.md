@@ -144,7 +144,9 @@ Git worktree 的 `.git` / `commondir` 解析改编自 cc-bar `530ef49` 的 `Core
 
 ### 官方价格数据
 
-当前文字 Token 单价以 OpenAI、Google 与 Anthropic 官方文档为准，核验于 2026-11-09；仅提取价格事实与模型标识，解析器由本项目实现，未复制官方示例代码。内置 `official-pricing.json` 由维护脚本生成；models.dev 的历史快照及 MIT 声明保留，用于当前官方页面未列出的旧模型。
+文字 Token 单价取自 OpenAI、Google 与 Anthropic 官方文档。Gemini 4 Argon、Carbon、Hydrogen、Neon 核验于 2026-12-10，其余单价核验于 2026-11-09。内置 `official-pricing.json` 由本项目解析器生成，models.dev 的历史快照及 MIT 声明保留，用于当前官方页面未列出的旧模型。
+
+Antigravity 的 Orchestrator 逐步模型识别、显示名和定价别名参考 [CC Switch](https://github.com/farion1231/cc-switch/tree/c2825a3cba3fc8521dfd5e45bb50772805345022) 的 `session_usage_agy.rs`、`native_models.rs` 和用量手册。来源与 MIT 许可见随包的 `antigravity-usage-NOTICE.txt` 和 `cc-switch-LICENSE.txt`。
 
 - https://developers.openai.com/api/docs/pricing
 - https://ai.google.dev/gemini-api/docs/pricing

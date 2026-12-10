@@ -27,6 +27,7 @@ description: 了解 Codex 与 Antigravity 的日志范围、历史保存位置�
 
 - **JSONL** 读取 `brain/<会话>/.system_generated/logs/transcript_full.jsonl` 中已完成且带真实 Token 计数的生成步骤。
 - **SQLite** 读取 `conversations/<会话>.db`，也支持桌面根目录的 `<会话>.db`。有唯一可确认的工作目录时，可按项目归类。
+- **Orchestrator** 按每一步的原生生成记录区分规划模型（Carbon、Argon、Neon）和执行模型（Hydrogen）。仅有 JSONL 时，`gemini-flash-worker-agy` 也可按 Hydrogen 估算。只有模式名的步骤保留 Token，默认未定价。
 - 同一会话的副本按步骤或生成索引去重，步骤重写后会修正已保存的记录。子代理只计自身生成的记录。时间取自响应或原生步骤，缺少可靠时间的记录会跳过。扫描范围为上述 JSONL 与 SQLite，旧加密 `.pb` 不在扫描范围内。
 
 只要本机保留了可读取的记录，首次安装也能导入。旧版 Antigravity 采集记录继续保留，当前统计采用从原生 JSONL 与 SQLite 重新导入的数据。
@@ -50,6 +51,8 @@ Codex 的新增输入已扣除缓存命中和已报告的缓存写入，推理 T
 单条请求的全部输入（含缓存）超过长上下文阈值时才使用长上下文单价。Codex 明确给出的 30 分钟和 12 小时缓存写入量分别计价。Fast、Ultrafast 使用能确认的档位倍率。旧记录未提供档位时标为「Standard（估算）」，明确报告了未知档位则保持未定价。
 
 Antigravity 使用公开文字 Token 的基准单价。模型或主要计数未知、存在缓存写入却无法确认时长时，该条记录保持未定价。
+
+优先匹配完整模型名的自定义价格。没有独立价格时，Gemini 4 的思考档位、Hydrogen 的 `tiered` 和 `Orchestrator` 变体、带版本号的 Gemini Flash `tiered` 变体及 Claude 的 `Thinking` 变体按对应基础模型估算。例如，`Gemini 3.8 Flash (High)` 使用 `gemini-3.8-flash` 的价格。
 
 ### 查看或修改模型价格
 

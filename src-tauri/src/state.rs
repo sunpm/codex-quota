@@ -434,6 +434,12 @@ impl SavedState {
                     return Err("设置版本不兼容；原文件已保留，请使用兼容版本。".into());
                 }
                 saved.catalog.retain(|_, price| price.is_valid());
+                const GEMINI_4_PRICE_DATE: &str = "2026-12-10";
+                if saved.official_pricing && saved.price_date.as_str() < GEMINI_4_PRICE_DATE {
+                    // Older catalogs include Argon's introductory price and shadow the bundled rates.
+                    saved.catalog.remove("antigravity:gemini-4-argon");
+                    saved.price_date = GEMINI_4_PRICE_DATE.into();
+                }
                 saved.overrides.retain(|_, price| price.is_valid());
                 Ok(saved)
             }

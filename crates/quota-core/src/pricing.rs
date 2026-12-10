@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, str::FromStr};
 
-pub const BUNDLED_PRICE_DATE: &str = "2026-11-09";
+pub const BUNDLED_PRICE_DATE: &str = "2026-12-10";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -247,7 +247,7 @@ pub fn lookup_price<'a>(
     if let Some(price) = prices.get(&format!("{service}:{raw}")) {
         return Some(price);
     }
-    let name = raw
+    let mut name = raw
         .strip_prefix("openai/")
         .or_else(|| {
             (service == "antigravity")
@@ -261,7 +261,6 @@ pub fn lookup_price<'a>(
     if let Some(price) = prices.get(&format!("{service}:{name}")) {
         return Some(price);
     }
-    // 只移除日期后缀，不把未知模型别名映射到已知价格。
     for length in [9, 10, 11] {
         if name.len() < length {
             continue;
@@ -293,10 +292,56 @@ pub fn lookup_price<'a>(
             _ => false,
         };
         if valid {
-            return prices.get(&format!("{service}:{}", &name[..name.len() - length]));
+            name = &name[..name.len() - length];
+            if let Some(price) = prices.get(&format!("{service}:{name}")) {
+                return Some(price);
+            }
+            break;
         }
     }
-    None
+    if service != "antigravity" {
+        return None;
+    }
+    antigravity_price(name, prices)
+}
+
+fn antigravity_price<'a>(
+    name: &str,
+    prices: &'a BTreeMap<String, ModelPricing>,
+) -> Option<&'a ModelPricing> {
+    let find = |id: &str| prices.get(&format!("antigravity:{id}"));
+    let id = crate::antigravity_usage::model_id(name);
+    if let Some(price) = find(&id) {
+        return Some(price);
+    }
+    if id.starts_with("claude-") {
+        return id.strip_suffix("-thinking").and_then(find);
+    }
+    if matches!(
+        id.as_str(),
+        "gemini-flash-worker-agy" | "gemini-4-hydrogen-orchestrator"
+    ) {
+        return find("gemini-4-hydrogen");
+    }
+    let base = match id.rsplit_once('-') {
+        Some((model, "high" | "medium" | "low" | "xhigh")) => model,
+        _ => id.as_str(),
+    };
+    match base {
+        "gemini-4-carbon" | "gemini-4-argon" | "gemini-4-neon" | "gemini-4-hydrogen" => find(base),
+        "gemini-4-hydrogen-tiered" => find(base).or_else(|| find("gemini-4-hydrogen")),
+        _ => {
+            let flash = base.strip_suffix("-tiered").unwrap_or(base);
+            let version = flash.strip_prefix("gemini-")?.strip_suffix("-flash")?;
+            if version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            {
+                return find(base).or_else(|| find(flash));
+            }
+            None
+        }
+    }
 }
 
 pub fn decode_catalog(data: &[u8]) -> Result<BTreeMap<String, ModelPricing>, String> {
