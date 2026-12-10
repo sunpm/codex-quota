@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
+import type { AppSnapshot, UsageRecord, UsageSummary, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
@@ -105,8 +105,8 @@ export function money(amount: string | number | null) {
   const value = Number(amount)
   return value.toLocaleString(locale.value, numberOptions('money', value))
 }
-export const summaryAmount = (summary: Summary) => summary.count && !summary.priced ? null : Number(summary.amount)
-export const summaryMoney = (summary: Summary) => money(summaryAmount(summary))
+export const summaryAmount = (summary: UsageSummary) => summary.count && !summary.priced ? null : Number(summary.amount)
+export const summaryMoney = (summary: UsageSummary) => money(summaryAmount(summary))
 export const exactMoney = (amount: string | null) => amount == null ? t('未定价') : `$${trimDecimalZeros(amount)}`
 export const costTooltip = (summary: Summary) => summary.count && !summary.priced ? t('未定价') : exactMoney(summary.amount)
 export const costCardTitle = (_summary?: Summary) => t('API 等价估算，非订阅账单。')

@@ -28,6 +28,7 @@ pub fn open_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
         if opening {
+            let _ = app.emit_to("main", "window-visibility", true);
             controller(app).window_opened.notify_one();
         }
     }
@@ -831,11 +832,13 @@ pub struct PopoverState {
     service: PopoverService,
     #[serde(skip)]
     last_auto_hidden: Option<std::time::Instant>,
+    #[serde(skip)]
+    ready: bool,
 }
 
 impl Default for PopoverState {
     fn default() -> Self {
-        Self { pinned: false, service: PopoverService::Codex, last_auto_hidden: None }
+        Self { pinned: false, service: PopoverService::Codex, last_auto_hidden: None, ready: false }
     }
 }
 
@@ -978,9 +981,18 @@ fn position_popover(app: &AppHandle, popover: &tauri::WebviewWindow, rect: tauri
     }
 }
 
+pub fn remove_popover(app: &AppHandle) {
+    if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
+        if popover.destroy().is_ok() {
+            *app.state::<PopoverRuntime>().0.lock().unwrap() = PopoverState::default();
+        }
+    }
+}
+
 pub fn hide_popover(app: &AppHandle) {
     if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
         let _ = popover.hide();
+        let _ = app.emit_to(POPOVER_LABEL, "window-visibility", false);
     }
     {
         let runtime = app.state::<PopoverRuntime>();
@@ -1025,6 +1037,7 @@ pub fn handle_popover_blur(app: &AppHandle) {
     if should_hide {
         if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
             let _ = popover.hide();
+            let _ = app.emit_to(POPOVER_LABEL, "window-visibility", false);
         }
     }
 }
@@ -1069,9 +1082,21 @@ fn toggle_popover(app: &AppHandle, tray_id: &str, rect: tauri::Rect) {
         return;
     }
     position_popover(app, &popover, rect);
-    emit_popover_state(app);
-    let _ = popover.show();
-    let _ = popover.set_focus();
+    if get_popover_state(app).ready {
+        emit_popover_state(app);
+        let _ = app.emit_to(POPOVER_LABEL, "window-visibility", true);
+        let _ = popover.show();
+        let _ = popover.set_focus();
+    }
+}
+
+// 首次打开先等 Vue 读取服务和额度，避免显示空白的透明窗口。
+pub fn popover_ready(app: &AppHandle) {
+    app.state::<PopoverRuntime>().0.lock().unwrap().ready = true;
+    if let Some(popover) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = popover.show();
+        let _ = popover.set_focus();
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -1079,7 +1104,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let language = controller(app).store.lock().unwrap().snapshot.language();
     app.manage(TrayCountdowns::default());
     app.manage(PopoverRuntime::default());
-    create_popover_window(app)?;
     let open = MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?;
     let quit = MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;

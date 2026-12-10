@@ -56,7 +56,7 @@ const buckets = computed(() => {
     const from = date.getTime() / 1000
     const to = props.byHour ? from + 3600 : shiftDay(date, 1).getTime() / 1000
     return {
-      key, records, from: Math.max(props.range.from, from), to: Math.min(to, props.range.to), total: summarize(records),
+      key, previewCosts: isPreview ? previewSessionCosts(records) : undefined, from: Math.max(props.range.from, from), to: Math.min(to, props.range.to), total: summarize(records),
       models: props.model === 'all' ? Object.values(groupRecords(records, record => `${record.service}:${record.model}`)).map(items => ({
         name: items[0]!.model, service: items[0]!.service, total: summarize(items),
       })) : [],
@@ -93,7 +93,7 @@ watch(buckets, async (items, _, onCleanup) => {
   costError.value = false
   if (!props.total.priced) return
   if (isPreview) {
-    costs.value = { total: previewSessionCosts(props.records), buckets: items.map(item => previewSessionCosts(item.records)) }
+    costs.value = { total: previewSessionCosts(props.records), buckets: items.map(item => item.previewCosts!) }
     return
   }
   let current = true

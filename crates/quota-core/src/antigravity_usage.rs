@@ -10,12 +10,13 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub(crate) struct Scan {
-    pub records: Vec<UsageRecord>,
+    pub records: Vec<Arc<UsageRecord>>,
     pub replaced_ids: Vec<String>,
     confirmed_replacements: BTreeSet<String>,
     pub ambiguous_sessions: BTreeSet<String>,
@@ -46,7 +47,7 @@ fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
 pub(crate) struct AntigravityUsageReader {
     roots: Vec<PathBuf>,
     t3_home: Option<PathBuf>,
-    cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Scan)>,
+    cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Arc<Scan>)>,
 }
 
 impl AntigravityUsageReader {
@@ -106,7 +107,7 @@ impl AntigravityUsageReader {
         &mut self,
         rescan: bool,
         imported: &BTreeMap<String, SystemTime>,
-        saved: &BTreeMap<String, UsageRecord>,
+        saved: &BTreeMap<String, Arc<UsageRecord>>,
     ) -> Scan {
         if rescan {
             self.clear_cache();
@@ -160,7 +161,13 @@ impl AntigravityUsageReader {
                 {
                     cached.clone()
                 } else {
-                    let scan = read_session(&session, &transcript, &database, &stamps);
+                    let mut scan = read_session(&session, &transcript, &database, &stamps);
+                    for record in &mut scan.records {
+                        if let Some(old) = saved.get(&record.id).filter(|old| *old == record) {
+                            *record = Arc::clone(old);
+                        }
+                    }
+                    let scan = Arc::new(scan);
                     // Re-read changed sessions in full: agy rewrites completed steps, not just appends.
                     if scan.warnings.is_empty() {
                         self.cache
@@ -192,37 +199,38 @@ impl AntigravityUsageReader {
         }
         candidates.extend(imported_copies.into_values());
         candidates.sort_by_key(|(modified, _, _)| *modified);
-        let mut records: BTreeMap<String, UsageRecord> = BTreeMap::new();
-        for (modified, session, scan) in candidates {
+        let mut copies = BTreeMap::new();
+        for (_, session, _) in &candidates {
+            *copies.entry(session).or_insert(0) += 1;
+        }
+        let mut records: BTreeMap<&str, Arc<UsageRecord>> = BTreeMap::new();
+        for (modified, session, scan) in &candidates {
             if !scan.records.is_empty() {
-                result.source_times.insert(session, modified);
+                result.source_times.insert(session.clone(), *modified);
             }
-            result.replaced_ids.extend(scan.replaced_ids);
-            result.ambiguous_sessions.extend(scan.ambiguous_sessions);
-            for mut record in scan.records {
-                if let Some(old) = records.get(&record.id) {
+            result.replaced_ids.extend(scan.replaced_ids.iter().cloned());
+            result.ambiguous_sessions.extend(scan.ambiguous_sessions.iter().cloned());
+            // 多个来源即使只改了一份，也要按时间顺序合并并检查计数冲突。
+            let single = copies[session] == 1;
+            for source in &scan.records {
+                if single && saved.get(&source.id).is_some_and(|old| Arc::ptr_eq(old, source)) {
+                    continue;
+                }
+                let mut record = Arc::clone(source);
+                if let Some(old) = records.get(source.id.as_str()) {
                     if old.tokens.complete()
                         && record.tokens.complete()
                         && old.tokens != record.tokens
                     {
                         result.warnings.push("Antigravity：同一步骤的副本计数不同，采用最近修改的来源；统计可能不完整。".into());
                     }
-                    if should_keep_model(&record.model, &old.model) {
-                        record.model = old.model.clone();
-                    }
-                    if record.project.is_empty() {
-                        record.project = old.project.clone();
-                    }
-                    record.estimated_duration =
-                        record.estimated_duration.or(old.estimated_duration);
-                    record.estimated_first_token =
-                        record.estimated_first_token.or(old.estimated_first_token);
+                    complete_record(&mut record, old);
                 }
-                records.insert(record.id.clone(), record);
+                records.insert(&source.id, record);
             }
         }
         for id in &result.replaced_ids {
-            records.remove(id);
+            records.remove(id.as_str());
         }
         result.records = records.into_values().collect();
         if unreadable > 0 {
@@ -256,7 +264,7 @@ fn session_names(root: &Path, unreadable: &mut usize) -> BTreeSet<String> {
     sessions
 }
 
-fn covers_imported_session(session: &str, scan: &Scan, saved: &BTreeMap<String, UsageRecord>) -> bool {
+fn covers_imported_session(session: &str, scan: &Scan, saved: &BTreeMap<String, Arc<UsageRecord>>) -> bool {
     if scan.records.is_empty() || !scan.warnings.is_empty() || scan.ambiguous_sessions.contains(session) {
         return false;
     }
@@ -337,7 +345,22 @@ fn orchestrator_planner(id: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn should_keep_model(current: &str, previous: &str) -> bool {
+pub(crate) fn complete_record(record: &mut Arc<UsageRecord>, old: &UsageRecord) {
+    if should_keep_model(&record.model, &old.model) {
+        Arc::make_mut(record).model.clone_from(&old.model);
+    }
+    if record.project.is_empty() && !old.project.is_empty() {
+        Arc::make_mut(record).project.clone_from(&old.project);
+    }
+    if record.estimated_duration.is_none() && old.estimated_duration.is_some() {
+        Arc::make_mut(record).estimated_duration = old.estimated_duration;
+    }
+    if record.estimated_first_token.is_none() && old.estimated_first_token.is_some() {
+        Arc::make_mut(record).estimated_first_token = old.estimated_first_token;
+    }
+}
+
+fn should_keep_model(current: &str, previous: &str) -> bool {
     if current == previous {
         return false;
     }
@@ -490,7 +513,6 @@ fn read_session(
             service_tier_reported: Some(false),
             estimated_duration: old.and_then(|r| r.estimated_duration),
             estimated_first_token: old.and_then(|r| r.estimated_first_token),
-            cost: None,
         };
         has_jsonl_only_steps |= old.is_none();
         records.insert(key, record);
@@ -504,7 +526,7 @@ fn read_session(
         record.id = format!("{prefix}{key}");
         record.session = session.into();
         record.project = native.project.clone();
-        scan.records.push(record);
+        scan.records.push(Arc::new(record));
     }
     scan.replaced_ids = native
         .linked_generations
@@ -760,7 +782,6 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
                 is_us_only: false,
                 estimated_duration: duration,
                 estimated_first_token: first,
-                cost: None,
             },
         );
     }

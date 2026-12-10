@@ -10,6 +10,7 @@ mod session_titles;
 mod state;
 mod updates;
 mod usage_export;
+mod usage_summary;
 #[cfg(any(target_os = "macos", windows))]
 mod upgrade;
 
@@ -30,10 +31,45 @@ fn get_snapshot(app: AppHandle) -> AppSnapshot {
 #[tauri::command]
 async fn get_usage_details(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     let state = controller(&app);
-    let store = state.store.lock().unwrap();
-    serde_json::to_string(&store.usage_details)
+    let details = state.store.lock().unwrap().usage_details.clone();
+    serde_json::to_string(&details)
         .map(tauri::ipc::Response::new)
         .map_err(|error| error.to_string())
+}
+
+type UsageData = (Arc<Vec<Arc<quota_core::UsageRecord>>>, Arc<Vec<Option<quota_core::Decimal>>>);
+
+fn usage_data(store: &state::Store) -> UsageData {
+    let details = &store.usage_details;
+    (details.records.clone(), details.costs.clone())
+}
+
+#[tauri::command]
+async fn get_usage_today(app: AppHandle, service: String, from: f64, now: f64) -> usage_summary::Summary {
+    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
+    usage_summary::today(&records, &costs, &service, from, now)
+}
+
+#[tauri::command]
+async fn get_usage_tray(
+    app: AppHandle, service: String, starts: Vec<f64>, now: f64,
+) -> Result<usage_summary::TraySummary, String> {
+    if starts.len() != 371 || !starts.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err("无效的用量日期范围".into());
+    }
+    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
+    Ok(usage_summary::tray(&records, &costs, &service, &starts, now))
+}
+
+#[tauri::command]
+async fn get_usage_models(app: AppHandle, service: String) -> BTreeMap<String, usage_summary::ModelUsage> {
+    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
+    usage_summary::models(&records, &costs, &service)
+}
+
+#[tauri::command]
+fn popover_ready(app: AppHandle) {
+    platform::popover_ready(&app);
 }
 
 #[tauri::command]
@@ -61,9 +97,11 @@ async fn usage_cost_totals(app: AppHandle, record_ids: HashSet<String>) -> CostT
     let state = controller(&app);
     let store = state.store.lock().unwrap();
     let prices = store.saved.prices();
+    let (records, costs) = usage_data(&store);
+    drop(store);
     let mut totals = BTreeMap::new();
-    for record in &store.usage_details.records {
-        if record.cost.is_none() || !record_ids.contains(&record.id) {
+    for (record, cost) in records.iter().zip(costs.iter()) {
+        if cost.is_none() || !record_ids.contains(&record.id) {
             continue;
         }
         add_costs(&mut totals, quota_core::price_record_breakdown(record, &prices));
@@ -88,10 +126,12 @@ async fn usage_cost_buckets(
     let state = controller(&app);
     let store = state.store.lock().unwrap();
     let prices = store.saved.prices();
+    let (records, costs) = usage_data(&store);
+    drop(store);
     let mut buckets = vec![CostTotals::new(); ends.len()];
-    for record in &store.usage_details.records {
-        if record.cost.is_none()
-            || record.date < from
+    let start = records.partition_point(|record| record.date < from);
+    for (record, cost) in records[start..].iter().zip(&costs[start..]) {
+        if cost.is_none()
             || service.as_ref().is_some_and(|s| s != &record.service)
             || model.as_ref().is_some_and(|m| m != &record.model)
         {
@@ -258,6 +298,9 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
     } else if antigravity_active && antigravity_source_changed {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move { monitor::refresh_antigravity(&handle, true).await; });
+    }
+    if platform::visible_services(&state.store.lock().unwrap().snapshot) == (false, false) {
+        platform::remove_popover(&app);
     }
     if !settings.automatic_updates {
         updates::cancel_check(&app);
@@ -491,6 +534,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_usage_details,
+            get_usage_today,
+            get_usage_tray,
+            get_usage_models,
+            popover_ready,
             usage_cost_detail,
             usage_cost_totals,
             usage_cost_buckets,
@@ -612,6 +659,7 @@ pub fn run() {
                     }
                 }
                 let _ = window.hide();
+                let _ = window.emit_to("main", "window-visibility", false);
                 #[cfg(target_os = "macos")]
                 {
                     let app = window.app_handle();

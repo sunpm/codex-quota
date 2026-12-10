@@ -1,4 +1,4 @@
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -28,31 +28,49 @@ type UsageDetails = Pick<AppSnapshot['usage'], 'records' | 'projectRoots' | 'ses
 type DesktopSnapshot = Omit<AppSnapshot, 'usage'> & {
   usage: Omit<AppSnapshot['usage'], keyof UsageDetails> & { revision: number }
 }
-let latestState: DesktopSnapshot | undefined
-let usageRequest: { revision: number; result: Promise<UsageDetails> } | undefined
+export const windowVisible = shallowRef(true)
+export const usageRevision = shallowRef(-1)
 
-async function applySnapshot(state: DesktopSnapshot) {
+function applySnapshot(state: DesktopSnapshot) {
   const { revision, ...usage } = state.usage
-  if (latestState && revision < latestState.usage.revision) return
-  latestState = state
-  if (usageRequest?.revision !== revision) {
-    usageRequest = { revision, result: invoke<UsageDetails>('get_usage_details') }
-  }
-  await usageRequest.result.then(details => {
-    if (latestState !== state) return
-    snapshot.value = { ...state, usage: { ...usage, ...details } }
-    connected.value = true
-  }, error => {
-    if (latestState !== state) return
-    usageRequest = undefined
-    actionError.value = String(error)
-  })
+  if (revision < usageRevision.value) return
+  usageRevision.value = revision
+  snapshot.value = { ...state, usage: { ...initial.usage, ...usage } }
+  connected.value = true
 }
 
-export async function initialize() {
+export function useUsageDetails(active: () => boolean) {
+  const details = shallowRef<UsageDetails>()
+  if (isDesktop) {
+    let request: { revision: number } | undefined
+    watch([active, usageRevision, () => snapshot.value.usage.scannedAt], async ([needed, revision]) => {
+      if (!needed) {
+        request = undefined
+        details.value = undefined
+        return
+      }
+      if (request?.revision === revision) return
+      const current = { revision }
+      request = current
+      await invoke<UsageDetails & { costs: (string | null)[] }>('get_usage_details').then(({ costs, ...data }) => {
+        if (request !== current) return
+        data.records.forEach((record, index) => { record.cost = costs[index] })
+        details.value = data
+      }, error => {
+        if (request !== current) return
+        request = undefined
+        actionError.value = String(error)
+      })
+    }, { immediate: true })
+  }
+  return details
+}
+
+export async function initialize(isPopover: boolean) {
   if (!isDesktop) return
   const unlisten = await listen<DesktopSnapshot>('app-state', event => applySnapshot(event.payload))
   await execute('get_snapshot')
+  if (isPopover) return unlisten
   const preferences = snapshot.value.settings
   if (preferences.monitoringEnabled && (preferences.recoveryNotifications || preferences.lowQuotaNotifications || preferences.resetCreditReminders || preferences.quotaResetReminders || preferences.announcementNotifications) || preferences.antigravityEnabled && preferences.antigravityAnnouncementNotifications) {
     await requestNotificationsIfNeeded()

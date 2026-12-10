@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { locale, t, backendText } from '@/lib/i18n'
 import { deepClone } from '@pmun/utils'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Plus, RefreshCw, Search } from '@lucide/vue'
-import type { AppSnapshot, ModelPricing, TokenRates, UsageService } from '@/types'
-import { actionError, execute, isPreview, openExternal } from '@/lib/app'
+import type { AppSnapshot, ModelPricing, ModelUsage, TokenRates, UsageService } from '@/types'
+import { invoke } from '@tauri-apps/api/core'
+import { actionError, execute, isDesktop, isPreview, openExternal, usageRevision, windowVisible } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -31,8 +32,22 @@ const fields = computed(() => [
   { key: 'input', label: t('新增输入') }, { key: 'output', label: t('输出') }, { key: 'cached', label: t('缓存命中') },
   { key: 'cacheWrite', label: t('缓存写入（短期）') }, { key: 'cacheWriteLong', label: t('缓存写入（长期）') },
 ] as const)
+const modelUsage = shallowRef<Map<string, ModelUsage>>()
+if (isDesktop) {
+  watch([() => props.open && !props.target && windowVisible.value, service, usageRevision], async ([open, selected], previous, onCleanup) => {
+    if (!open || selected !== previous[1]) modelUsage.value = undefined
+    if (!open) return
+    let current = true
+    onCleanup(() => { current = false })
+    await invoke<Record<string, ModelUsage>>('get_usage_models', { service: selected }).then(
+      result => { if (current) modelUsage.value = new Map(Object.entries(result)) },
+      reason => { if (current) error.value = String(reason) },
+    )
+  }, { immediate: true })
+}
 const usage = computed(() => {
-  const counts = new Map<string, { count: number; unpriced: number }>()
+  if (isDesktop) return modelUsage.value
+  const counts = new Map<string, ModelUsage>()
   for (const record of props.state.usage.records) {
     if (record.service !== service.value) continue
     const model = record.model.toLowerCase()
@@ -44,7 +59,7 @@ const usage = computed(() => {
   return counts
 })
 const rows = computed(() => props.state.prices.filter(price => price.service === service.value).map(price => ({
-  price, usage: usage.value.get(price.model.toLowerCase()), missing: Object.values(price.rates).every(value => value === null),
+  price, usage: usage.value?.get(price.model.toLowerCase()), missing: Object.values(price.rates).every(value => value === null),
 })))
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -135,7 +150,7 @@ async function save() {
           <Button variant="outline" size="sm" :disabled="!!busy || updatingPrices" @click="updatePrices"><RefreshCw :size="14" :class="{ spinning: updatingPrices }" />{{ updatingPrices ? t('更新中…') : t('更新官方价格') }}</Button>
           <Button id="pricing-add-button" variant="outline" size="sm" :disabled="!!busy" @click="edit()"><Plus :size="14" />{{ t('添加…') }}</Button>
         </div>
-        <div class="pricing-meta muted"><span>{{ t('价格快照 · {date}', { date: state.priceDate || t('内置') }) }}</span><span class="pricing-sources"><button @click="openExternal('https://developers.openai.com/api/docs/pricing')">OpenAI</button><template v-if="service === 'antigravity'"><button @click="openExternal('https://ai.google.dev/gemini-api/docs/pricing')">Google</button><button @click="openExternal('https://platform.claude.com/docs/en/about-claude/pricing')">Anthropic</button></template></span><span>{{ t('{count} 个模型', { count: filtered.length.toLocaleString(locale) }) }}</span></div>
+        <div class="pricing-meta muted"><span>{{ t('价格快照 · {date}', { date: state.priceDate || t('内置') }) }}</span><span class="pricing-sources"><button @click="openExternal('https://developers.openai.com/api/docs/pricing')">OpenAI</button><template v-if="service === 'antigravity'"><button @click="openExternal('https://ai.google.dev/gemini-api/docs/pricing')">Google</button><button @click="openExternal('https://platform.claude.com/docs/en/about-claude/pricing')">Anthropic</button></template></span><span v-if="usage || scope === 'all' || scope === 'custom'">{{ t('{count} 个模型', { count: filtered.length.toLocaleString(locale) }) }}</span></div>
         <p v-if="error || state.priceUpdateError" class="notice warning" role="alert">{{ backendText(error || state.priceUpdateError || '') }}</p>
         <p v-else-if="updated" class="muted" role="status">{{ isPreview ? t('离线预览不下载官方价格。') : t('官方价格已更新，自定义价格已保留。') }}</p>
         <div ref="tableScroll" class="table-scroll">
@@ -148,7 +163,7 @@ async function save() {
               <td class="number"><span v-if="isUnknownModel(row.price.model)" class="muted" :title="t('日志未报告模型，无法指定价格')">{{ t('模型未知') }}</span><Button v-else variant="ghost" size="sm" :disabled="!!busy" :data-edit-model="row.price.model" :aria-label="t('编辑 {model} 定价', { model: modelName(row.price.model) })" @click="edit(row.price)">{{ t('编辑…') }}</Button></td>
             </tr></tbody>
           </table>
-          <p v-if="!filtered.length" class="empty-state">{{ scope === 'unpriced' && !search ? t('没有未定价记录') : t('没有匹配的模型') }}</p>
+          <p v-if="usage && !filtered.length" class="empty-state">{{ scope === 'unpriced' && !search ? t('没有未定价记录') : t('没有匹配的模型') }}</p>
         </div>
         <div class="dialog-actions"><Button :disabled="!!busy" @click="emit('update:open', false)">{{ t('完成') }}</Button></div>
       </template>

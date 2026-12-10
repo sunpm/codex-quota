@@ -595,10 +595,11 @@ pub async fn read_usage(
         UsageRead::Import(_) => state.scan_lock.try_lock().map_err(|_| busy)?,
         UsageRead::Rescan(_) | UsageRead::Clear(_) => state.scan_lock.lock().await,
     };
-    {
+    let previous = {
         let mut store = state.store.lock().unwrap();
         store.snapshot.usage.refreshing = true;
-    }
+        store.usage_details.records.clone()
+    };
     state.emit(app);
     let reader = state.reader.clone();
     let scan = tauri::async_runtime::spawn_blocking(move || {
@@ -612,26 +613,27 @@ pub async fn read_usage(
         };
         let scan = reader.scan(rescan);
         drop(reader);
+        let unchanged = if Arc::ptr_eq(&previous, &scan.records) {
+            previous.len()
+        } else {
+            previous.iter().zip(scan.records.iter())
+                .take_while(|(old, new)| Arc::ptr_eq(old, new) || old == new)
+                .count()
+        };
         let (mut titles, warnings) = crate::session_titles::read(&codex_home);
         let sessions: std::collections::BTreeSet<_> = scan.records.iter().filter(|record| record.service == "codex").map(|record| &record.session).collect();
         titles.retain(|session, _| sessions.contains(session));
-        Ok((scan, titles, warnings, imported))
+        Ok((scan, unchanged, titles, warnings, imported))
     }).await;
     let result = {
         let mut store = state.store.lock().unwrap();
         store.snapshot.usage.refreshing = false;
         match scan {
-            Ok(Ok((scan, titles, title_warnings, imported))) => {
-                let changed = store.usage_details.records.len() != scan.records.len()
-                    || !store
-                        .usage_details
-                        .records
-                        .iter()
-                        .zip(&scan.records)
-                        .all(|(old, new)| old.same_usage(new));
+            Ok(Ok((scan, unchanged, titles, title_warnings, imported))) => {
+                let changed = unchanged != scan.records.len() || unchanged != store.usage_details.records.len();
+                store.usage_details.records = scan.records;
                 if changed {
-                    store.usage_details.records = scan.records;
-                    store.reprice();
+                    store.reprice_from(unchanged);
                 } else if store.usage_details.project_roots != scan.project_roots
                     || store.usage_details.session_titles != titles
                     || store.usage_details.codex_thread_parents != scan.codex_thread_parents

@@ -28,6 +28,7 @@ const sections = [
 ] as const
 const section = defineModel<string>('section', { required: true })
 const props = defineProps<{ state: AppSnapshot }>()
+const recordCount = computed(() => props.state.usage.recordCount ?? props.state.usage.records.length)
 const language = computed({
   get: () => props.state.settings.language,
   set: (value: LanguagePreference) => { void changeSettings({ language: value }) },
@@ -251,11 +252,11 @@ for (const { key } of thresholdFields) {
               <li v-for="warning in state.usage.warnings" :key="warning">{{ backendText(warning) }}</li>
             </ul>
             <p v-else-if="state.usage.scannedAt === null">{{ t('尚未读取本机日志') }}</p>
-            <p v-else-if="!state.usage.records.length">{{ t('未找到支持的用量记录。') }}</p>
+            <p v-else-if="!recordCount">{{ t('未找到支持的用量记录。') }}</p>
             <p v-else>{{ t('扫描未报告问题。') }}</p>
             <template v-if="state.usage.scannedAt !== null">
               <p class="muted">{{ t('上次完成的扫描：{date} · 读取文件数：{count}', { date: dateText(state.usage.scannedAt, true), count: state.usage.fileCount.toLocaleString(locale) }) }}</p>
-              <p v-if="!state.usage.refreshing && state.usage.warnings.length">{{ t('已计入统计的用量记录：{count}', { count: state.usage.records.length.toLocaleString(locale) }) }}</p>
+              <p v-if="!state.usage.refreshing && state.usage.warnings.length">{{ t('已计入统计的用量记录：{count}', { count: recordCount.toLocaleString(locale) }) }}</p>
             </template>
           </div>
         </details>

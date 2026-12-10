@@ -8,6 +8,7 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Arc,
     time::SystemTime,
 };
 
@@ -75,26 +76,9 @@ pub struct UsageRecord {
     pub service_tier_reported: Option<bool>,
     pub estimated_duration: Option<f64>,
     pub estimated_first_token: Option<f64>,
-    #[serde(default)]
-    pub cost: Option<String>,
 }
 
 impl UsageRecord {
-    pub fn same_usage(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.service == other.service
-            && self.session == other.session
-            && self.project == other.project
-            && self.model == other.model
-            && self.date == other.date
-            && self.tokens == other.tokens
-            && self.service_tier == other.service_tier
-            && self.is_us_only == other.is_us_only
-            && self.service_tier_reported == other.service_tier_reported
-            && self.estimated_duration == other.estimated_duration
-            && self.estimated_first_token == other.estimated_first_token
-    }
-
     pub fn estimated_output_tokens_per_second(&self) -> Option<f64> {
         self.estimated_duration
             .filter(|duration| self.tokens.output >= 200 && *duration >= 1.0)
@@ -105,7 +89,7 @@ impl UsageRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageScan {
-    pub records: Vec<UsageRecord>,
+    pub records: Arc<Vec<Arc<UsageRecord>>>,
     #[serde(default)]
     pub codex_thread_parents: BTreeMap<String, String>,
     #[serde(default)]
@@ -142,7 +126,7 @@ struct UsageHistory {
 
 #[derive(Clone, Default)]
 struct HistoryRecords {
-    supported: BTreeMap<String, UsageRecord>,
+    supported: BTreeMap<String, Arc<UsageRecord>>,
     other: BTreeMap<String, Value>,
 }
 
@@ -163,8 +147,7 @@ impl<'de> Deserialize<'de> for HistoryRecords {
                     if service == Some("codex") || (service == Some("antigravity") && id.starts_with("antigravity:v2:")) {
                         let mut record: UsageRecord = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
                         record.date += SWIFT_EPOCH_OFFSET;
-                        record.cost = None;
-                        records.supported.insert(id, record);
+                        records.supported.insert(id, Arc::new(record));
                     } else {
                         records.other.insert(id, value);
                     }
@@ -182,7 +165,6 @@ impl Serialize for HistoryRecords {
         for (id, record) in &self.supported {
             let mut value = serde_json::to_value(record).map_err(serde::ser::Error::custom)?;
             value["date"] = Value::from(record.date - SWIFT_EPOCH_OFFSET);
-            value.as_object_mut().expect("typed usage record").remove("cost");
             map.serialize_entry(id, &value)?;
         }
         for (id, value) in &self.other {
@@ -224,14 +206,12 @@ impl UsageHistory {
     }
 }
 
-#[derive(Clone)]
 struct CodexLogRecord {
-    usage: UsageRecord,
+    usage: Arc<UsageRecord>,
     model_from_event: bool,
     request: Option<(String, Option<String>)>,
 }
 
-#[derive(Clone)]
 struct CachedFile {
     size: u64,
     modified: SystemTime,
@@ -271,6 +251,7 @@ pub struct LocalUsageReader {
     history_path: PathBuf,
     cache: HashMap<PathBuf, CachedFile>,
     history: UsageHistory,
+    ordered: Arc<Vec<Arc<UsageRecord>>>,
     history_dirty: bool,
     history_loaded: bool,
     antigravity: crate::antigravity_usage::AntigravityUsageReader,
@@ -292,6 +273,7 @@ impl LocalUsageReader {
             history_path,
             cache: HashMap::new(),
             history: UsageHistory::default(),
+            ordered: Arc::default(),
             history_dirty: false,
             history_loaded: false,
             antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home, t3_home),
@@ -318,7 +300,7 @@ impl LocalUsageReader {
             .retain(|_, value| value.get("service").and_then(Value::as_str) != Some(service));
         // Include the other service's in-memory observations in the same atomic write.
         for (id, record) in &self.history.records.supported {
-            if record.service != service && history.records.supported.get(id) != Some(record) {
+            if record.service != service {
                 history.records.supported.insert(id.clone(), record.clone());
             }
         }
@@ -341,6 +323,7 @@ impl LocalUsageReader {
         }
         self.history_dirty = false;
         self.history = history;
+        self.ordered = Arc::default();
         self.history_loaded = true;
         if service == "codex" { self.cache.clear(); }
         else { self.antigravity.clear_cache(); }
@@ -393,7 +376,8 @@ impl LocalUsageReader {
             self.cache.clear();
         }
         let mut result = UsageScan::default();
-        if !self.history_loaded {
+        let reload = !self.history_loaded;
+        if reload {
             match UsageHistory::load(&self.history_path) {
                 Ok(history) => {
                     self.history = history;
@@ -407,6 +391,8 @@ impl LocalUsageReader {
             }
         }
         let mut records = std::mem::take(&mut self.history.records.supported);
+        let mut records_changed = false;
+        let mut codex_changed = reload || rescan;
         let mut files = Vec::new();
         let mut failures = 0;
         for name in ["sessions", "archived_sessions"] {
@@ -419,14 +405,15 @@ impl LocalUsageReader {
         }
         // 父会话优先，fork 重放不把已发生用量挪到未来。
         files.sort_by(|a, b| a.file_name().cmp(&b.file_name()).then_with(|| a.cmp(b)));
-        let alive: BTreeSet<_> = files.iter().cloned().collect();
+        let alive: BTreeSet<_> = files.iter().collect();
         let mut invalid = 0;
         let mut continuations = BTreeMap::new();
         let sessions = self.codex_home.join("sessions");
         for file in &files {
-            match self.read_file(file) {
+            match self.read_file(file, &records) {
                 Ok(saved) => {
                     if let Some(saved) = saved {
+                        codex_changed = true;
                         self.cache.insert(file.clone(), saved);
                     }
                     if file.starts_with(&sessions) {
@@ -439,14 +426,16 @@ impl LocalUsageReader {
                 Err(_) => failures += 1,
             }
         }
+        let cached = self.cache.len();
         self.cache.retain(|file, _| alive.contains(file));
-        self.history_dirty |= update_legacy_fork_replays(
+        codex_changed |= self.cache.len() != cached;
+        self.history_dirty |= codex_changed && update_legacy_fork_replays(
             &self.cache, &self.codex_home.join("archived_sessions"), &mut self.history.codex_fork_replays,
         );
         for (id, dates) in &self.history.codex_fork_replays {
             if records.get(id).is_some_and(|old| dates.contains(&old.date)) {
                 records.remove(id);
-                self.history_dirty = true;
+                records_changed = true;
             }
         }
         for saved in files.iter().filter_map(|file| self.cache.get(file)) {
@@ -457,19 +446,22 @@ impl LocalUsageReader {
             if let Some((child, parent)) = &saved.thread_parent {
                 result.codex_thread_parents.insert(child.clone(), parent.clone());
             }
+            if !codex_changed { continue; }
             for record in &saved.records {
                 let replayed = self.history.codex_fork_replays.get(&record.usage.id)
                     .is_some_and(|dates| dates.contains(&record.usage.date));
                 if !replayed {
-                    self.history_dirty |= merge_record(&mut records, record);
+                    records_changed |= merge_record(&mut records, record);
                 }
             }
         }
-        for record in records.values_mut() {
-            if let Some(thread) = continuations.get(&record.session).filter(|_| record.service == "codex") {
-                if record.session != *thread {
-                    record.session.clone_from(thread);
-                    self.history_dirty = true;
+        if codex_changed && !continuations.is_empty() {
+            for record in records.values_mut().filter(|record| record.service == "codex") {
+                if let Some(thread) = continuations.get(&record.session) {
+                    if record.session != *thread {
+                        Arc::make_mut(record).session.clone_from(thread);
+                        records_changed = true;
+                    }
                 }
             }
         }
@@ -483,34 +475,37 @@ impl LocalUsageReader {
         result.file_count += antigravity.file_count;
         result.warnings.extend(antigravity.warnings);
         for id in antigravity.replaced_ids {
-            self.history_dirty |= records.remove(&id).is_some();
+            records_changed |= records.remove(&id).is_some();
         }
         for mut record in antigravity.records {
             if let Some(old) = records.get(&record.id) {
-                if crate::antigravity_usage::should_keep_model(&record.model, &old.model) {
-                    record.model.clone_from(&old.model);
-                }
-                if record.project.is_empty() { record.project = old.project.clone(); }
-                record.estimated_duration = record.estimated_duration.or(old.estimated_duration);
-                record.estimated_first_token = record.estimated_first_token.or(old.estimated_first_token);
+                if Arc::ptr_eq(old, &record) { continue; }
+                crate::antigravity_usage::complete_record(&mut record, old);
+                if old == &record { continue; }
             }
-            if records.get(&record.id) != Some(&record) {
-                records.insert(record.id.clone(), record);
-                self.history_dirty = true;
-            }
+            records.insert(record.id.clone(), record);
+            records_changed = true;
         }
-        let projects: BTreeSet<_> = records
-            .values()
-            .map(|record| record.project.clone())
-            .collect();
+        let mut projects = BTreeSet::new();
+        for record in records.values() {
+            projects.insert(record.project.as_str());
+        }
         for project in projects {
-            if let Some(root) = main_project_path(&project)
-                .or_else(|| self.history.project_roots.get(&project).cloned())
+            if let Some(root) = main_project_path(project)
+                .or_else(|| self.history.project_roots.get(project).cloned())
             {
-                result.project_roots.insert(project, root);
+                result.project_roots.insert(project.to_owned(), root);
             }
         }
-        result.records = records.values().cloned().collect();
+        self.history_dirty |= records_changed;
+        if records_changed || reload || self.ordered.len() != records.len() {
+            let mut ordered: Vec<_> = records.values().map(Arc::clone).collect();
+            ordered.sort_unstable_by(|a, b| a.date.total_cmp(&b.date).then_with(|| a.id.cmp(&b.id)));
+            if *self.ordered != ordered {
+                self.ordered = Arc::new(ordered);
+            }
+        }
+        result.records = Arc::clone(&self.ordered);
         self.history.records.supported = records;
         if self.history_loaded {
             for (project, root) in &result.project_roots {
@@ -529,9 +524,6 @@ impl LocalUsageReader {
                 }
             }
         }
-        result
-            .records
-            .sort_by(|a, b| a.date.total_cmp(&b.date).then_with(|| a.id.cmp(&b.id)));
         if failures > 0 {
             result
                 .warnings
@@ -552,22 +544,22 @@ impl LocalUsageReader {
         }
         Ok(())
     }
-    fn read_file(&self, path: &Path) -> io::Result<Option<CachedFile>> {
+    fn read_file(&mut self, path: &Path, history: &BTreeMap<String, Arc<UsageRecord>>) -> io::Result<Option<CachedFile>> {
         let metadata = fs::metadata(path)?;
         if !metadata.is_file() {
             return Err(io::Error::other("not regular file"));
         }
         let modified = metadata.modified()?;
         let identifier = file_id::get_file_id(path).ok();
-        let previous = self.cache.get(path);
-        if previous.is_some_and(|p| {
+        let previous = self.cache.get_mut(path);
+        if previous.as_ref().is_some_and(|p| {
             p.identifier == identifier && p.size == metadata.len() && p.modified == modified
         }) {
             return Ok(None);
         }
         let appended = path.extension().is_some_and(|ext| ext == "jsonl")
             && identifier.is_some()
-            && previous.is_some_and(|p| {
+            && previous.as_ref().is_some_and(|p| {
                 p.identifier == identifier && metadata.len() > p.size && modified >= p.modified
             });
         parse_file(
@@ -576,6 +568,7 @@ impl LocalUsageReader {
             modified,
             identifier,
             if appended { previous } else { None },
+            history,
         )
         .map(Some)
     }
@@ -748,10 +741,10 @@ fn replay_prefix(child: &CachedFile, fork_time: f64, parent: &CachedFile, archiv
     matching_prefix(false)
 }
 
-fn merge_record(records: &mut BTreeMap<String, UsageRecord>, parsed: &CodexLogRecord) -> bool {
+fn merge_record(records: &mut BTreeMap<String, Arc<UsageRecord>>, parsed: &CodexLogRecord) -> bool {
     let record = &parsed.usage;
     if let Some(old) = records.get_mut(&record.id) {
-        if record.date > old.date {
+        if Arc::ptr_eq(old, record) || record.date > old.date {
             return false;
         }
         if record.date == old.date {
@@ -760,23 +753,29 @@ fn merge_record(records: &mut BTreeMap<String, UsageRecord>, parsed: &CodexLogRe
             }
             let mut changed = false;
             if parsed.model_from_event && old.model != record.model {
-                old.model.clone_from(&record.model);
+                Arc::make_mut(old).model.clone_from(&record.model);
                 changed = true;
             }
-            changed |= fill_missing(&mut old.estimated_duration, record.estimated_duration);
-            changed |= fill_missing(&mut old.estimated_first_token, record.estimated_first_token);
-            changed |= fill_missing(&mut old.service_tier_reported, record.service_tier_reported);
-            changed |= fill_missing(&mut old.tokens.cache_write_reported, record.tokens.cache_write_reported);
+            if old.estimated_duration.is_none() && record.estimated_duration.is_some() {
+                Arc::make_mut(old).estimated_duration = record.estimated_duration;
+                changed = true;
+            }
+            if old.estimated_first_token.is_none() && record.estimated_first_token.is_some() {
+                Arc::make_mut(old).estimated_first_token = record.estimated_first_token;
+                changed = true;
+            }
+            if old.service_tier_reported.is_none() && record.service_tier_reported.is_some() {
+                Arc::make_mut(old).service_tier_reported = record.service_tier_reported;
+                changed = true;
+            }
+            if old.tokens.cache_write_reported.is_none() && record.tokens.cache_write_reported.is_some() {
+                Arc::make_mut(old).tokens.cache_write_reported = record.tokens.cache_write_reported;
+                changed = true;
+            }
             return changed;
         }
     }
     records.insert(record.id.clone(), record.clone());
-    true
-}
-
-fn fill_missing<T>(target: &mut Option<T>, value: Option<T>) -> bool {
-    if target.is_some() || value.is_none() { return false; }
-    *target = value;
     true
 }
 
@@ -796,7 +795,8 @@ fn parse_file(
     size: u64,
     modified: SystemTime,
     identifier: Option<file_id::FileId>,
-    previous: Option<&CachedFile>,
+    previous: Option<&mut CachedFile>,
+    history: &BTreeMap<String, Arc<UsageRecord>>,
 ) -> io::Result<CachedFile> {
     let compressed = path.extension().is_some_and(|ext| ext == "zst");
     let filename = path.file_name().unwrap_or_default().to_string_lossy();
@@ -807,7 +807,7 @@ fn parse_file(
         .unwrap_or(filename);
     let valid_uuid = is_uuid(filename_id);
     let session = if valid_uuid { filename_id } else { filename }.to_owned();
-    let mut context = previous
+    let mut context = previous.as_ref()
         .map(|p| p.context.clone())
         .unwrap_or_else(|| ParseContext {
             emitter: session.clone(),
@@ -826,11 +826,9 @@ fn parse_file(
             previous_signature: None,
             line_number: 0,
         });
-    let mut records = previous
-        .map(|p| p.records[..p.complete_record_count].to_vec())
-        .unwrap_or_default();
-    let mut invalid = previous.map_or(0, |p| p.complete_invalid_lines);
-    let mut offset = previous.map_or(0, |p| p.offset);
+    let mut records = Vec::new();
+    let mut invalid = previous.as_ref().map_or(0, |p| p.complete_invalid_lines);
+    let mut offset = previous.as_ref().map_or(0, |p| p.offset);
     let mut file = File::open(path)?;
     let input: Box<dyn Read> = if compressed {
         // 默认读取全部拼接帧；解码器的 EOF 校验保留截断/损坏错误。
@@ -865,7 +863,7 @@ fn parse_file(
         }
     }
     let checkpoint = context.clone();
-    let complete_record_count = records.len();
+    let complete_record_count = previous.as_ref().map_or(0, |p| p.complete_record_count) + records.len();
     let complete_invalid_lines = invalid;
     // 无换行但完整的 JSON 参与展示；续读回到末行起点恢复上下文。
     let complete_tail = pending.is_empty() || serde_json::from_slice::<Value>(&pending).is_ok();
@@ -878,6 +876,18 @@ fn parse_file(
             &mut records,
             &mut invalid,
         );
+    }
+    for parsed in &mut records {
+        if let Some(saved) = history.get(&parsed.usage.id).filter(|saved| *saved == &parsed.usage) {
+            parsed.usage = Arc::clone(saved);
+        }
+    }
+    // 读完再转移旧前缀，I/O 失败时保留上次完整的缓存和断点。
+    if let Some(previous) = previous {
+        let mut prefix = std::mem::take(&mut previous.records);
+        prefix.truncate(previous.complete_record_count);
+        prefix.append(&mut records);
+        records = prefix;
     }
     Ok(CachedFile {
         size,
@@ -1136,10 +1146,9 @@ impl ParseContext {
             service_tier_reported: Some(self.service_tier_reported),
             estimated_duration: timing.map(|value| value.0),
             estimated_first_token: timing.and_then(|value| value.1),
-            cost: None,
         };
         records.push(CodexLogRecord {
-            usage,
+            usage: Arc::new(usage),
             model_from_event,
             request,
         });

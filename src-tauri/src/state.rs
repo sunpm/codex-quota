@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub fn now() -> f64 {
@@ -289,10 +290,11 @@ pub struct AntigravitySnapshot {
     pub login_reported: bool,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageDetails {
-    pub records: Vec<UsageRecord>,
+    pub records: Arc<Vec<Arc<UsageRecord>>>,
+    pub costs: Arc<Vec<Option<quota_core::Decimal>>>,
     pub project_roots: BTreeMap<String, String>,
     pub session_titles: BTreeMap<String, String>,
     pub codex_thread_parents: BTreeMap<String, String>,
@@ -303,6 +305,7 @@ pub struct UsageDetails {
 #[serde(rename_all = "camelCase")]
 pub struct UsageSnapshot {
     pub revision: u64,
+    pub record_count: usize,
     pub warnings: Vec<String>,
     pub scanned_at: Option<f64>,
     pub file_count: usize,
@@ -623,13 +626,23 @@ impl Store {
     }
 
     pub fn reprice(&mut self) {
+        self.reprice_from(0);
+    }
+
+    pub fn reprice_from(&mut self, start: usize) {
         let prices = self.saved.prices();
-        for record in &mut self.usage_details.records {
-            record.cost = quota_core::price_record(record, &prices).map(|v| v.to_string());
-        }
+        let records = &self.usage_details.records;
+        let costs = Arc::make_mut(&mut self.usage_details.costs);
+        costs.truncate(start);
+        costs.extend(records[start..].iter().map(|record| quota_core::price_record(record, &prices)));
+        self.snapshot.usage.record_count = records.len();
         self.snapshot.usage.revision += 1;
         let mut display_prices = prices.clone();
-        for record in &self.usage_details.records {
+        let mut seen = BTreeSet::new();
+        for record in records.iter() {
+            if !seen.insert((&record.service, &record.model)) {
+                continue;
+            }
             let key = format!("{}:{}", record.service, record.model.to_lowercase());
             display_prices.entry(key).or_insert_with(|| {
                 let mut price = quota_core::lookup_price(&record.service, &record.model, &prices)
