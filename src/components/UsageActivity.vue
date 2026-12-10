@@ -78,7 +78,7 @@ header > span { margin-right: auto; }
 .weekdays { width: 20px; text-align: center; line-height: 1; }
 .week { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .week span { white-space: nowrap; }
-.week button { width: 100%; aspect-ratio: 1; max-height: 18px; border-radius: 2px; }
+.week button { width: 100%; aspect-ratio: 1; border-radius: 2px; }
 .week button:hover, .week button:focus-visible { outline: 2px solid var(--foreground); outline-offset: -1px; }
 [data-level="0"] { background: var(--secondary); }
 [data-level="1"] { background: var(--heat-1); }

@@ -717,6 +717,11 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
     })();
 
     if let Ok(menu) = menu {
+        #[cfg(target_os = "macos")]
+        if objc2::available!(macos = 27.0) {
+            let menu = menu.clone();
+            let _ = app.run_on_main_thread(move || macos_tray::show_progress_icons(&menu));
+        }
         if tray.set_menu(Some(menu)).is_ok() {
             app.state::<TrayCountdowns>().0.lock().unwrap().insert(id, countdowns);
         }
@@ -806,7 +811,7 @@ pub fn set_application_menu(app: &AppHandle, language: Language) -> tauri::Resul
 
 pub const POPOVER_LABEL: &str = "popover";
 const POPOVER_WIDTH: f64 = 508.0;
-const POPOVER_HEIGHT: f64 = 566.0;
+const POPOVER_HEIGHT: f64 = 542.0;
 #[cfg(target_os = "macos")]
 const POPOVER_SERVICE_KEY: &str = "menuBar.popoverService";
 

@@ -7,7 +7,7 @@ use quota_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -55,6 +55,7 @@ pub struct Settings {
     pub quota_reset_reminder_minutes: Vec<u32>,
     pub announcement_notifications: bool,
     pub show_tray: bool,
+    pub privacy_mode: bool,
     pub hide_dock_on_close: bool,
     pub cmd_q_closes_window: bool,
     pub launch_at_login: bool,
@@ -120,6 +121,7 @@ impl Settings {
                 "menuBar.codex.visible",
                 flag("menuBar.visible", true) && flag("service.codex.menuBar", true),
             ),
+            privacy_mode: flag("appearance.privacyMode", false),
             hide_dock_on_close: flag("window.hideDockOnClose", true),
             cmd_q_closes_window: flag("window.cmdQClosesWindow", false),
             launch_at_login: flag("launchAtLogin", false),
@@ -206,6 +208,7 @@ impl Settings {
             ),
             ("quota.resetReminders", self.quota_reset_reminders),
             ("menuBar.codex.visible", self.show_tray),
+            ("appearance.privacyMode", self.privacy_mode),
             #[cfg(target_os = "macos")]
             ("window.hideDockOnClose", self.hide_dock_on_close),
             #[cfg(target_os = "macos")]
@@ -293,6 +296,7 @@ pub struct UsageDetails {
     pub project_roots: BTreeMap<String, String>,
     pub session_titles: BTreeMap<String, String>,
     pub codex_thread_parents: BTreeMap<String, String>,
+    pub local_codex_threads: BTreeSet<String>,
 }
 
 #[derive(Clone, Default, Serialize)]

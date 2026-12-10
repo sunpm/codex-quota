@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { privateProject, privateSession } from '@/lib/privacy'
 import { locale, t } from '@/lib/i18n'
 import { computed, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
@@ -33,7 +34,10 @@ const allColumns = computed<Column[]>(() => [
   { id: 'time', label: t('时间'), width: 120, min: 100, sortValue: r => r.date, value: (r: UsageRecord) => timeFormat.value.format(r.date * 1000).replace(', ', ' '), title: (r: UsageRecord) => dateText(r.date, true) },
   { id: 'model', label: t('模型'), width: 140, min: 100, value: (r: UsageRecord) => modelName(r.model) },
   { id: 'cost', label: locale.value === 'en' ? 'Est. cost' : costLabel(total.value), width: 105, min: 100, numeric: true, sortValue: r => r.cost === null ? null : Number(r.cost), value: (r: UsageRecord) => money(r.cost), title: (r: UsageRecord) => exactMoney(r.cost) },
-  ...(props.showIdentity ? [
+  ...(props.showIdentity ? props.state.settings.privacyMode ? [
+    { id: 'session', label: t('对话'), width: 168, min: 120, value: (r: UsageRecord) => privateSession(r.service, r.session) },
+    { id: 'project', label: t('项目'), width: 116, min: 100, value: (r: UsageRecord) => privateProject(r, props.state.usage.projectRoots) },
+  ] : [
     { id: 'session', label: t('对话'), width: 168, min: 120, value: (r: UsageRecord) => (r.service === 'codex' ? props.state.usage.sessionTitles[r.session] : undefined) || `${basename(props.state.usage.projectRoots[r.project] ?? r.project)} · ${r.session.slice(0, 12)}`, title: (r: UsageRecord) => `${(r.service === 'codex' ? props.state.usage.sessionTitles[r.session] : undefined) || r.session}\n${r.session}` },
     { id: 'project', label: t('项目'), width: 116, min: 100, value: (r: UsageRecord) => basename(props.state.usage.projectRoots[r.project] ?? r.project), title: (r: UsageRecord) => r.project },
   ] : []),

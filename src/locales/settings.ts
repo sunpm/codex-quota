@@ -1,4 +1,8 @@
 export default {
+  '隐私模式': 'Privacy mode',
+  '5 小时和周额度': '5-hour and weekly',
+  '项目 {number}': 'Project {number}',
+  '对话 {number}': 'Chat {number}',
   '从目录导入…': 'Import from folder…',
   '已导入 {count} 条记录': 'Imported {count} records',
   '已跳过 {count} 个重叠会话': 'Skipped {count} overlapping conversations',

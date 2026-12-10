@@ -635,12 +635,14 @@ pub async fn read_usage(
                 } else if store.usage_details.project_roots != scan.project_roots
                     || store.usage_details.session_titles != titles
                     || store.usage_details.codex_thread_parents != scan.codex_thread_parents
+                    || store.usage_details.local_codex_threads != scan.local_codex_threads
                 {
                     store.snapshot.usage.revision += 1;
                 }
                 store.usage_details.project_roots = scan.project_roots;
                 store.usage_details.session_titles = titles;
                 store.usage_details.codex_thread_parents = scan.codex_thread_parents;
+                store.usage_details.local_codex_threads = scan.local_codex_threads;
                 store.snapshot.usage.warnings = scan.warnings;
                 store.snapshot.usage.warnings.extend(title_warnings);
                 if let Some(error) = scan.history_error {

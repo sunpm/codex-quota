@@ -39,6 +39,12 @@ pnpm dev
 
 默认 Codex 预览包含跨越正常、预警和耗尽状态的历史曲线、重置后的采样断线，以及三张到期时间不同的重置卡，可检查分段颜色和各卡独立倒计时。
 
+在 `?preview&page=quota` 后追加 `&cards=none`、`single`、`simultaneous`、`later`、`expired` 或 `partial`，分别查看零张、单张、同刻到期、超过一天、已到期和部分未知的示例。悬浮面板支持相同参数。
+
+`?preview&popover=1&quota=account` 展示同时有额度窗口、长积分余额和个人支出限额的账户，包含 100% 和个位数余量及未知重置时间。[浅色面板](images/tray.png) · [深色面板](images/tray-dark.png) · [原生小组件可行性评估](archive/desktop-widgets.md)
+
+用量扫描仅将当前 `sessions` 中能从日志头确认的非子代理线程 UUID 放入内存跳转集合。桌面命令按该集合核对后，通过系统打开 [Codex 本机对话链接](https://learn.chatgpt.com/docs/reference/commands#supported-links)。返回成功只代表系统接受了请求。浏览器示例中的今日对话可体验复制，无法调用客户端。
+
 `?preview&quota=weekly-only` 展示 Codex 七天额度及对应趋势。`?preview&quota=individual-limit` 展示仅提供个人支出限额的账号。`?preview&popover=1` 展示菜单栏 / 托盘悬浮统计面板（支持深浅色背景切换）。默认预览中可点击额度曲线的上升区段，检查同期 Codex 记录及返回路径。
 
 应用版本以 `package.json` 为准，Tauri 配置与网页预览直接读取该字段。正式发版使用 `pnpm release <版本>` 同步 Cargo 版本、锁文件和 CHANGELOG；普通 PR 无需递增版本，也不会触发发布。操作步骤见 [手动发布](updating.md#手动发布)。
@@ -54,6 +60,8 @@ CODEX_QUOTA_PREVIEW=1 CODEX_QUOTA_DATA_DIR="$PWD/work/native-preview" pnpm tauri
 同时设置这两个变量时，新的空目录默认启用两项匿名额度样例。Codex 显示 85% 和 62%，Antigravity CLI 的 5 小时最低值来自 Claude / GPT（75%），周最低值来自 Argon（68%）。在设置中将来源切换到 IDE 可查看无窗口类型的 78%，切换到桌面 App 可查看仅周额度的 100%。再次启动沿用隔离目录内的偏好。正式版正在运行时，可在上述命令末尾加 `--config '{"identifier":"local.codexquota.traypreview"}'`，为预览使用独立应用标识。
 
 在 macOS 上依次检查两项显示、任一单项和全部隐藏。默认关窗后仅在有菜单栏入口时隐藏 Dock 图标，关闭「关闭窗口后隐藏程序坞图标」后应始终保留图标。重新打开应恢复同一窗口和 Dock 图标。确认 ⌘Q 默认退出，开启「⌘Q 仅关闭窗口」后只关闭主窗口，应用菜单和菜单栏右键菜单仍可退出。重启核对两项偏好。
+
+macOS 27 起，AppKit 默认可能隐藏菜单图像。托盘菜单创建后，在主线程为带进度条的菜单项设置 `preferredImageVisibility` 为可见。右键打开菜单，核对 Codex 与 Antigravity 的进度条及剩余百分比。
 
 点击双行区域两端，检查切换服务后固定、取消固定、失焦、Esc 和重启恢复。悬停核对最低值来源与重置时间，右键核对分组、进度条和倒计时。分别在浅深色、选中和外接屏幕上检查清晰度、对齐与系统着色。Windows 需在原生环境检查两个独立图标、悬停提示及各自的面板入口。
 

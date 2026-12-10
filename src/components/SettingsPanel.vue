@@ -6,6 +6,7 @@ import SlidingSelection from './SlidingSelection.vue'
 import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelTop, Settings2, Table2, Wallet } from '@lucide/vue'
 import type { AppSnapshot, Settings, UsageService } from '@/types'
 import { usageService } from '@/lib/usage-filters'
+import { privateSession } from '@/lib/privacy'
 import { dateText, serviceName } from '@/lib/usage'
 import { actionError, cancelUpdate, changeSettings, checkForUpdates, execute, isPreview, notificationGuideOpen, notificationStatus, openExternal, readNotificationStatus, requestNotificationsIfNeeded, systemCommand } from '@/lib/app'
 import { Button } from '@/components/ui/button'
@@ -131,6 +132,10 @@ for (const { key } of thresholdFields) {
           </NativeSelect>
         </div>
         <div class="setting-row"><label for="refresh-interval">{{ t('刷新间隔') }}</label><Popover v-model:open="intervalOpen"><PopoverAnchor as-child><NativeSelect id="refresh-interval" :model-value="intervalSelection" @change="selectInterval(($event.target as HTMLSelectElement).value)"><NativeSelectOption v-for="item in intervals" :key="item.value" :value="item.value">{{ t(item.label) }}</NativeSelectOption><NativeSelectOption v-if="!intervals.some(item => item.value === state.settings.refreshInterval)" :value="state.settings.refreshInterval">{{ t('{count} 秒', { count: state.settings.refreshInterval }) }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义…') }}</NativeSelectOption></NativeSelect></PopoverAnchor><PopoverContent class="interval-popover" align="end"><form @submit.prevent="saveInterval"><label class="field" for="custom-interval">{{ t('刷新间隔（秒）') }}<input id="custom-interval" v-model.number="intervalDraft" type="number" min="30" step="1" required autofocus /></label><p class="muted">{{ t('最低 30 秒') }}</p><div class="dialog-actions"><Button size="sm" type="button" variant="outline" @click="intervalOpen = false">{{ t('取消') }}</Button><Button size="sm" type="submit">{{ t('保存') }}</Button></div></form></PopoverContent></Popover></div>
+        <div class="setting-row">
+          <label for="privacy">{{ t('隐私模式') }}</label>
+          <Switch id="privacy" :model-value="state.settings.privacyMode" @update:model-value="changeSettings({ privacyMode: $event })" />
+        </div>
         <template v-if="state.platform === 'macos' || isPreview">
           <div class="setting-row">
             <label for="hide-dock-on-close">{{ t('关闭窗口后隐藏程序坞图标') }}</label>
@@ -233,7 +238,7 @@ for (const { key } of thresholdFields) {
           <p v-if="importResult.importedRecords">{{ t('已导入 {count} 条记录', { count: importResult.importedRecords.toLocaleString(locale) }) }}</p>
           <details v-if="importResult.skippedSessions.length" class="import-overlaps">
             <summary>{{ t('已跳过 {count} 个重叠会话', { count: importResult.skippedSessions.length.toLocaleString(locale) }) }}</summary>
-            <ul><li v-for="session in importResult.skippedSessions" :key="session"><code>{{ session }}</code></li></ul>
+            <ul><li v-for="session in importResult.skippedSessions" :key="session"><code>{{ state.settings.privacyMode ? privateSession('antigravity', session) : session }}</code></li></ul>
           </details>
           <p v-if="!importResult.importedRecords && !importResult.skippedSessions.length && !importResult.warnings.length">{{ t('未找到支持的用量记录。') }}</p>
           <ul v-if="importResult.warnings.length" class="usage-scan-warnings"><li v-for="warning in importResult.warnings" :key="warning">{{ backendText(warning) }}</li></ul>

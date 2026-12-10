@@ -56,22 +56,12 @@ colors:
   warning-text-dark: "#e5b983"
   glass-fg-light: "#151821"
   glass-fg-dark: "#f1f3f8"
-  glass-muted-light: "rgba(21, 24, 33, 0.62)"
-  glass-muted-dark: "rgba(235, 238, 248, 0.64)"
-  glass-track-light: "rgba(15, 23, 42, 0.11)"
-  glass-track-dark: "rgba(255, 255, 255, 0.14)"
-  glass-control-bg-light: "rgba(15, 23, 42, 0.06)"
-  glass-control-bg-dark: "rgba(255, 255, 255, 0.08)"
-  glass-pill-active-bg-light: "#181a24"
-  glass-pill-active-bg-dark: "#f8fafc"
-  glass-pill-active-fg-light: "#fff"
-  glass-pill-active-fg-dark: "#12141b"
-  glass-quota-normal-light: "#16a34a"
-  glass-quota-normal-dark: "#1ee84e"
-  glass-quota-warning-light: "#d97706"
-  glass-quota-warning-dark: "#f59e0b"
-  glass-quota-exhausted-light: "#dc2626"
-  glass-quota-exhausted-dark: "#f43f5e"
+  glass-muted-light: "#575e68"
+  glass-muted-dark: "#b7bfca"
+  glass-track-light: "#e4e8ec"
+  glass-track-dark: "#404651"
+  glass-bar-light: "#979fa9"
+  glass-bar-dark: "#929ba7"
   service-codex: "#3279bd"
   service-antigravity: "#448d86"
   heat-1-light: "#bfdbfe"
@@ -183,7 +173,7 @@ rounded:
   control: "6px"
   selection-track: "7px"
   card: "10px"
-  glass-card: "14px"
+  glass-card: "13px"
   glass-shell: "18px"
   pill: "999px"
 spacing:
@@ -292,25 +282,25 @@ components:
     height: "10px"
   glass-shell:
     width: "508px"
-    height: "566px"
+    height: "542px"
     rounded: "{rounded.glass-shell}"
     textColor: "{colors.glass-fg-light}"
     padding: "13px 15px 11px"
   glass-card:
     rounded: "{rounded.glass-card}"
-    padding: "12px 14px"
+    padding: "13px 14px"
   tray-meter:
     textColor: "{colors.glass-fg-light}"
     typography: "{typography.summary-detail}"
   tray-meter-cell:
     backgroundColor: "{colors.glass-track-light}"
     rounded: "{rounded.cell}"
-    height: "10px"
+    height: "8px"
   tray-service-active:
-    backgroundColor: "{colors.glass-pill-active-bg-light}"
-    textColor: "{colors.glass-pill-active-fg-light}"
-    height: "27px"
-    padding: "0 11px 0 7px"
+    backgroundColor: "{colors.glass-fg-light}"
+    textColor: "{colors.background-light}"
+    height: "28px"
+    padding: "0 11px"
     rounded: "{rounded.pill}"
   session-card:
     backgroundColor: "{colors.card-light}"
@@ -359,7 +349,7 @@ components:
 | --- | --- | --- |
 | 剩余额度 | 大于 20% 用额度灰蓝，超过 0% 且不高于 20% 用预警橙，耗尽用红。 | 主窗口的百分比和连续条同色。Codex 历史曲线按**已用**比例在 80%、100% 两处分段着色。 |
 | 距离重置或到期 | 超过 24 小时用绿，超过 6 小时至 24 小时用黄，超过 1 小时至 6 小时用橙，1 小时内用红。 | Codex 倒计时使用 `deadline-*`。绝对日期和 Antigravity 倒计时用次要文字色。悬浮面板的重置卡只在 24 小时内着色。 |
-| 悬浮面板余量 | 五格条正常时用面板正文色，预警用警告文字色，耗尽用额度红。 | 预警和耗尽时，右侧重置时间随余量变色。Antigravity 模型列表另用 `glass-quota-*` 的绿、橙、红。 |
+| 悬浮面板余量 | 五格条沿用额度色。百分比正常时用正文色，预警用警告文字色，耗尽用额度红。 | 重置时间用次要文字色。模型分组共用面板的余量阈值。 |
 | 用量环比 | 增加用红色和加号，减少用绿色和减号，持平用次要文字色。 | 位于两张概览卡的右上角。上期为零时仅列增减量。 |
 
 **按原始余量判定状态。** 显示的整数只用于阅读。剩余 0.8% 时，文字显示 0%，进度仍保留 0.8% 的宽度，颜色仍为预警橙。
@@ -406,13 +396,13 @@ components:
 
 拖宽侧栏也会触发内容重排。对话详情里，记录表接在图表和会话信息之后，表体最高 310px。
 
-[悬浮面板](src-tauri/src/platform.rs)为 508 × 566px。外壳上、左右、下分别留 13、15、11px，各区相隔 10px。顶部两张卡高 168px，按 1.56 ∶ 1 分配给余量和账户或模型。下方依次是近期费用、Token 活动和刷新时间。模型列表纵向滚动，活动图横向滚动。
+[悬浮面板](src-tauri/src/platform.rs)为 508 × 542px。外壳上、左右、下分别留 13、15、11px，各区相隔 10px。额度区高 164px，上下内边距为 10px，有账户明细或模型分组时左列宽 284px，其余情况占满整行。费用区高 113px，中性色柱按天排列。活动图按周自适应宽度，每日格始终为正方形，底栏放更新时间、刷新和设置。
 
 ## Elevation & Depth
 
 **主窗口。** 静态卡片用底色和 1px 边框分组。用量概览卡底部沿用卡片底色，以细线隔开分项与汇总信息。描边按钮和常规文本框保留轻微底影，原生选择框保持平面。
 
-**悬浮面板。** 半透明外壳对背后内容做 28px 模糊、145% 饱和度处理。浅色卡片透白，深色卡片由上到下略微加深，两者都用内侧高光勾出上缘。服务选中项用明暗反转的实底。面板内的文字、轨道和控件使用独立的 `glass-*` 色值。
+**悬浮面板。** 外壳使用 24px 背景模糊和高不透明度底色。卡片靠明度差区分，服务与活动视图的选中项用明暗反转的实底。
 
 **提示、浮层与弹窗。** 统计范围提示靠近触发点，宽度不超过 280px。多选和间隔编辑使用带中等阴影的 Popover。定价、费用明细和确认使用带大阴影的 Dialog，背后铺 80% 黑色遮罩。常规弹窗使用浮层底色，对话分析使用页面底色衬托各张卡片。
 
@@ -424,7 +414,7 @@ components:
 | 来源标签、耗时条、费用条 | 4px 圆角。相邻色段无间隔，只裁切整条的外沿。 |
 | 按钮、输入框、导航项 | 6px 圆角。分段选择器外轨 7px，内块 5px，四周各留 3px。 |
 | 内容卡与弹窗 | 10px 圆角。表格在外框内滚动，表头和行分隔线延伸至边缘。 |
-| 悬浮面板 | 外壳 18px，内卡 14px。服务与活动视图使用胶囊形按钮，固定、收起、刷新和设置使用直径 26px 的圆按钮。 |
+| 悬浮面板 | 外壳 18px，内卡 13px。顶栏操作按钮直径 28px，底栏按钮直径 26px。 |
 
 键盘焦点使用 2px 内描边。普通控件向内收 2px，输入框同步改变边框色。当前导航项使用白色焦点，主窗口分段选项选中时使用蓝色焦点，深色下改用浅蓝色。搜索框聚焦时整组描边，分段选项的焦点始终覆盖在滑动高亮之上，邻近控件保持原位。
 
@@ -447,13 +437,13 @@ components:
 
 页头可切换全部服务、[Codex](src/components/QuotaPanel.vue) 或 [Antigravity](src/components/AntigravityPanel.vue)。每张服务卡右上角显示时间和刷新入口。Antigravity IDE 显示上次观察到变化的时间，其他来源显示上次成功读取时间。读取失败时保留上次读数和时间，标明过期。
 
-Codex 左侧列窗口名与今日已用，右侧列剩余百分比。连续条按实际余量填充，条下左侧放倒计时，右侧放绝对重置时间。超过七天只列日期和时间，归零后显示「等待实际重置」。周额度可计算均匀进度时，用细竖线标出预期位置，在下方常显「均匀应剩」和百分比。悬停或聚焦刻度可比较周期进度与已用比例。卡底按可用数据列出 Credits 余额、个人支出限额与重置卡，可展开查看各卡到期时间。
+Codex 左侧列窗口名与今日已用，右侧列剩余百分比。连续条按实际余量填充，条下左侧放倒计时，右侧放绝对重置时间。超过七天只列日期和时间，归零后显示「等待实际重置」。周额度可计算均匀进度时，用细竖线标出预期位置，在下方常显「均匀应剩」和百分比。悬停或聚焦刻度可比较周期进度与已用比例。卡底按可用数据列出 Credits 余额、个人支出限额与重置卡，可展开查看各卡到期时间。折叠时显示未来 24 小时内最近一批同刻到期的张数与倒计时，悬停或聚焦可查完整时间。
 
 Codex 额度消耗趋势可切换 24 小时和 7 天。每幅图高 128px，标题旁显示已用比例，悬停可查对应时间的采样。重置或缺少连续采样时断开，点击上升区段查看同期本机记录。
 
 Antigravity 表格按模型或模型分组列出窗口、剩余、倒计时与重置时间。每行的五格条高 10px，格间距 3px，按实际余量连续填充，右侧以 14px 数字显示百分比。窗口按来源标为 5h、7d 或「额度」。未知值显示「未知」，来源明确禁用时显示「未启用」，两者都省略五格条。
 
-[悬浮面板](src/components/TrayPopover.vue)将窗口、五格条、百分比和重置时间排成一行，后两列分别宽 42px 和 78px，均靠右。优先按 5h、7d 排列。每格高 10px，相隔 3px，代表 20% 额度。例如剩余 72% 时，前三格填满，第四格填 60%。悬停在重置时间上可查完整日期。仅有个人支出限额时，额度条延伸到标签列。Antigravity 每种窗口取已启用模型的最低已知值，未标窗口的读数另起一行。
+[悬浮面板](src/components/TrayPopover.vue)将窗口、五格条、百分比和重置时间排成一行，后两列分别宽 59px 和 76px，均靠右。优先按 5h、7d 排列。每格高 8px，相隔 3px，代表 20% 额度。例如剩余 72% 时，前三格填满，第四格填 60%。悬停在重置时间上可查完整日期。仅有个人支出限额时，额度条延伸到标签列。Antigravity 每种窗口取已启用模型的最低已知值，未标窗口的读数另起一行。
 
 [macOS 菜单栏](src-tauri/src/platform/macos_tray.rs)共用一个入口。双行模式上方为 Codex，下方为 Antigravity。9pt 单色图标配 9pt 等宽数字，两列各预留 `100%` 的宽度，依次放 5 小时和周额度。单行模式使用 16pt 图标和系统菜单栏字号。缺值用「—」，读取失败标「!」。[Windows 托盘](docs/quota/README.md#菜单栏与系统托盘)按服务分设图标，悬停查看模型和重置时间。
 

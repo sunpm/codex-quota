@@ -20,6 +20,7 @@ use std::sync::{atomic::Ordering, Arc};
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
 fn get_snapshot(app: AppHandle) -> AppSnapshot {
@@ -396,6 +397,15 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     platform::open_external(&app, &url)
 }
 #[tauri::command]
+fn open_codex_thread(app: AppHandle, thread_id: String) -> Result<(), ()> {
+    if !controller(&app).store.lock().unwrap().usage_details.local_codex_threads.contains(&thread_id) {
+        return Err(());
+    }
+    app.opener()
+        .open_url(format!("codex://threads/{thread_id}"), None::<&str>)
+        .map_err(|_| ())
+}
+#[tauri::command]
 async fn check_update(app: AppHandle) -> Result<AppSnapshot, String> {
     updates::check(&app).await
 }
@@ -501,6 +511,7 @@ pub fn run() {
             test_notification,
             open_notification_settings,
             open_external,
+            open_codex_thread,
             check_update,
             install_update,
             cancel_update,

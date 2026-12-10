@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { locale, t } from '@/lib/i18n'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { refAutoReset } from '@vueuse/core'
+import { privateSession } from '@/lib/privacy'
+import { invoke } from '@tauri-apps/api/core'
+import { Check, Copy, ExternalLink } from '@lucide/vue'
 import type { AppSnapshot, UsageRecord } from '@/types'
 import { billingTier, costLabel, costTooltip, shortTokens, summarize, summaryMoney } from '@/lib/usage'
 import UsageRecordTable from './UsageRecordTable.vue'
@@ -53,6 +57,30 @@ const visibleRecords = computed<UsageRecord[]>((previous) => {
   return previous?.length === records.length && records.every((record, i) => record === previous[i]) ? previous : records
 })
 const sessions = computed(() => [...new Set(visibleRecords.value.map(record => record.session))])
+const actionSession = computed(() => {
+  if (props.state.settings.privacyMode) return null
+  const record = props.sessionScope && visibleRecords.value[0]
+  return record && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(record.session) ? record.session : null
+})
+const actionFailure = ref<'open' | 'copy' | null>(null)
+const copied = refAutoReset(false, 1500)
+watch(actionSession, () => { actionFailure.value = null; copied.value = false })
+const canOpen = computed(() => !actionFailure.value && !copied.value && actionSession.value !== null
+  && visibleRecords.value[0].service === 'codex' && props.state.usage.localCodexThreads.includes(actionSession.value))
+const actionLabel = computed(() => t(canOpen.value ? '在 Codex 中打开' : copied.value ? '已复制会话 ID' : '复制会话 ID'))
+async function handleSessionAction() {
+  const threadId = actionSession.value
+  if (!threadId) return
+  if (canOpen.value) {
+    await invoke('open_codex_thread', { threadId }).catch(() => { actionFailure.value = 'open' })
+    return
+  }
+  if (!navigator.clipboard) { actionFailure.value = 'copy'; return }
+  await navigator.clipboard.writeText(threadId).then(() => {
+    copied.value = true
+    actionFailure.value = null
+  }, () => { actionFailure.value = 'copy' })
+}
 const directories = computed(() => [...new Set(visibleRecords.value.map(record => record.project))].filter(Boolean).sort().map(directory => ({ directory, root: props.state.usage.projectRoots[directory] ?? directory })))
 const tiers = computed(() => {
   const groups = new Map<string, UsageRecord[]>()
@@ -67,18 +95,24 @@ const tiers = computed(() => {
   <Dialog :open="true" @update:open="value => { if (!value) emit('close') }">
     <AppDialogContent class="detail-dialog" :class="{ 'session-dialog': sessionScope }">
       <DialogHeader :class="{ 'session-header': sessionScope }">
-        <DialogTitle :title="title">{{ title }}</DialogTitle>
+        <div class="detail-title">
+          <DialogTitle :title="title">{{ title }}</DialogTitle>
+          <Button v-if="actionSession" variant="ghost" size="icon-xs" :title="actionLabel" :aria-label="actionLabel" @click="handleSessionAction">
+            <ExternalLink v-if="canOpen" /><Check v-else-if="copied" /><Copy v-else />
+          </Button>
+        </div>
         <div class="detail-caption">
           <DialogDescription>{{ t('{count} 条用量记录 · 当前筛选范围', { count: visibleRecords.length.toLocaleString(locale) }) }}</DialogDescription>
           <div v-if="threadView?.options.length" class="thread-filter">
             <label for="detail-thread">{{ t('对话') }}</label>
             <NativeSelect id="detail-thread" :model-value="activeThread?.id ?? threadView.root" @change="selectedThread = ($event.target as HTMLSelectElement).value">
               <NativeSelectOption :value="threadView.root">{{ t('本对话') }}</NativeSelectOption>
-              <NativeSelectOption v-for="thread in threadView.options" :key="thread.id" :value="thread.id">{{ '　'.repeat(thread.depth - 1) }}{{ state.usage.sessionTitles[thread.id] || thread.id }}</NativeSelectOption>
+              <NativeSelectOption v-for="thread in threadView.options" :key="thread.id" :value="thread.id">{{ '　'.repeat(thread.depth - 1) }}{{ state.settings.privacyMode ? privateSession('codex', thread.id) : state.usage.sessionTitles[thread.id] || thread.id }}</NativeSelectOption>
             </NativeSelect>
           </div>
         </div>
       </DialogHeader>
+      <div v-if="actionFailure" class="notice warning" role="alert">{{ t(actionFailure === 'open' ? '无法打开 Codex，可复制会话 ID。' : '复制失败，请手动复制会话 ID。') }}</div>
       <div :class="sessionScope ? 'session-body' : 'contents'">
         <SessionAnalysis v-if="sessionScope" :key="visibleRecords[0].session" :records="visibleRecords" :state="state" />
         <div class="detail-context">
@@ -91,9 +125,11 @@ const tiers = computed(() => {
             </div>
           </dl>
           <div v-else-if="!sessionScope" class="detail-totals"><strong>{{ total.tokens.toLocaleString(locale) }} Tokens</strong><span>{{ costLabel(total) }} <strong :class="{ 'unpriced-text': total.count && !total.priced }" :title="costTooltip(total)">{{ summaryMoney(total) }}</strong><span class="muted"> · {{ t('API 等价估算') }}</span></span></div>
-          <div v-if="sessions.length === 1" class="session-identity"><span class="muted">{{ t('会话 ID') }}</span><code>{{ sessions[0] }}</code></div>
-          <details v-else><summary>{{ t('会话 ID（{count}）', { count: sessions.length.toLocaleString(locale) }) }}</summary><code v-for="session in sessions" :key="session" class="session-id">{{ session }}</code></details>
-          <details v-if="directories.length"><summary>{{ t('工作目录') }}</summary><div v-for="{ directory, root } in directories" :key="directory" class="directory"><code>{{ directory }}</code><div v-if="root !== directory" class="muted">{{ t('主项目：') }}<code>{{ root }}</code></div></div></details>
+          <template v-if="!state.settings.privacyMode">
+            <div v-if="sessions.length === 1" class="session-identity"><span class="muted">{{ t('会话 ID') }}</span><code>{{ sessions[0] }}</code></div>
+            <details v-else><summary>{{ t('会话 ID（{count}）', { count: sessions.length.toLocaleString(locale) }) }}</summary><code v-for="session in sessions" :key="session" class="session-id">{{ session }}</code></details>
+            <details v-if="directories.length"><summary>{{ t('工作目录') }}</summary><div v-for="{ directory, root } in directories" :key="directory" class="directory"><code>{{ directory }}</code><div v-if="root !== directory" class="muted">{{ t('主项目：') }}<code>{{ root }}</code></div></div></details>
+          </template>
           <div v-if="tiers.length > 1" class="tier-summary"><div v-for="item in tiers" :key="item.tier"><h3>{{ item.tier === 'unknown' ? t('未知档位') : item.tier }}</h3><span :title="item.total.tokens.toLocaleString(locale)">{{ shortTokens(item.total.tokens) }} Tokens</span><span class="muted" :title="costTooltip(item.total)">{{ costLabel(item.total) }} {{ summaryMoney(item.total) }}</span></div></div>
         </div>
         <UsageRecordTable :records="visibleRecords" :state="state" :reset-key="activeThread?.id" />
@@ -105,6 +141,7 @@ const tiers = computed(() => {
 <style scoped>
 .detail-context { display: grid; gap: 12px; font-size: 12px; max-height: 32vh; overflow: auto; flex-shrink: 0; }
 .session-header { flex-flow: row wrap; align-items: center; justify-content: space-between; padding-right: 32px; }
+.session-header .detail-title { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 4px; }
 .session-header :deep([data-slot=dialog-title]) { min-width: 0; padding-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-caption { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .session-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }

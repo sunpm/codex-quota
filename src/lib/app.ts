@@ -24,7 +24,7 @@ export const settings = computed(() => snapshot.value.settings)
 export const notificationStatus = shallowRef<NotificationStatus | null>(null)
 export const notificationGuideOpen = shallowRef(false)
 
-type UsageDetails = Pick<AppSnapshot['usage'], 'records' | 'projectRoots' | 'sessionTitles' | 'codexThreadParents'>
+type UsageDetails = Pick<AppSnapshot['usage'], 'records' | 'projectRoots' | 'sessionTitles' | 'codexThreadParents' | 'localCodexThreads'>
 type DesktopSnapshot = Omit<AppSnapshot, 'usage'> & {
   usage: Omit<AppSnapshot['usage'], keyof UsageDetails> & { revision: number }
 }

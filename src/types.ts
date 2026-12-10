@@ -25,6 +25,7 @@ export interface Settings {
   quotaResetReminderMinutes: number[]
   announcementNotifications: boolean
   showTray: boolean
+  privacyMode: boolean
   hideDockOnClose: boolean
   cmdQClosesWindow: boolean
   launchAtLogin: boolean
@@ -79,7 +80,7 @@ export interface AppSnapshot {
   announcements: AnnouncementSnapshot
   antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
-  usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
+  usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]
   priceDate: string
   updatingPrices: boolean

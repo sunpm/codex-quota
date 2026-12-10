@@ -7,7 +7,7 @@ import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AppSnapshot, ChartTimeHover, QuotaSeries } from '@/types'
-import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, quotaLabel, startOfDay } from '@/lib/usage'
+import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, nextCreditExpiry, quotaLabel, startOfDay } from '@/lib/usage'
 import { openChartRecords, quotaService } from '@/lib/usage-filters'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
@@ -31,6 +31,7 @@ const period = defineModel<number>('period', { required: true })
 const showCodex = computed(() => quotaService.value === 'all' || quotaService.value === 'codex')
 const showAntigravity = computed(() => quotaService.value === 'antigravity' || (quotaService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
 const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
+const expiry = computed(() => nextCreditExpiry(availableCredits.value, props.now))
 const tone = (used: number) => used >= 100 ? 'exhausted' : used >= 80 ? 'warning' : 'normal'
 const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime() / 1000)
 const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.quota.history)
@@ -187,7 +188,14 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
           </div>
           <details v-if="state.quota.resetCredits?.availableCount">
-            <summary><Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong><ChevronDown :size="14" /></summary>
+            <TooltipProvider :delay-duration="200"><TooltipRoot :disabled="!expiry?.summary">
+              <TooltipTrigger as="summary">
+                <Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
+                <span v-if="expiry?.summary" class="deadline-countdown" :data-tone="expiry.tone">{{ expiry.summary }}</span>
+                <ChevronDown :size="14" />
+              </TooltipTrigger>
+              <TooltipPortal v-if="expiry?.summary"><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
+            </TooltipRoot></TooltipProvider>
             <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
               <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>
               <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt, now)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
