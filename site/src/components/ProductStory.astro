@@ -1,0 +1,174 @@
+---
+import { Icon } from '@astrojs/starlight/components'
+import tray from '../../../docs/images/showcase/tray-dark.png'
+import quota from '../../../docs/images/showcase/quota-dark.png'
+import details from '../../../docs/images/showcase/details-dark.png'
+import cost from '../../../docs/images/showcase/cost-dark.png'
+import privacy from '../../../docs/images/readme/privacy.png'
+
+// 手机特写以 1140 × 760 的演示窗口为坐标系，依次为左、上、宽、高。
+const views = [
+  {
+    label: '额度趋势',
+    image: quota,
+    crop: [186, 66, 468, 453],
+    alt: 'Codex 5 小时与 7 天额度消耗曲线及 Antigravity 模型分组余量',
+    caption: '从 Codex 额度曲线的上升区段查看同期用量。Antigravity 按所选来源展示模型或分组额度。',
+  },
+  {
+    label: '用量明细',
+    image: details,
+    crop: [186, 189, 364, 359],
+    alt: '按时间、服务和模型筛选的用量记录',
+    caption: '按项目和对话查看每条请求。能在本机定位的 Codex 对话，可直接在客户端打开。',
+  },
+  {
+    label: '费用拆分',
+    image: cost,
+    crop: [190, 102, 760, 556],
+    alt: '单条请求的 Token 数量、模型单价和分项金额',
+    caption: '核对输入、输出和缓存命中的费用。金额按公开或自定义的 API 单价估算，不代表订阅账单。',
+  },
+]
+---
+
+<div class="story" id="features">
+  <section class="quota">
+    <div>
+      <h2>还剩多少额度？<br />什么时候重置？</h2>
+      <p>从菜单栏或系统托盘查看 Codex 和 Antigravity 的剩余额度与倒计时。Codex 额度不足、即将重置或已经恢复时，还能收到提醒。</p>
+      <a class="more" href="./usage/notifications/">设置额度提醒<Icon name="right-caret" size="1em" /></a>
+    </div>
+    <img src={tray.src} width={tray.width} height={tray.height} loading="lazy" alt="菜单栏悬浮面板中的 Codex 剩余额度、估算费用与 Token 活动" />
+  </section>
+
+  <section>
+    <div class="summary">
+      <h2>从额度变化<br />追溯到每条请求</h2>
+      <p>从每日趋势和活动热力图找到用量高峰，对比各个模型和项目的 Token 消耗，再逐条查看对话里的用量与估算费用。</p>
+    </div>
+    <div class="gallery" role="radiogroup" aria-label="分析视图">
+      {views.map(({ label, image, crop: [x, y, width, height], alt, caption }, index) => (
+        <>
+          <label>
+            <input type="radio" name="analysis-view" checked={index === 0} aria-describedby={`view-${index}`} />
+            <span>{label}</span>
+          </label>
+          <figure>
+            <a
+              class="preview"
+              href={image.src}
+              aria-label={`查看${label}原图`}
+              style={{
+                '--crop': `${width} / ${height}`,
+                '--width': `${1140 / width * 100}%`,
+                '--offset': `${-x / 1140 * 100}% ${-y / 760 * 100}%`,
+              }}
+            >
+              <img src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" />
+            </a>
+            <figcaption id={`view-${index}`}>{caption}</figcaption>
+          </figure>
+        </>
+      ))}
+    </div>
+    <a class="more demo" href="./demo/">用示例数据在线体验<Icon name="right-caret" size="1em" /></a>
+  </section>
+
+  <section class="privacy">
+    <div>
+      <h2>在本机分析用量</h2>
+      <p>不开启额度监测，也能从本机日志统计用量。用量历史不保存消息正文。共享屏幕时，开启隐私模式即可隐藏对话标题、项目名和路径。</p>
+      <a class="more" href="./usage/data/">数据来源与模型定价<Icon name="right-caret" size="1em" /></a>
+    </div>
+    <img src={privacy.src} width={privacy.width} height={privacy.height} alt="应用偏好中的隐私模式开关" loading="lazy" />
+  </section>
+</div>
+
+<style>
+  .story {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(95px, 12vw, 174px);
+    width: min(84%, 1010px);
+    margin: clamp(95px, 12vw, 174px) auto;
+    scroll-margin-top: 5rem;
+  }
+  .quota, .summary, .privacy {
+    display: grid;
+    grid-template-columns: .95fr 1.05fr;
+    gap: 8%;
+    align-items: center;
+  }
+  .quota { position: relative; }
+  .quota::before {
+    content: '';
+    position: absolute;
+    inset: -22% -8%;
+    z-index: -1;
+    background: radial-gradient(ellipse 37% 56% at 72% 49%, #364f624c, transparent);
+  }
+  .quota img, .privacy img {
+    width: 100%;
+    border-radius: 3.6% / 3.4%;
+    box-shadow: 0 20px 60px #0008, 0 0 0 1px #ffffff24;
+  }
+  p { color: var(--muted); font-size: 17px; line-height: 1.85; }
+  .quota p, .privacy p { margin: 24px 0 16px; max-width: 22em; }
+  .summary { grid-template-columns: 1fr 1fr; }
+  .privacy { grid-template-columns: 1.1fr .9fr; }
+  .privacy img { order: -1; border-radius: 12px; }
+  .gallery {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 30px 4px;
+    margin-top: 44px;
+  }
+  label { position: relative; }
+  input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  label span {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding-inline: 20px;
+    border-radius: 12px;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 550;
+    transition: color .2s, background-color .2s;
+  }
+  label:hover span { color: white; background: #ffffff08; }
+  input:checked + span { color: var(--paper); background: #ffffff16; box-shadow: inset 0 0 0 1px #ffffff14; }
+  input:focus-visible + span { outline: 2px solid #79d7c8; outline-offset: -2px; }
+  figure { order: 1; width: 100%; min-width: 0; }
+  label:has(input:not(:checked)) + figure { display: none; }
+  .preview {
+    display: block;
+    overflow: hidden;
+    cursor: zoom-in;
+    border-radius: 15px;
+    box-shadow: 0 24px 60px -14px #000a, 0 0 0 1px #ffffff24;
+  }
+  .preview img { width: 100%; }
+  figcaption { margin: 28px auto 0; color: var(--muted); line-height: 1.7; text-align: center; text-wrap: balance; }
+  .demo { margin: 8px auto 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    figure { animation: reveal .42s var(--ease); }
+    @keyframes reveal { from { opacity: .6; translate: 0 6px; } }
+  }
+  @media (max-width: 760px) {
+    .story { width: min(88%, 470px); margin-block: 88px; gap: 88px; }
+    .quota, .summary, .privacy { grid-template-columns: 1fr; gap: 18px; }
+    .quota, .privacy { gap: 34px; }
+    .quota::before { inset-inline: -5%; }
+    .quota p, .privacy p { max-width: none; margin: 18px 0 8px; }
+    .privacy img { order: 0; }
+    p { font-size: 16px; }
+    .gallery { gap: 20px 2px; margin-top: 24px; }
+    label span { font-size: 14px; padding-inline: clamp(9px, 3vw, 16px); }
+    .preview { aspect-ratio: var(--crop); border-radius: 9px; }
+    .preview img { width: var(--width); translate: var(--offset); }
+    figcaption { font-size: 15px; margin-top: 18px; }
+  }
+</style>

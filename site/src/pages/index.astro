@@ -1,61 +1,134 @@
 ---
 import { Icon } from '@astrojs/starlight/components'
-import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { getEntry } from 'astro:content'
+import { version } from '../../../package.json'
+import icon from '../../../src-tauri/icons/128x128@2x.png'
+import codex from '../../../src/assets/openai.svg?url'
+import antigravity from '../../../src/assets/antigravity.svg?url'
+import usage from '../../../docs/images/showcase/usage-dark.png'
 import Downloads from '../components/Downloads.astro'
+import ProductStory from '../components/ProductStory.astro'
+import '../home.css'
 
-const guides = [
-  { title: '用量与明细', detail: '按模型、对话或项目追溯 Token 和估算费用。', href: './usage/analysis/' },
-  { title: '额度监测', detail: '连接 Codex 或 Antigravity，查看额度窗口和重置时间。', href: './usage/quota/' },
-  { title: '提醒与公开动态', detail: '设置低额度、恢复和重置前提醒。', href: './usage/notifications/' },
-  { title: '数据与定价', detail: '核对本机日志来源、缓存计数和模型单价。', href: './usage/data/' },
+const repo = 'https://github.com/sunpm/codex-quota'
+const history = await getEntry('changelog', 'versions')
+if (!history) throw new Error('缺少 CHANGELOG.md 版本历史')
+const questions = [
+  {
+    title: '如何读取 Codex 额度？',
+    answer: '先在 Codex CLI 登录 ChatGPT，再到「设置 → 监测与通知」开启 Codex 额度监测。Windows 需使用原生版 CLI。',
+    link: './usage/quota/',
+  },
+  {
+    title: '为什么看不到 Antigravity 额度？',
+    answer: 'Antigravity 监测默认关闭。在「设置 → 监测与通知」开启后，选择已同步额度的 IDE、已打开「设置 → 模型」的独立桌面 App，或已登录的 CLI。首次读取成功后才会显示额度。',
+    link: './usage/quota/#antigravity-额度',
+  },
+  {
+    title: '用量和费用是怎么算的？',
+    answer: '用量来自这台电脑上的 Codex 和 Antigravity 会话记录。费用按已知的 Token 用量和模型 API 单价估算，实际订阅账单请查看服务商的计费页面。',
+    link: './usage/data/',
+  },
+  {
+    title: '安装后如何更新？',
+    answer: '应用默认自动检查更新，也可以在「设置 → 通用 → 软件更新」手动检查。确认安装后，应用会下载更新并重启。旧版 Swift 应用需要先手动安装一次新版。',
+    link: './install/#更新已有版本',
+  },
 ]
 ---
 
-<StarlightPage frontmatter={{
-  title: '桌面额度与本地用量分析',
-  description: '下载适用于 macOS 和 Windows 的 Codex Quota，查看 Codex 与 Antigravity 剩余额度、Token 用量及估算费用。',
-  template: 'splash',
-  hero: {},
-}}>
-  <div class="home-content not-content">
-    <section class="download-row" id="downloads" aria-labelledby="download-title">
-      <div>
-        <h2 id="download-title">下载 Codex Quota</h2>
-        <p>macOS 13+ · Windows 10 / 11</p>
-        <a class="more" href="./install/">安装与首次打开<Icon name="right-arrow" /></a>
-      </div>
-      <Downloads />
-    </section>
-    <section class="guide-row" aria-labelledby="guide-title">
-      <div>
-        <h2 id="guide-title">使用指南</h2>
-        <a class="more" href="./usage/">快速开始<Icon name="right-arrow" /></a>
-      </div>
-      <div>
-        <ul>
-          {guides.map(({ title, detail, href }) => (
-            <li><a href={href}><div><strong>{title}</strong><p>{detail}</p></div><Icon name="right-arrow" /></a></li>
-          ))}
-        </ul>
-        <div class="help"><a href="./usage/faq/">常见问题</a><a href="https://github.com/sunpm/codex-quota/issues">反馈问题<Icon name="external" size="0.9rem" /></a></div>
-      </div>
-    </section>
-  </div>
-</StarlightPage>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="在 macOS 和 Windows 上查看 Codex 与 Antigravity 的剩余额度和重置时间，按模型、项目和对话分析本机 Token 用量与估算费用。" />
+    <title>Codex Quota · 额度监测与本地用量分析</title>
+    <link rel="icon" href="./favicon.png" />
+  </head>
+  <body id="top">
+    <div class="light" aria-hidden="true"></div>
+    <header>
+      <a class="wordmark" href="#top"><img src={icon.src} width="32" height="32" alt="" />Codex Quota</a>
+      <nav id="navigation" aria-label="网站导航">
+        <a href="./usage/">使用文档</a>
+        <a href="./changelog/">更新日志</a>
+        <a href={repo}>GitHub <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 12.5 12 4M4.5 4H12v7.5"/></svg></a>
+      </nav>
+      <a class="compact" href="#downloads">下载应用</a>
+      <button class="menu" aria-controls="navigation" aria-expanded="false" aria-label="导航菜单">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg>
+      </button>
+    </header>
+    <main>
+      <section class="intro">
+        <img class="icon" src={icon.src} width="96" height="96" alt="Codex Quota" />
+        <h1>
+          <span class="lead">看清
+            <button class="brand" aria-label="切换服务，当前为 Codex">
+              <span><img src={codex} alt="" />Codex</span>
+              <span><img src={antigravity} alt="" />Antigravity</span>
+            </button>
+          </span><span class="end"><span>的</span>额度与用量</span>
+        </h1>
+        <p class="description">随时查看剩余额度和重置时间，<br />按项目分析 Token 用量和估算费用。</p>
+        <div class="actions">
+          <a class="primary" href="#downloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3.5Q4 21 6.5 21h11q2.5 0 2.5-2.5V15"/></svg>下载应用</a>
+          <a class="secondary" href="./demo/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5.3q0-2 1.7-1l11 6.7q1.6 1 0 2l-11 6.7q-1.7 1-1.7-1Z"/></svg>在线体验</a>
+        </div>
+        <p class="release"><a href="./changelog/">v{version}</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11</p>
+      </section>
+      <figure class="stage">
+        <a class="window" href="./demo/" aria-label="用示例数据体验用量分析">
+          <img src={usage.src} width={usage.width} height={usage.height} fetchpriority="high" alt="用量分析示例，含 Token 构成、估算费用、每日用量趋势与模型排行" />
+        </a>
+        <figcaption class="mobile-detail"><img src={usage.src} width={usage.width} height={usage.height} alt="Token 用量与缓存命中率特写" /></figcaption>
+      </figure>
 
-<style>
-  section { border-top: 1px solid var(--sl-color-hairline); display: grid; grid-template-columns: minmax(14rem, 0.82fr) minmax(0, 1.5fr); gap: clamp(2rem, 4vw, 4rem); padding-block: clamp(1.75rem, 4vw, 3.5rem); }
-  .download-row { align-items: center; scroll-margin-block-start: calc(var(--sl-nav-height) + 0.5rem); }
-  h2 { color: var(--sl-color-white); font-size: clamp(1.45rem, 2.3vw, 2rem); line-height: 1.3; letter-spacing: -0.02em; }
-  p { color: var(--sl-color-gray-2); font-size: 0.95rem; line-height: 1.65; }
-  .download-row p { margin-block: 0.5rem 0.25rem; }
-  .more, .help a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; color: var(--sl-color-text-accent); text-underline-offset: 0.23em; }
-  .guide-row ul { list-style: none; padding: 0; margin: 0; }
-  .guide-row li { border-bottom: 1px solid var(--sl-color-hairline); }
-  .guide-row li a { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 1rem 0.25rem; color: var(--sl-color-text-accent); text-decoration: none; }
-  .guide-row li:first-child a { padding-top: 0; }
-  .guide-row li a:hover strong { text-decoration: underline; text-underline-offset: 0.23em; }
-  .guide-row strong { color: var(--sl-color-white); font-size: 1.1rem; }
-  .help { display: flex; gap: 1.5rem; margin-top: 0.5rem; }
-  @media (max-width: 53rem) { section { grid-template-columns: 1fr; gap: 1rem; } }
-</style>
+      <ProductStory />
+
+      <section id="downloads" aria-labelledby="download-title">
+        <h2 id="download-title">下载 Codex Quota</h2>
+        <p class="release"><a href={repo + '/releases/latest'}>v{version} · GitHub Releases</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11</p>
+        <Downloads />
+        <a class="more" href="./install/">安装与首次打开<Icon name="right-caret" /></a>
+      </section>
+      <section id="updates" class="resources">
+        <div>
+          <h2>更新日志</h2>
+          <a class="more" href="./changelog/">查看全部版本<Icon name="right-caret" /></a>
+        </div>
+        <div class="notes">
+          <a href={repo + '/releases/tag/v' + version}>v{version} <Icon name="external" size="0.8em" /></a>
+          <ul>{history.data.updates.map((text: string) => <li>{text}</li>)}</ul>
+        </div>
+      </section>
+      <section id="faq" class="resources">
+        <div>
+          <h2>常见问题</h2>
+          <a class="more" href="./usage/faq/">查看全部问题<Icon name="right-caret" /></a>
+        </div>
+        <div>
+          {questions.map(({ title, answer, link }) => (
+            <details>
+              <summary>{title}<Icon name="down-caret" /></summary>
+              <p>{answer} <a href={link}>查看说明</a></p>
+            </details>
+          ))}
+        </div>
+      </section>
+    </main>
+    <footer>
+      <a class="wordmark" href="#top"><img src={icon.src} width="28" height="28" alt="" />Codex Quota</a>
+      <a href="#downloads">下载应用</a>
+      <a href="./demo/">在线体验</a>
+      <a href="./usage/">使用文档</a>
+      <a href="./changelog/">更新日志</a>
+      <a href={repo}>GitHub</a>
+      <a href={repo + '/issues'}>反馈问题</a>
+      <a href={repo + '/blob/main/THIRD_PARTY_NOTICES.md'}>第三方许可</a>
+    </footer>
+    <script src="../home.ts"></script>
+  </body>
+</html>

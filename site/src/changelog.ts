@@ -43,8 +43,10 @@ export const changelog = defineCollection({
           .replace(/^\*\*Full Changelog\*\*: (\S+)$/gm, '[比较版本改动]($1)')
           .replace(/\]\(docs\//g, '](https://github.com/sunpm/codex-quota/blob/main/docs/')
 
+        const latest = body.split(/^## /m, 2)[1]
+        const updates = Array.from(latest.matchAll(/^\* (.+)$/gm), ([, line]) => line.replace(/ \[#\d+\]\(.+\)$/, '')).slice(0, 3)
         const rendered = await renderMarkdown(body, { fileURL: source })
-        store.set({ id: 'versions', data: {}, rendered })
+        store.set({ id: 'versions', data: { updates }, rendered })
       }
 
       await loadHistory()
