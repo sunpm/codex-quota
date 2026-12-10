@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { ChevronRight } from '@lucide/vue'
+import type { RecordOrder } from '@/lib/usage-query'
 import type { AppSnapshot, UsageRecord } from '@/types'
 import { basename, billingTierLabel, costLabel, dateText, exactMoney, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens } from '@/lib/usage'
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
@@ -13,7 +14,8 @@ import TablePagination from './TablePagination.vue'
 import TableSortButton from './TableSortButton.vue'
 import UsageRecordDialog from './UsageRecordDialog.vue'
 
-const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string }>()
+const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string; remoteTotal?: number }>()
+const emit = defineEmits<{ order: [value: RecordOrder] }>()
 const selectedId = ref<string | null>(null)
 const selected = computed(() => selectedId.value ? props.records.find(record => record.id === selectedId.value) : undefined)
 let recordButton: HTMLButtonElement | null = null
@@ -69,10 +71,14 @@ const widths = useLocalStorage<Record<string, number>>('usage.detail.widths.v1',
 const sort = ref('time')
 const direction = ref<SortDirection>('desc')
 const sortedRecords = computed(() => {
+  if (props.remoteTotal !== undefined) return props.records
   const column = allColumns.value.find(column => column.id === sort.value)!
   return [...props.records].sort((a, b) => compareTableNumbers(column.sortValue!(a), column.sortValue!(b), direction.value) || a.id.localeCompare(b.id))
 })
-const { page, pageSize, pageRows } = useTablePagination(sortedRecords, 'usage.detail.pageSize.v1')
+const { page, pageSize, pageRows } = useTablePagination(sortedRecords, 'usage.detail.pageSize.v1', () => props.remoteTotal)
+watch([page, pageSize, sort, direction], () => {
+  if (props.remoteTotal !== undefined) emit('order', { page: page.value, pageSize: pageSize.value, sort: sort.value, descending: direction.value === 'desc' })
+}, { immediate: true })
 const tableScroll = ref<HTMLElement | null>(null)
 watch([sort, direction, () => props.resetKey], () => { page.value = 1 })
 watch([page, pageSize, sort, direction, () => props.resetKey], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
@@ -128,7 +134,7 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
       </table>
       <div v-if="!records.length" class="empty-state">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('没有匹配的记录') }}</div>
     </div>
-    <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="records.length" />
+    <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="remoteTotal ?? records.length" />
     <UsageRecordDialog v-if="selected" :record="selected" :state="state" @close="selectedId = null" @restore-focus="(recordButton?.isConnected ? recordButton : tableScroll?.querySelector<HTMLButtonElement>('.record-link'))?.focus()" />
   </div>
 </template>

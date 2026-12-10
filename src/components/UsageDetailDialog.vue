@@ -2,6 +2,8 @@
 import { locale, t } from '@/lib/i18n'
 import { computed, ref, watch } from 'vue'
 import { refAutoReset } from '@vueuse/core'
+import { isDesktop } from '@/lib/app'
+import { useUsageQuery, type RecordOrder, type UsageFilter, type UsagePage } from '@/lib/usage-query'
 import { privateSession } from '@/lib/privacy'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, Copy, ExternalLink } from '@lucide/vue'
@@ -14,9 +16,15 @@ import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
-const props = defineProps<{ title: string; records: UsageRecord[]; state: AppSnapshot; sessionScope?: UsageRecord[] }>()
+const props = defineProps<{ title: string; filter: UsageFilter; groupKey: string; kind: string; records: UsageRecord[]; state: AppSnapshot; sessionScope?: UsageRecord[] }>()
 const emit = defineEmits<{ close: [] }>()
-const total = computed(() => summarize(props.records))
+const order = ref<RecordOrder>()
+const paged = computed(() => isDesktop && !props.sessionScope)
+const page = useUsageQuery<UsagePage>('get_usage_page', () => paged.value && order.value ? {
+  query: { filter: { ...props.filter, search: '' }, group: 'record', scope: { kind: props.kind, key: props.groupKey }, ...order.value },
+} : null, () => 'dialog')
+const tableState = computed(() => page.value ? { ...props.state, usage: { ...props.state.usage, ...page.value.metadata } } : props.state)
+const total = computed(() => page.value?.total ?? summarize(props.records))
 const threadView = computed(() => {
   const root = props.records[0]?.session
   if (!root || !props.sessionScope || props.records[0].service !== 'codex') return null
@@ -52,11 +60,11 @@ const threadView = computed(() => {
 const selectedThread = ref('')
 const activeThread = computed(() => threadView.value?.options.find(thread => thread.id === selectedThread.value))
 const visibleRecords = computed<UsageRecord[]>((previous) => {
-  const records = activeThread.value?.records ?? props.records
+  const records = page.value?.records ?? activeThread.value?.records ?? props.records
   // The live date range changes on clock ticks even when the selected records stay the same.
   return previous?.length === records.length && records.every((record, i) => record === previous[i]) ? previous : records
 })
-const sessions = computed(() => [...new Set(visibleRecords.value.map(record => record.session))])
+const sessions = computed(() => page.value?.context?.sessions ?? [...new Set(visibleRecords.value.map(record => record.session))])
 const actionSession = computed(() => {
   if (props.state.settings.privacyMode) return null
   const record = props.sessionScope && visibleRecords.value[0]
@@ -81,14 +89,20 @@ async function handleSessionAction() {
     actionFailure.value = null
   }, () => { actionFailure.value = 'copy' })
 }
-const directories = computed(() => [...new Set(visibleRecords.value.map(record => record.project))].filter(Boolean).sort().map(directory => ({ directory, root: props.state.usage.projectRoots[directory] ?? directory })))
+const directories = computed(() => {
+  const paths = page.value?.context?.directories ?? [...new Set(visibleRecords.value.map(record => record.project))].filter(Boolean).sort()
+  return paths.map(directory => ({ directory, root: tableState.value.usage.projectRoots[directory] ?? directory }))
+})
 const tiers = computed(() => {
+  const order = ['Standard', 'Fast', 'Ultrafast', 'unknown']
+  const totals = page.value?.context?.tiers
+  if (totals) return order.filter(tier => totals[tier]).map(tier => ({ tier, total: totals[tier] }))
   const groups = new Map<string, UsageRecord[]>()
   for (const record of visibleRecords.value) {
     const tier = billingTier(record), items = groups.get(tier) ?? []
     items.push(record); groups.set(tier, items)
   }
-  return ['Standard', 'Fast', 'Ultrafast', 'unknown'].filter(tier => groups.has(tier)).map(tier => ({ tier, total: summarize(groups.get(tier)!) }))
+  return order.filter(tier => groups.has(tier)).map(tier => ({ tier, total: summarize(groups.get(tier)!) }))
 })
 </script>
 <template>
@@ -102,7 +116,7 @@ const tiers = computed(() => {
           </Button>
         </div>
         <div class="detail-caption">
-          <DialogDescription>{{ t('{count} 条用量记录 · 当前筛选范围', { count: visibleRecords.length.toLocaleString(locale) }) }}</DialogDescription>
+          <DialogDescription>{{ t('{count} 条用量记录 · 当前筛选范围', { count: (page?.total.count ?? visibleRecords.length).toLocaleString(locale) }) }}</DialogDescription>
           <div v-if="threadView?.options.length" class="thread-filter">
             <label for="detail-thread">{{ t('对话') }}</label>
             <NativeSelect id="detail-thread" :model-value="activeThread?.id ?? threadView.root" @change="selectedThread = ($event.target as HTMLSelectElement).value">
@@ -132,7 +146,7 @@ const tiers = computed(() => {
           </template>
           <div v-if="tiers.length > 1" class="tier-summary"><div v-for="item in tiers" :key="item.tier"><h3>{{ item.tier === 'unknown' ? t('未知档位') : item.tier }}</h3><span :title="item.total.tokens.toLocaleString(locale)">{{ shortTokens(item.total.tokens) }} Tokens</span><span class="muted" :title="costTooltip(item.total)">{{ costLabel(item.total) }} {{ summaryMoney(item.total) }}</span></div></div>
         </div>
-        <UsageRecordTable :records="visibleRecords" :state="state" :reset-key="activeThread?.id" />
+        <UsageRecordTable :records="visibleRecords" :state="tableState" :remote-total="paged ? total.count : undefined" @order="order = $event" :reset-key="activeThread?.id" />
       </div>
       <div class="dialog-actions"><Button @click="emit('close')">{{ t('完成') }}</Button></div>
     </AppDialogContent>

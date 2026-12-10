@@ -124,11 +124,11 @@ strong { font-weight: 600; }
 .sliding-selection { position: relative; --selection-radius: 6px; --selection-inset: 0px; }
 .selection-items { display: flex; }
 .selection-highlight { position: absolute; inset: var(--selection-inset); display: grid; background: var(--primary); pointer-events: none; user-select: none; transition: clip-path .16s ease-out; }
-.sidebar nav { display: grid; gap: 4px; }
-.nav-item { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 11px; padding: 0 12px; font-weight: 500; border-radius: 6px; color: var(--foreground); text-align: left; }
+.sidebar nav .selection-items { display: grid; gap: 4px; }
+.nav-item { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 11px; padding: 0 12px; font-weight: 500; border-radius: 6px; color: var(--foreground); text-align: left; transition: background-color .16s, color .16s; }
 .nav-item:hover { background: var(--accent); }
-.nav-item[aria-current] { color: var(--primary-foreground); background: var(--primary); font-weight: 600; }
-.nav-item[aria-current]:focus-visible { outline-color: var(--primary-foreground); }
+.sliding-selection:not(.selection-ready) .nav-item.selected { color: white; background: var(--primary); font-weight: 600; }
+.selection-highlight .nav-item { color: var(--primary-foreground); font-weight: 600; }
 .settings-nav { margin-top: 12px; }
 .update-dot { margin-left: auto; }
 .sidebar-bottom { margin-top: auto; padding: 10px 2px 0; }
@@ -402,8 +402,8 @@ th svg { display: inline; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s; transition-duration: 0s; } .selection-highlight { transition-duration: 0s; } }
 @media (max-width: 960px) { [data-slot=native-select-wrapper] { max-width: 165px; } }
 /* Draw focus above the presentation-only sliding highlight without moving its text. */
-.sliding-selection label:has(input:focus-visible) { position: relative; outline: none; }
-.sliding-selection label:has(input:focus-visible)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; outline: 2px solid var(--selection-focus, var(--primary)); outline-offset: -2px; pointer-events: none; }
+.sliding-selection :is(.nav-item:focus-visible, label:has(input:focus-visible)) { position: relative; outline: none; }
+.sliding-selection :is(.nav-item:focus-visible, label:has(input:focus-visible))::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; outline: 2px solid var(--selection-focus, var(--primary)); outline-offset: -2px; pointer-events: none; }
 .sliding-selection [data-selected=true] { --selection-focus: var(--primary-foreground); }
 
 .main-panel .selection-highlight { background: var(--card); }

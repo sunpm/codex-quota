@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { backendText, locale, t } from './lib/i18n'
 import { localizePreview } from './lib/preview'
 import type { Page, UsageService, UsageSummary } from './types'
-import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult, usageRevision, useUsageDetails, windowVisible } from './lib/app'
+import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult, usageRevision, windowVisible } from './lib/app'
 import { availableResetCredits, countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
 import { chartReturn, quotaService, restoreChartOverview, usageService, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
@@ -17,6 +17,7 @@ import TrayPopover from './components/TrayPopover.vue'
 import UpdateResultDialog from './components/UpdateResultDialog.vue'
 import InstalledReleaseNotesDialog from './components/InstalledReleaseNotesDialog.vue'
 import NotificationGuide from './components/NotificationGuide.vue'
+import SlidingSelection from './components/SlidingSelection.vue'
 import appIcon from '../src-tauri/icons/128x128.png'
 
 const UsagePanel = defineAsyncComponent(() => import('./components/UsagePanel.vue'))
@@ -39,14 +40,7 @@ const now = ref(Date.now() / 1000)
 const startedAt = now.value
 const navigation = [{ id: 'overview', label: '用量', icon: ChartNoAxesCombined }, { id: 'details', label: '明细', icon: List }, { id: 'quota', label: '额度', icon: ChartPie }, { id: 'settings', label: '设置', icon: SettingsIcon }] as const
 const isUsage = computed(() => ['overview', 'details'].includes(page.value))
-const needsDetails = computed(() => !isPopover && windowVisible.value && isUsage.value && snapshot.value.usage.scannedAt !== null)
-const details = useUsageDetails(() => needsDetails.value)
-const loadingDetails = computed(() => isDesktop && needsDetails.value && !details.value)
-const viewState = computed(() => {
-  const state = snapshot.value
-  if (isPreview && locale.value === 'en') return localizePreview(state, t)
-  return details.value ? { ...state, usage: { ...state.usage, ...details.value } } : state
-})
+const viewState = computed(() => isPreview && locale.value === 'en' ? localizePreview(snapshot.value, t) : snapshot.value)
 const { period: usagePeriod } = useUsageFilters(() => page.value)
 function refreshUsage() {
   return execute('scan_usage', { rescan: false })
@@ -68,10 +62,14 @@ const calendarKey = computed(() => {
   const date = new Date(now.value * 1000)
   return `${startOfDay(date).getTime() / 1000}|${date.getTimezoneOffset()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`
 })
-const usageClock = computed(() => ({
-  now: liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today' ? now.value : Math.max(snapshot.value.usage.scannedAt ?? startedAt, Number(calendarKey.value.split('|')[0])),
-  calendar: calendarKey.value,
-}))
+// 切页和未发现变化的扫描不会改变统计范围。滚动窗口按分钟推进，新记录立即纳入。
+const usageDataTime = ref(startedAt)
+watch(usageRevision, () => { usageDataTime.value = snapshot.value.usage.scannedAt ?? startedAt })
+const usageClock = computed(() => {
+  const live = liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today'
+  const boundary = live ? Math.floor(now.value / 60) * 60 : Number(calendarKey.value.split('|')[0])
+  return { now: Math.max(usageDataTime.value, boundary), calendar: calendarKey.value }
+})
 const todayResult = shallowRef<UsageSummary>()
 const todayAvailable = computed(() => snapshot.value.usage.scannedAt !== null && (!isDesktop || !!todayResult.value))
 const showToday = computed(() => !isPopover && windowVisible.value && snapshot.value.settings.todayMetrics.length > 0 && snapshot.value.usage.scannedAt !== null)
@@ -215,14 +213,14 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
   <div v-else class="app-shell" :class="{ 'no-animation': !viewState.settings.animations }" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
     <aside class="sidebar">
       <div class="app-name"><img :src="appIcon" alt="" />Codex Quota</div>
-      <nav :aria-label="t('主导航')">
-        <button v-for="item in navigation" :key="item.id" class="nav-item" :class="{ 'settings-nav': item.id === 'settings' }"
-          :aria-current="page === item.id ? 'page' : undefined" @click="navigate(item.id)">
+      <SlidingSelection v-slot="{ highlight }" as="nav" :selection="page" :aria-label="t('主导航')">
+        <component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :data-selected="page === item.id" :class="{ selected: page === item.id, 'settings-nav': item.id === 'settings' }"
+          :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)">
           <component :is="item.icon" :size="17" :stroke-width="1.6" />
           <span>{{ t(item.label) }}</span>
           <Download v-if="item.id === 'settings' && snapshot.update.version" :size="13" class="update-dot" :aria-label="t('有新版本')" />
-        </button>
-      </nav>
+        </component>
+      </SlidingSelection>
       <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
     <main class="main-panel">
       <header class="page-header">
@@ -235,8 +233,8 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
       <div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div>
       <div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div>
       <div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div>
-      <div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected || loadingDetails">
-        <UsagePanel v-if="isUsage && windowVisible && !loadingDetails" :state="viewState" :page :clock="usageClock" @navigate="navigate" @vue:mounted="restoreScroll" />
+      <div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected">
+        <UsagePanel v-if="isUsage && windowVisible" :state="viewState" :page :clock="usageClock" @navigate="navigate" @ready="restoreScroll" />
         <QuotaPanel v-else-if="page === 'quota' && windowVisible" v-model:period="quotaPeriod" :state="viewState" :now @navigate="navigate" @vue:mounted="restoreScroll" />
         <SettingsPanel v-else-if="page === 'settings'" v-model:section="settingsSection" :state="viewState" />
       </div>

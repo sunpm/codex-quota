@@ -11,6 +11,7 @@ mod state;
 mod updates;
 mod usage_export;
 mod usage_summary;
+mod usage_query;
 #[cfg(any(target_os = "macos", windows))]
 mod upgrade;
 
@@ -26,15 +27,6 @@ use tauri_plugin_opener::OpenerExt;
 #[tauri::command]
 fn get_snapshot(app: AppHandle) -> AppSnapshot {
     controller(&app).store.lock().unwrap().snapshot.clone()
-}
-
-#[tauri::command]
-async fn get_usage_details(app: AppHandle) -> Result<tauri::ipc::Response, String> {
-    let state = controller(&app);
-    let details = state.store.lock().unwrap().usage_details.clone();
-    serde_json::to_string(&details)
-        .map(tauri::ipc::Response::new)
-        .map_err(|error| error.to_string())
 }
 
 type UsageData = (Arc<Vec<Arc<quota_core::UsageRecord>>>, Arc<Vec<Option<quota_core::Decimal>>>);
@@ -533,7 +525,9 @@ pub fn run() {
             .build())
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
-            get_usage_details,
+            usage_query::get_usage_page,
+            usage_query::get_usage_overview,
+            usage_query::get_usage_session,
             get_usage_today,
             get_usage_tray,
             get_usage_models,

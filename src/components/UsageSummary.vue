@@ -3,14 +3,14 @@ import { computed } from 'vue'
 import { Database, Wallet } from '@lucide/vue'
 import { locale, t } from '@/lib/i18n'
 import { costCardTitle, costParts, costTooltip, dateText, money, percent, shortTokens, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
-import type { SessionCosts } from '@/types'
+import type { SessionCosts, UsageSummary } from '@/types'
 import SessionBreakdown from './SessionBreakdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 import UsageComparison from './UsageComparison.vue'
 
 const props = defineProps<{
   total: Summary
-  previous: { from: number; to: number; total: Summary } | null
+  previous: { from: number; to: number; total: UsageSummary } | null
   costs?: SessionCosts
   costError: boolean
 }>()

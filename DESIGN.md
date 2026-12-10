@@ -470,7 +470,7 @@ Antigravity 表格按模型或模型分组列出窗口、剩余、倒计时与�
 
 小范围选择和编辑贴近触发控件展开。多选面板宽 195px，刷新间隔编辑宽 235px。单条费用明细最宽 760px，定价弹窗最宽 820px。长内容在弹窗内滚动，底部操作靠右。Esc 逐层关闭。
 
-侧栏选中态直接切换，分段控件的[滑动高亮](src/components/SlidingSelection.vue)用 160ms 缓出。[主读数](src/components/AnimatedNumber.vue)、费用条、表格百分比与 Antigravity 五格条的填充宽度用 240ms 缓出。[用量与额度趋势](src/components/Chart.vue)入场用 220ms。表格文字、倒计时、主窗口活动图和对话时间线直接更新。关闭应用动画或系统要求减少动态效果时，主读数和趋势图直接呈现终态。
+侧栏和分段控件的[滑动高亮](src/components/SlidingSelection.vue)用 160ms 缓出。[主读数](src/components/AnimatedNumber.vue)、费用条、表格百分比与 Antigravity 五格条的填充宽度用 240ms 缓出。[用量与额度趋势](src/components/Chart.vue)入场用 220ms。表格文字、倒计时、主窗口活动图和对话时间线直接更新。关闭应用动画或系统要求减少动态效果时，主读数和趋势图直接呈现终态。
 
 ## Do's and Don'ts
 

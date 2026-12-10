@@ -97,7 +97,7 @@ export interface AppSnapshot {
   announcements: AnnouncementSnapshot
   antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
-  usage: { recordCount?: number; records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
+  usage: { recordCount?: number; firstRecordAt?: number | null; records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]
   priceDate: string
   updatingPrices: boolean
