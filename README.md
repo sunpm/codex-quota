@@ -2,7 +2,7 @@
 
 <h1 align="center">Codex Quota</h1>
 
-<p align="center"><strong>一眼看清 Codex 和 Antigravity 的额度与用量。</strong></p>
+<p align="center"><strong>看清 Codex 和 Antigravity 的额度与用量。</strong></p>
 
 <p align="center">
   <a href="https://github.com/sunpm/codex-quota/releases/latest"><img src="https://img.shields.io/github/v/release/sunpm/codex-quota?label=Release&amp;color=087F79" alt="最新正式版"></a>
@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-303942" alt="Windows 10 / 11 x64">
 </p>
 
-<p align="center"><a href="https://sunpm.github.io/codex-quota/">官网</a> · <a href="https://sunpm.github.io/codex-quota/install/"><strong>下载安装</strong></a> · <a href="https://sunpm.github.io/codex-quota/demo/"><strong>在线体验</strong></a> · <a href="https://sunpm.github.io/codex-quota/usage/">使用文档</a> · <a href="https://sunpm.github.io/codex-quota/changelog/">更新日志</a></p>
+<p align="center"><a href="https://sunpm.github.io/codex-quota/">官网</a> · <a href="https://sunpm.github.io/codex-quota/install/"><strong>下载安装</strong></a> · <a href="https://sunpm.github.io/codex-quota/demo/"><strong>在线体验</strong></a> · <a href="https://sunpm.github.io/codex-quota/usage/">文档</a> · <a href="https://sunpm.github.io/codex-quota/changelog/">更新日志</a></p>
 
 [![Codex Quota 用量分析与菜单栏面板，展示示例数据中的 Token 趋势、估算费用、剩余额度和重置时间](docs/images/readme/cover.png)](https://sunpm.github.io/codex-quota/demo/)
 
