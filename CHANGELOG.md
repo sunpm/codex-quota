@@ -2,6 +2,19 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.36.1](https://github.com/sunpm/codex-quota/releases/tag/v0.36.1)
+
+<!-- Release notes generated using configuration in .github/release.yml at 77d323f985b9a1fd9c9e38910882723d34cc434e -->
+
+### What's Changed
+#### 更新内容
+* feat(site): 重设计官网与 README，完善额度和用量展示 by @sunpm in https://github.com/sunpm/codex-quota/pull/88
+* fix(site): 保持首页深色主题并改善 README 窄屏排版 by @sunpm in https://github.com/sunpm/codex-quota/pull/89
+* perf(usage): 降低历史用量和隐藏窗口的内存占用 by @sunpm in https://github.com/sunpm/codex-quota/pull/90
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.36.0...v0.36.1
+
 ## [0.36.0](https://github.com/sunpm/codex-quota/releases/tag/v0.36.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at 2baccb8edc4e841a7e36b75bf74111a8a500abf2 -->
