@@ -146,7 +146,6 @@ export function nextCreditExpiry(credits: ResetCredit[], now: number) {
   const expiresAt = credits.find(credit => credit.expiresAt !== null && credit.expiresAt > now)?.expiresAt
   if (expiresAt == null) return null
   const tone = deadlineTone(expiresAt, now)
-  if (tone === 'normal') return { expiresAt, tone, summary: null }
   const count = credits.filter(credit => credit.expiresAt === expiresAt).length
   const time = compactCountdown(expiresAt, now)
   return { expiresAt, tone, summary: t(count === 1 ? '1 张将在 {time}后到期' : '{count} 张将在 {time}后到期', { count, time }) }
@@ -161,7 +160,6 @@ export function countdown(resetsAt: number | null, now: number): string | Countd
   if (resetsAt == null) return t('重置时间未知')
   const remaining = Math.max(0, Math.ceil(resetsAt - now))
   if (!remaining) return t('等待实际重置')
-  if (remaining > 7 * 86400) return ''
   const days = Math.floor(remaining / 86400)
   const hours = Math.floor(remaining / 3600)
   const minutes = Math.floor(remaining / 60)

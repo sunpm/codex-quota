@@ -109,7 +109,7 @@ pnpm --dir site dev
 - `quota-dark.png` 选择「额度 → 全部」，保留两个服务的示例。
 - `details-dark.png` 选择「明细 → Codex → 30 天 → 按记录」。点击一条已计价的 Fast 长上下文记录的时间，截取 `cost-dark.png`。
 
-悬浮面板使用 `?preview&popover=1`，在 820 × 810 视口中只截取 `.popover-shell` 的 508 × 542 区域，保存为 `tray-dark.png`。README 封面和功能特写按 [cover.html](images/readme/cover.html) 中的尺寸和取景说明生成。更新后核对手机端特写是否完整。
+悬浮面板使用 `?preview&popover=1`，在 820 × 810 视口中只截取 `.popover-shell` 的 508 × 518 区域，保存为 `tray-dark.png`。README 封面和功能特写按 [cover.html](images/readme/cover.html) 中的尺寸和取景说明生成。更新后核对手机端特写是否完整。
 
 `/usage/` 和专题文档从[快速开始](usage.md)及各专题目录的 README 加载。专题 URL 由 frontmatter 的 `slug` 指定。`/install/` 与 GitHub Release 共用[安装说明](release-notes.md)。`/changelog/` 直接渲染仓库[版本历史](../CHANGELOG.md)，用本地 Git 标签提供日期，版本号链接到对应发行页。
 

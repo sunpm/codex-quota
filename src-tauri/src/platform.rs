@@ -812,7 +812,7 @@ pub fn set_application_menu(app: &AppHandle, language: Language) -> tauri::Resul
 
 pub const POPOVER_LABEL: &str = "popover";
 const POPOVER_WIDTH: f64 = 508.0;
-const POPOVER_HEIGHT: f64 = 542.0;
+const POPOVER_HEIGHT: f64 = 518.0;
 #[cfg(target_os = "macos")]
 const POPOVER_SERVICE_KEY: &str = "menuBar.popoverService";
 

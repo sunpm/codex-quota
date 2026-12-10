@@ -31,7 +31,10 @@ const period = defineModel<number>('period', { required: true })
 const showCodex = computed(() => quotaService.value === 'all' || quotaService.value === 'codex')
 const showAntigravity = computed(() => quotaService.value === 'antigravity' || (quotaService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
 const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
-const expiry = computed(() => nextCreditExpiry(availableCredits.value, props.now))
+const expiry = computed(() => {
+  const next = nextCreditExpiry(availableCredits.value, props.now)
+  return next?.tone === 'normal' ? null : next
+})
 const tone = (used: number) => used >= 100 ? 'exhausted' : used >= 80 ? 'warning' : 'normal'
 const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime() / 1000)
 const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.quota.history)
@@ -188,13 +191,13 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
           </div>
           <details v-if="state.quota.resetCredits?.availableCount">
-            <TooltipProvider :delay-duration="200"><TooltipRoot :disabled="!expiry?.summary">
+            <TooltipProvider :delay-duration="200"><TooltipRoot :disabled="!expiry">
               <TooltipTrigger as="summary">
                 <Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
-                <span v-if="expiry?.summary" class="deadline-countdown" :data-tone="expiry.tone">{{ expiry.summary }}</span>
+                <span v-if="expiry" class="deadline-countdown" :data-tone="expiry.tone">{{ expiry.summary }}</span>
                 <ChevronDown :size="14" />
               </TooltipTrigger>
-              <TooltipPortal v-if="expiry?.summary"><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
+              <TooltipPortal v-if="expiry"><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
             </TooltipRoot></TooltipProvider>
             <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
               <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>

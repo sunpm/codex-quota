@@ -168,17 +168,7 @@ const creditsLabel = computed(() => {
   return credits?.kind === 'unlimited' ? t('不限量') : credits?.balance
 })
 
-const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
-const expiry = computed(() => nextCreditExpiry(availableCredits.value, props.now))
-const expiryText = computed(() => {
-  if (!expiry.value) return ''
-  if (expiry.value.summary) return expiry.value.summary
-  const date = new Date(expiry.value.expiresAt * 1000).toLocaleString(locale.value, {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  })
-  const complete = availableCredits.value.length === props.state.quota.resetCredits?.availableCount && availableCredits.value.every(credit => credit.expiresAt !== null)
-  return t(complete && availableCredits.value.length > 1 ? '最早 {date} 到期' : '{date} 到期', { date })
-})
+const expiry = computed(() => nextCreditExpiry(availableResetCredits(props.state.quota.resetCredits), props.now))
 
 const agGroups = computed(() => props.state.antigravity.groups.map(group => ({
   name: props.state.settings.antigravitySource === 'ide' && group.name === 'IDE 本地快照' ? t('IDE 本地快照') : group.name,
@@ -490,7 +480,7 @@ async function togglePin() {
               <strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
             </div>
             <TooltipProvider v-if="expiry" :delay-duration="200"><TooltipRoot>
-              <TooltipTrigger as="span" tabindex="0" class="popover-credit-expiry glass-sub tabular-nums" :data-tone="expiry.tone">{{ expiryText }}</TooltipTrigger>
+              <TooltipTrigger as="span" tabindex="0" class="popover-credit-expiry glass-sub tabular-nums" :data-tone="expiry.tone">{{ expiry.summary }}</TooltipTrigger>
               <TooltipPortal><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
             </TooltipRoot></TooltipProvider>
           </div>

@@ -74,8 +74,8 @@ thead th:nth-child(4) { width: 17%; }
 thead th:last-child { width: 136px; }
 tbody { border-top: 1px solid var(--border); }
 tbody th { color: var(--foreground); vertical-align: top; overflow-wrap: anywhere; }
-tbody tr:nth-child(even) { background: transparent; }
-tbody tr:hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+tbody tr:is(:nth-child(even), :hover) { background: transparent; }
+tbody:has([scope="rowgroup"]):hover, tbody tr:has([scope="row"]):hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
 tr { --quota-color: var(--quota-normal); }
 .warning { --quota-color: var(--quota-warning); }
 .exhausted { --quota-color: var(--quota-exhausted); }
