@@ -1,4 +1,5 @@
 Official text-token pricing facts, verified 2026-11-09.
+Gemini 4 Argon, Carbon, Hydrogen and Neon refreshed 2026-12-10.
 
 OpenAI: https://developers.openai.com/api/docs/pricing
 Google: https://ai.google.dev/gemini-api/docs/pricing

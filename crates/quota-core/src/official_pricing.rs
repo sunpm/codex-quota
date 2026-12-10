@@ -101,6 +101,9 @@ pub fn decode_official_prices(
         "google" => {
             // Only text-generation models with the documented Standard paid tier.
             for model in [
+                "gemini-4-carbon",
+                "gemini-4-neon",
+                "gemini-4-hydrogen",
                 "gemini-4-argon",
                 "gemini-3.8-flash",
                 "gemini-3.6-flash",

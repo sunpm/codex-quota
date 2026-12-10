@@ -478,7 +478,9 @@ impl LocalUsageReader {
         }
         for mut record in antigravity.records {
             if let Some(old) = records.get(&record.id) {
-                if record.model == "unknown" { record.model = old.model.clone(); }
+                if crate::antigravity_usage::should_keep_model(&record.model, &old.model) {
+                    record.model.clone_from(&old.model);
+                }
                 if record.project.is_empty() { record.project = old.project.clone(); }
                 record.estimated_duration = record.estimated_duration.or(old.estimated_duration);
                 record.estimated_first_token = record.estimated_first_token.or(old.estimated_first_token);

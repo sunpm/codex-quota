@@ -207,7 +207,7 @@ impl AntigravityUsageReader {
                     {
                         result.warnings.push("Antigravity：同一步骤的副本计数不同，采用最近修改的来源；统计可能不完整。".into());
                     }
-                    if record.model == "unknown" {
+                    if should_keep_model(&record.model, &old.model) {
                         record.model = old.model.clone();
                     }
                     if record.project.is_empty() {
@@ -310,6 +310,46 @@ fn known_model(value: &str) -> Option<String> {
         && !["unknown", "none", "inherit", "flash", "pro"]
             .contains(&value.to_ascii_lowercase().as_str()))
     .then(|| value.to_owned())
+}
+
+pub(crate) fn model_id(value: &str) -> String {
+    let id = value
+        .to_ascii_lowercase()
+        .replace(['(', ')'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    if id.starts_with("claude-") {
+        id.replace('.', "-")
+    } else {
+        id
+    }
+}
+
+// Only a native generation identifies a planner. The same ID in a transcript can
+// describe the mode for both planner and worker steps.
+fn orchestrator_planner(id: &str) -> Option<&'static str> {
+    match id {
+        "gemini-pro-orchestrator" => Some("gemini-4-carbon"),
+        "gemini-pro-orchestrator-argon" | "gemini-pro-orchestrator-g1-pro" => Some("gemini-4-argon"),
+        "gemini-pro-orchestrator-neon" => Some("gemini-4-neon"),
+        _ => None,
+    }
+}
+
+pub(crate) fn should_keep_model(current: &str, previous: &str) -> bool {
+    if current == previous {
+        return false;
+    }
+    if current == "unknown" {
+        return true;
+    }
+    let id = model_id(current);
+    let is_mode = matches!(
+        id.as_str(),
+        "orchestrator" | "orchestrator-carbon" | "orchestrator-argon" | "orchestrator-neon"
+    ) || orchestrator_planner(&id).is_some();
+    is_mode && (previous == "gemini-flash-worker-agy" || model_id(previous).starts_with("gemini-4-"))
 }
 
 fn read_session(
@@ -426,7 +466,7 @@ fn read_session(
             invalid += 1;
             continue;
         }
-        let model = row
+        let mut model = row
             .model
             .as_deref()
             .and_then(known_model)
@@ -434,6 +474,9 @@ fn read_session(
             .or_else(|| old.and_then(|r| known_model(&r.model)))
             .or_else(|| selected_model.clone())
             .unwrap_or_else(|| "unknown".into());
+        if let Some(native) = old.filter(|r| should_keep_model(&model, &r.model)) {
+            model.clone_from(&native.model);
+        }
         let record = UsageRecord {
             id: key.clone(),
             service: "antigravity".into(),
@@ -529,6 +572,8 @@ struct Response {
     streaming: Option<Timestamp>,
     #[prost(string, tag = "19")]
     model: String,
+    #[prost(bytes, tag = "21")]
+    model_id: Vec<u8>,
 }
 #[derive(Clone, PartialEq, Message)]
 struct GenerationTime {
@@ -688,6 +733,18 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
         if step.is_some() {
             result.completed_generations.insert(index);
         }
+        let base = response.model.trim();
+        let tier = std::str::from_utf8(&response.model_id)
+            .ok()
+            .and_then(known_model);
+        let model = tier
+            .filter(|name| {
+                let id = model_id(name);
+                id.starts_with("gemini-4-") && id != "gemini-4-hydrogen-orchestrator"
+            })
+            .or_else(|| orchestrator_planner(base).map(str::to_owned))
+            .or_else(|| known_model(base))
+            .unwrap_or_else(|| "unknown".into());
         result.records.insert(
             key.clone(),
             UsageRecord {
@@ -695,7 +752,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
                 service: "antigravity".into(),
                 session: String::new(),
                 project: String::new(),
-                model: known_model(&response.model).unwrap_or_else(|| "unknown".into()),
+                model,
                 date,
                 tokens,
                 service_tier: "unknown".into(),

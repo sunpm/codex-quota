@@ -8,6 +8,9 @@ thinking-inclusive-output semantics. Reviewed #8693 (merged), #8914 (not merged)
 and #8941 (closed, index-shadowing fix present).
 Standalone ACP and T3 Code instance directory discovery draws on CC Switch PR #9857.
 https://github.com/farion1231/cc-switch/pull/9857
+Orchestrator generation roles, model display names and pricing aliases informed by
+session_usage_agy.rs, session_usage_agy/native_models.rs and the usage manual:
+https://github.com/farion1231/cc-switch/tree/c2825a3cba3fc8521dfd5e45bb50772805345022
 License: cc-switch-LICENSE.txt
 
 TokenUsageInsights (MIT), Copyright (c) 2026 wengct, Will 保哥
