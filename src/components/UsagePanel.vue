@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered, Search } from '@lucide/vue'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
-import { basename, compareSummaries, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
+import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
 import { chartReturn, openChartRecords, overviewGroupBy, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
@@ -30,6 +30,8 @@ const services = [{ id: 'codex', name: 'Codex' }, { id: 'antigravity', name: 'An
 const overview = computed(() => props.page === 'overview')
 const now = computed(() => props.clock.now)
 const sourceRecords = computed(() => props.state.usage.records)
+const projectRoots = computed(() => props.state.usage.projectRoots)
+const sessionTitles = computed(() => props.state.usage.sessionTitles)
 const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
 const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
@@ -73,7 +75,12 @@ const rangeText = computed(() => {
 })
 const availableRecords = computed(() => sourceRecords.value.filter(record => (usageService.value === 'all' || record.service === usageService.value) && record.date <= now.value))
 const hasUsageResult = computed(() => props.state.usage.scannedAt !== null && range.value !== null)
-const models = computed(() => [...new Set([...availableRecords.value.map(record => record.model), ...(model.value === 'all' ? [] : [model.value])])].sort())
+const models = computed(() => {
+  const names = new Set<string>()
+  for (const record of availableRecords.value) names.add(record.model)
+  if (model.value !== 'all') names.add(model.value)
+  return [...names].sort()
+})
 const inModel = (record: UsageRecord) => model.value === 'all' || record.model === model.value
 const records = computed(() => {
   if (!range.value) return []
@@ -81,7 +88,7 @@ const records = computed(() => {
   return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
 })
 const total = computed(() => summarize(records.value))
-const annualRecords = computed(() => availableRecords.value.filter(inModel))
+const annualRecords = computed(() => model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
 const previous = computed(() => {
   if (!range.value || period.value === 'all' || range.value.to <= range.value.from) return null
   const duration = period.value === 'custom' ? customRange.value!.to - customRange.value!.from : 86400
@@ -93,23 +100,30 @@ const byHour = computed(() => period.value === 'today' || period.value === 'yest
 function grouped(kind: string) {
   const values = new Map<string, UsageRecord[]>()
   for (const record of records.value) {
-    const value = kind === 'session' ? record.session : kind === 'project' ? props.state.usage.projectRoots[record.project] ?? record.project : record.model
+    const value = kind === 'session' ? record.session : kind === 'project' ? projectRoots.value[record.project] ?? record.project : record.model
     const key = `${record.service}:${value}`
     const bucket = values.get(key) ?? []; bucket.push(record); values.set(key, bucket)
   }
   return [...values].map(([key, records]) => {
-    const project = props.state.usage.projectRoots[records[0]!.project] ?? records[0]!.project
+    const project = projectRoots.value[records[0]!.project] ?? records[0]!.project
     const first = records[0]!
-    const sessionTitle = kind === 'session' && first.service === 'codex' ? props.state.usage.sessionTitles[first.session] : undefined
+    const sessionTitle = kind === 'session' && first.service === 'codex' ? sessionTitles.value[first.session] : undefined
     return { key, project, records, total: summarize(records), name: kind === 'session' ? sessionTitle || basename(project) : kind === 'project' ? basename(project) : modelName(first.model), subtitle: kind === 'session' ? `${serviceName(first.service)}${sessionTitle ? ` · ${basename(project)}` : ''} · ${first.session.slice(0, 12)}` : kind === 'project' ? `${serviceName(first.service)} · ${project || t('未知目录')}` : serviceName(first.service), last: records.reduce((latest, record) => Math.max(latest, record.date), 0) }
-  }).sort((a, b) => compareSummaries(a.total, b.total, metric.value))
+  })
 }
-const groups = computed(() => grouped(grouping.value).filter(group => props.page === 'overview' || !search.value.trim() || `${group.name} ${group.key} ${group.project}`.toLowerCase().includes(search.value.trim().toLowerCase())).sort((a, b) => {
-  const key = sort.value
-  const aValue = key === 'last' ? a.last : key === 'cost' ? (a.total.priced ? Number(a.total.amount) : null) : a.total[key]
-  const bValue = key === 'last' ? b.last : key === 'cost' ? (b.total.priced ? Number(b.total.amount) : null) : b.total[key]
-  return compareTableNumbers(aValue, bValue, direction.value) || a.key.localeCompare(b.key)
-}))
+const recordView = computed(() => props.page === 'details' && view.value === 'record')
+const groups = computed(() => {
+  if (recordView.value) return []
+  const query = props.page === 'details' ? search.value.trim().toLowerCase() : ''
+  const rows = grouped(grouping.value)
+  const matching = query ? rows.filter(group => `${group.name} ${group.key} ${group.project}`.toLowerCase().includes(query)) : rows
+  return matching.sort((a, b) => {
+    const key = sort.value
+    const aValue = key === 'last' ? a.last : key === 'cost' ? (a.total.priced ? Number(a.total.amount) : null) : a.total[key]
+    const bValue = key === 'last' ? b.last : key === 'cost' ? (b.total.priced ? Number(b.total.amount) : null) : b.total[key]
+    return compareTableNumbers(aValue, bValue, direction.value) || a.key.localeCompare(b.key)
+  })
+})
 const { page: tablePage, pageSize, pageRows } = useTablePagination(groups, 'usage.summary.pageSize.v1')
 watch([() => props.page, grouping, usageService, period, model, search, start, end, sort, direction], () => { tablePage.value = 1 })
 watch([tablePage, pageSize, grouping, usageService, period, model, search, start, end, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
@@ -119,10 +133,10 @@ function selectSort(key: UsageSort) {
   if (key === 'tokens' || key === 'cost') metric.value = key
 }
 const sortState = (key: UsageSort) => sort.value === key ? direction.value === 'asc' ? 'ascending' : 'descending' : 'none'
-const recordView = computed(() => props.page === 'details' && view.value === 'record')
 const matchingRecords = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return records.value.filter(record => !query || `${record.service === 'codex' ? props.state.usage.sessionTitles[record.session] ?? '' : ''} ${record.service} ${serviceName(record.service)} ${record.session} ${record.id} ${record.project} ${props.state.usage.projectRoots[record.project] ?? ''} ${record.model} ${modelName(record.model)}`.toLowerCase().includes(query))
+  if (!query) return records.value
+  return records.value.filter(record => `${record.service === 'codex' ? sessionTitles.value[record.session] ?? '' : ''} ${record.service} ${serviceName(record.service)} ${record.session} ${record.id} ${record.project} ${projectRoots.value[record.project] ?? ''} ${record.model} ${modelName(record.model)}`.toLowerCase().includes(query))
 })
 const recordFilterKey = computed(() => JSON.stringify([usageService.value, period.value, model.value, start.value, end.value, search.value]))
 const summaryTotal = computed(() => recordView.value ? summarize(matchingRecords.value) : props.page === 'details' && search.value.trim() ? summarize(groups.value.flatMap(group => group.records)) : total.value)

@@ -37,8 +37,13 @@ pub fn write_json_atomic(
     std::fs::create_dir_all(parent).map_err(|_| "无法创建保存目录")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)
         .map_err(|error| format!("无法创建保存文件：{error}"))?;
-    serde_json::to_writer(file.as_file_mut(), value)
-        .map_err(|error| format!("无法写入保存文件：{error}"))?;
+    {
+        use std::io::{BufWriter, Write};
+        let mut writer = BufWriter::new(file.as_file_mut());
+        serde_json::to_writer(&mut writer, value)
+            .map_err(|error| format!("无法写入保存文件：{error}"))?;
+        writer.flush().map_err(|error| format!("无法写入保存文件：{error}"))?;
+    }
     file.persist(path)
         .map_err(|error| format!("无法替换保存文件：{}", error.error))?;
     Ok(())

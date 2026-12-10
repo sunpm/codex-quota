@@ -6,7 +6,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { ChevronRight } from '@lucide/vue'
 import type { AppSnapshot, UsageRecord } from '@/types'
-import { basename, billingTierLabel, costLabel, dateText, exactMoney, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens, summarize } from '@/lib/usage'
+import { basename, billingTierLabel, costLabel, dateText, exactMoney, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens } from '@/lib/usage'
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import TablePagination from './TablePagination.vue'
@@ -14,7 +14,6 @@ import TableSortButton from './TableSortButton.vue'
 import UsageRecordDialog from './UsageRecordDialog.vue'
 
 const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string }>()
-const total = computed(() => summarize(props.records))
 const selectedId = ref<string | null>(null)
 const selected = computed(() => selectedId.value ? props.records.find(record => record.id === selectedId.value) : undefined)
 let recordButton: HTMLButtonElement | null = null
@@ -33,7 +32,7 @@ const timeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
 const allColumns = computed<Column[]>(() => [
   { id: 'time', label: t('时间'), width: 120, min: 100, sortValue: r => r.date, value: (r: UsageRecord) => timeFormat.value.format(r.date * 1000).replace(', ', ' '), title: (r: UsageRecord) => dateText(r.date, true) },
   { id: 'model', label: t('模型'), width: 140, min: 100, value: (r: UsageRecord) => modelName(r.model) },
-  { id: 'cost', label: locale.value === 'en' ? 'Est. cost' : costLabel(total.value), width: 105, min: 100, numeric: true, sortValue: r => r.cost === null ? null : Number(r.cost), value: (r: UsageRecord) => money(r.cost), title: (r: UsageRecord) => exactMoney(r.cost) },
+  { id: 'cost', label: locale.value === 'en' ? 'Est. cost' : costLabel(), width: 105, min: 100, numeric: true, sortValue: r => r.cost === null ? null : Number(r.cost), value: (r: UsageRecord) => money(r.cost), title: (r: UsageRecord) => exactMoney(r.cost) },
   ...(props.showIdentity ? props.state.settings.privacyMode ? [
     { id: 'session', label: t('对话'), width: 168, min: 120, value: (r: UsageRecord) => privateSession(r.service, r.session) },
     { id: 'project', label: t('项目'), width: 116, min: 100, value: (r: UsageRecord) => privateProject(r, props.state.usage.projectRoots) },

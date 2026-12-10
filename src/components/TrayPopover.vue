@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { ChevronLeft, ChevronUp, Moon, Pin, PinOff, RefreshCw, Settings, Sun } from '@lucide/vue'
-import { execute, isDesktop, isPreview } from '@/lib/app'
+import { actionError, connected, execute, isDesktop, isPreview, usageRevision, windowVisible } from '@/lib/app'
+import { previewTraySummary } from '@/lib/preview'
 import { locale, quotaErrorText, t } from '@/lib/i18n'
 import { availableResetCredits, compactCountdown, dateText, dayKey, nextCreditExpiry, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
-import type { AppSnapshot, UsageRecord, UsageService } from '@/types'
+import type { AppSnapshot, TraySummary, UsageService } from '@/types'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
@@ -36,6 +37,7 @@ const planLabels: Record<string, string> = {
   edu_pro: 'Edu Pro',
 }
 
+const serviceReady = ref(!isDesktop)
 let unlistenPopover: (() => void) | undefined
 
 type PopoverState = { service: UsageService; pinned: boolean }
@@ -69,6 +71,7 @@ onMounted(async () => {
   if (isDesktop) {
     unlistenPopover = await listen<PopoverState>('popover-state', event => applyPopoverState(event.payload))
     applyPopoverState(await invoke<PopoverState>('get_popover_state'))
+    serviceReady.value = true
   }
 })
 
@@ -95,20 +98,41 @@ const services = [
   { id: 'antigravity', name: 'Antigravity' },
 ] as const
 
-const sourceAvailable = computed(() => props.state.usage.scannedAt !== null)
-const serviceEntries = computed(() => props.state.usage.records.filter(entry =>
-  entry.service === service.value && entry.date <= props.now))
-
-const todayStart = computed(() => startOfDay(new Date(props.now * 1000)))
-const summary1d = computed(() => {
-  const from = props.now - 86400
-  return summarize(serviceEntries.value.filter(entry => entry.date >= from))
-})
-const summary30d = computed(() => {
-  const from = shiftDay(todayStart.value, -29).getTime() / 1000
-  return summarize(serviceEntries.value.filter(entry => entry.date >= from))
-})
-const summaryTotal = computed(() => summarize(serviceEntries.value))
+const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime())
+const todayStart = computed(() => new Date(midnight.value))
+const starts = computed(() => Array.from({ length: 371 }, (_, i) => shiftDay(todayStart.value, i - 370).getTime() / 1000))
+const summary = shallowRef<TraySummary>()
+const scanned = computed(() => props.state.usage.scannedAt !== null)
+const sourceAvailable = computed(() => scanned.value && !!summary.value)
+const loadingSummary = computed(() => props.state.usage.refreshing || scanned.value && !summary.value && !actionError.value)
+const empty = summarize([])
+const summary1d = computed(() => summary.value?.last24h ?? empty)
+const summary30d = computed(() => summary.value?.last30d ?? empty)
+const summaryTotal = computed(() => summary.value?.total ?? empty)
+const active = computed(() => windowVisible.value && !previewHidden.value && serviceReady.value && connected.value)
+const minute = computed(() => Math.floor(props.now / 60))
+const previewRecords = computed(() => isPreview ? props.state.usage.records : undefined)
+watch([active, scanned, service, usageRevision, starts, minute, previewRecords], async ([visible, available, selected, , days, , records], previous, onCleanup) => {
+  if (selected !== previous[2] || days !== previous[4] || !available) summary.value = undefined
+  if (!visible || !available) return
+  const now = props.now
+  if (records) {
+    summary.value = previewTraySummary(records, selected, days, now)
+    return
+  }
+  let current = true
+  onCleanup(() => { current = false })
+  await invoke<TraySummary>('get_usage_tray', { service: selected, starts: days, now }).then(
+    result => { if (current) summary.value = result },
+    error => { if (current) actionError.value = String(error) },
+  )
+}, { immediate: true })
+if (isDesktop) {
+  watch(active, async () => {
+    await nextTick()
+    await invoke('popover_ready')
+  }, { once: true })
+}
 
 const codexQuotas = computed(() => {
   const { windows, individualLimit } = props.state.quota
@@ -218,11 +242,12 @@ const activeError = computed(() => {
 })
 
 const costBars = computed(() => {
+  const summary30Days = summary.value?.days.slice(-30) ?? []
   const firstDay = shiftDay(todayStart.value, -29)
   const days = Array.from({ length: 30 }, (_, index) => {
     const date = shiftDay(firstDay, index)
     const key = dayKey(date)
-    const summary = summarize(entriesByDay.value.get(key) ?? [])
+    const summary = summary30Days[index] ?? empty
     const costValue = summary.priced > 0 ? Number(summary.amount) : 0
     return {
       index,
@@ -238,19 +263,9 @@ const costBars = computed(() => {
 const activeCost = computed(() => hoveredCostDay.value === null ? null : costBars.value[hoveredCostDay.value])
 const displayedCost = computed(() => activeCost.value?.summary ?? summary30d.value)
 
-const entriesByDay = computed(() => {
-  const map = new Map<string, UsageRecord[]>()
-  for (const entry of serviceEntries.value) {
-    const key = dayKey(new Date(entry.date * 1000))
-    const list = map.get(key)
-    if (list) list.push(entry)
-    else map.set(key, [entry])
-  }
-  return map
-})
-
 const todayKey = computed(() => dayKey(todayStart.value))
 const dailyGrid = computed(() => {
+  const days = summary.value?.days
   const today = todayStart.value
   const rangeStart = shiftDay(today, -370)
   // Align rangeStart backward to Monday
@@ -264,7 +279,7 @@ const dailyGrid = computed(() => {
     const date = shiftDay(alignedStart, i)
     const inRange = date.getTime() <= today.getTime() && date.getTime() >= rangeStart.getTime()
     const key = dayKey(date)
-    const summary = summarize(inRange ? (entriesByDay.value.get(key) ?? []) : [])
+    const summary = days?.[i - dayOfWeek] ?? empty
     if (inRange && summary.tokens > maxTokens) maxTokens = summary.tokens
     dayCells.push({
       key,
@@ -537,7 +552,7 @@ async function togglePin() {
             <span v-if="bar.ratio" class="popover-bar-fill" :style="{ height: `${bar.ratio * 100}%` }" />
           </span>
         </div>
-        <span v-else class="glass-sub">{{ state.usage.refreshing ? t('读取中…') : t('无记录') }}</span>
+        <span v-else class="glass-sub">{{ loadingSummary ? t('读取中…') : scanned ? '—' : t('无记录') }}</span>
       </section>
 
       <section class="glass-card popover-activity-card">
@@ -583,7 +598,7 @@ async function togglePin() {
             </div>
           </template>
         </div>
-        <span v-else class="glass-sub">{{ state.usage.refreshing ? t('读取中…') : t('无记录') }}</span>
+        <span v-else class="glass-sub">{{ loadingSummary ? t('读取中…') : scanned ? '—' : t('无记录') }}</span>
       </section>
 
       <footer class="popover-footer">

@@ -1,5 +1,6 @@
 import type { Message } from './i18n'
-import type { AppSnapshot, CostBreakdown, SessionCosts, UsageRecord, UsageTokens } from '@/types'
+import type { AppSnapshot, CostBreakdown, SessionCosts, TraySummary, UsageRecord, UsageService, UsageTokens } from '@/types'
+import { startOfDay, summarize } from './usage'
 import officialPrices from '../../crates/quota-core/src/official-pricing.json'
 import { version } from '../../package.json'
 const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail: CostBreakdown }[] = [
@@ -37,6 +38,22 @@ const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail:
     ] },
   },
 ]
+export function previewTraySummary(records: UsageRecord[], service: UsageService, starts: number[], now: number): TraySummary {
+  const entries = records.filter(record => record.service === service && record.date <= now)
+  const days = new Map<number, UsageRecord[]>()
+  for (const record of entries) {
+    const start = startOfDay(new Date(record.date * 1000)).getTime() / 1000
+    const bucket = days.get(start) ?? []
+    bucket.push(record)
+    days.set(start, bucket)
+  }
+  return {
+    last24h: summarize(entries.filter(record => record.date >= now - 86400)),
+    last30d: summarize(entries.filter(record => record.date >= starts[starts.length - 30])),
+    total: summarize(entries),
+    days: starts.map(start => summarize(days.get(start) ?? [])),
+  }
+}
 export function previewCostBreakdown(record: UsageRecord): CostBreakdown {
   if (record.service === 'codex') return usageExamples.find(example => example.model === record.model)!.detail
   const unknown = record.model === 'unknown'

@@ -2,6 +2,23 @@ import type { Language, LanguagePreference } from './lib/i18n'
 
 export type Page = 'overview' | 'details' | 'quota' | 'settings'
 export type Metric = 'tokens' | 'cost'
+export interface UsageSummary {
+  tokens: number
+  count: number
+  priced: number
+  unpriced: number
+  amount: string
+  hitRate: number | null
+  incomplete: number
+}
+export interface TraySummary {
+  last24h: UsageSummary
+  last30d: UsageSummary
+  total: UsageSummary
+  days: UsageSummary[]
+}
+export interface ModelUsage { count: number; unpriced: number }
+
 export type UsageService = 'codex' | 'antigravity'
 export type QuotaService = UsageService | 'all'
 export interface ChartTimeHover { timestamp: number; tolerance: number }
@@ -80,7 +97,7 @@ export interface AppSnapshot {
   announcements: AnnouncementSnapshot
   antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
-  usage: { records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
+  usage: { recordCount?: number; records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]
   priceDate: string
   updatingPrices: boolean

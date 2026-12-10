@@ -72,7 +72,6 @@ onMounted(() => {
   observer.observe(element.value!)
   theme.addEventListener('change', applyTheme)
   reducedMotion.addEventListener('change', render)
-  render()
 })
 watch(locale, applyTheme, { flush: 'post' })
 watch(() => [props.option, props.animations, props.label], render)
