@@ -3,7 +3,10 @@ import { computed } from 'vue'
 import { countdown } from '@/lib/usage'
 
 const props = defineProps<{ resetsAt: number | null; now: number }>()
-const remaining = computed(() => countdown(props.resetsAt, props.now))
+const remaining = computed(() => {
+  if (props.resetsAt !== null && props.resetsAt - props.now > 7 * 86400) return null
+  return countdown(props.resetsAt, props.now)
+})
 </script>
 
 <template>

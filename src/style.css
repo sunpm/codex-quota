@@ -124,11 +124,11 @@ strong { font-weight: 600; }
 .sliding-selection { position: relative; --selection-radius: 6px; --selection-inset: 0px; }
 .selection-items { display: flex; }
 .selection-highlight { position: absolute; inset: var(--selection-inset); display: grid; background: var(--primary); pointer-events: none; user-select: none; transition: clip-path .16s ease-out; }
-.sidebar nav .selection-items { display: grid; gap: 4px; }
-.nav-item { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 11px; padding: 0 12px; font-weight: 500; border-radius: 6px; color: var(--foreground); text-align: left; transition: background-color .16s, color .16s; }
+.sidebar nav { display: grid; gap: 4px; }
+.nav-item { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 11px; padding: 0 12px; font-weight: 500; border-radius: 6px; color: var(--foreground); text-align: left; }
 .nav-item:hover { background: var(--accent); }
-.sliding-selection:not(.selection-ready) .nav-item.selected { color: white; background: var(--primary); font-weight: 600; }
-.selection-highlight .nav-item { color: var(--primary-foreground); font-weight: 600; }
+.nav-item[aria-current] { color: var(--primary-foreground); background: var(--primary); font-weight: 600; }
+.nav-item[aria-current]:focus-visible { outline-color: var(--primary-foreground); }
 .settings-nav { margin-top: 12px; }
 .update-dot { margin-left: auto; }
 .sidebar-bottom { margin-top: auto; padding: 10px 2px 0; }
@@ -402,8 +402,8 @@ th svg { display: inline; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s; transition-duration: 0s; } .selection-highlight { transition-duration: 0s; } }
 @media (max-width: 960px) { [data-slot=native-select-wrapper] { max-width: 165px; } }
 /* Draw focus above the presentation-only sliding highlight without moving its text. */
-.sliding-selection :is(.nav-item:focus-visible, label:has(input:focus-visible)) { position: relative; outline: none; }
-.sliding-selection :is(.nav-item:focus-visible, label:has(input:focus-visible))::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; outline: 2px solid var(--selection-focus, var(--primary)); outline-offset: -2px; pointer-events: none; }
+.sliding-selection label:has(input:focus-visible) { position: relative; outline: none; }
+.sliding-selection label:has(input:focus-visible)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; outline: 2px solid var(--selection-focus, var(--primary)); outline-offset: -2px; pointer-events: none; }
 .sliding-selection [data-selected=true] { --selection-focus: var(--primary-foreground); }
 
 .main-panel .selection-highlight { background: var(--card); }
@@ -519,13 +519,13 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
   --glass-track: #e4e8ec;
   --glass-bar: #979fa9;
   width: 100%; height: 100%; display: grid;
-  grid-template-rows: 30px 164px 113px minmax(0, 1fr) 26px; gap: 10px;
+  grid-template-rows: 30px 140px 113px minmax(0, 1fr) 26px; gap: 10px;
   padding: 13px 15px 11px; border-radius: 18px;
   color: var(--glass-fg); background: var(--glass-shell-bg);
   backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
   overflow: hidden; user-select: none; font-variant-numeric: tabular-nums;
 }
-.popover-preview-stage .popover-shell { width: 508px; height: 542px; box-shadow: 0 10px 30px rgba(8, 10, 22, .16); }
+.popover-preview-stage .popover-shell { width: 508px; height: 518px; box-shadow: 0 10px 30px rgba(8, 10, 22, .16); }
 :root.dark .popover-shell {
   --glass-fg: #f1f3f8;
   --glass-muted: #b7bfca;
@@ -564,7 +564,7 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 }
 .popover-bento-top { display: grid; grid-template-columns: 284px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
 .popover-quota-card:only-child { grid-column: 1 / -1; }
-.popover-quota-card, .popover-account-card { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding-block: 10px; }
+.popover-quota-card, .popover-account-card { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding-block: 7px; }
 .popover-quota-rows { display: grid; align-content: space-evenly; flex: 1; gap: 2px; min-height: 0; overflow-y: auto; }
 .popover-quota-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) 59px 76px;
@@ -583,7 +583,7 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 .popover-quota-row.exhausted strong, .popover-ag-chip.exhausted { color: var(--quota-exhausted); }
 .popover-token-stats {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-  padding-top: 10px; border-top: 1px solid var(--glass-divider);
+  padding-top: 6px; border-top: 1px solid var(--glass-divider);
 }
 .popover-token-stats > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .popover-token-stats > div:nth-child(2) { text-align: center; }
@@ -600,11 +600,11 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 .popover-window, .popover-plan-name, .popover-kv-row strong, .popover-token-stats strong, .popover-cost-value, .popover-activity-tip, .popover-ag-name {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.popover-reset-meta { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--glass-divider); padding-top: 9px; }
-.popover-credit-expiry { border-radius: 4px; cursor: help; text-align: right; }
+.popover-reset-meta { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--glass-divider); padding-top: 6px; }
+.popover-credit-expiry { padding-inline: 3px; border-radius: 4px; cursor: help; text-align: right; }
 .popover-credit-expiry:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-.popover-ag-list { display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
+.popover-ag-list { display: flex; flex-direction: column; gap: 4px; line-height: 14px; flex: 1; min-height: 0; overflow-y: auto; }
 .popover-ag-row { flex-wrap: wrap; gap: 2px 6px; }
 .popover-ag-name { color: var(--glass-muted); max-width: 100%; }
 .popover-ag-values { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; margin-left: auto; }

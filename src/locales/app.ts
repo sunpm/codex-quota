@@ -53,8 +53,6 @@ export default {
   '更新于 {time}': 'Updated {time}',
   '尚未更新': 'Not updated yet',
   '剩余额度': 'Remaining quota',
-  '{date} 到期': 'Expires {date}',
-  '最早 {date} 到期': 'First expires {date}',
   '1 张将在 {time}后到期': '1 expires in {time}',
   '{count} 张将在 {time}后到期': '{count} expire in {time}',
   '最低剩余': 'Lowest remaining',
