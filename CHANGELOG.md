@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.36.2](https://github.com/sunpm/codex-quota/releases/tag/v0.36.2)
+
+<!-- Release notes generated using configuration in .github/release.yml at 4beb50100d4982097a84f5d0e4ddb714a1a77a61 -->
+
+### What's Changed
+#### 更新内容
+* fix(ui): 修复额度悬停和侧栏切换，收紧悬浮面板布局 by @sunpm in https://github.com/sunpm/codex-quota/pull/91
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.36.1...v0.36.2
+
 ## [0.36.1](https://github.com/sunpm/codex-quota/releases/tag/v0.36.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at 77d323f985b9a1fd9c9e38910882723d34cc434e -->
