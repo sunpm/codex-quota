@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { ChevronLeft, ChevronUp, Moon, Pin, PinOff, RefreshCw, Settings, Sun } from '@lucide/vue'
 import { execute, isDesktop, isPreview } from '@/lib/app'
 import { locale, quotaErrorText, t } from '@/lib/i18n'
-import { availableResetCredits, countdown, dayKey, deadlineTone, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
+import { availableResetCredits, compactCountdown, dateText, dayKey, nextCreditExpiry, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
 import type { AppSnapshot, UsageRecord, UsageService } from '@/types'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
@@ -14,11 +15,11 @@ const props = defineProps<{ state: AppSnapshot; now: number }>()
 
 const service = ref<UsageService>('codex')
 const pinned = ref(false)
+const previewHidden = ref(false)
 const activityMode = ref<'daily' | 'weekly' | 'total'>('daily')
 const refreshPending = ref(false)
 const hoveredCostDay = ref<number | null>(null)
-const hoveredActivity = ref<{ label: string; detail: string } | null>(null)
-const heatmapTrack = ref<HTMLElement | null>(null)
+const hoveredActivity = ref('')
 const previewTheme = ref<'dark' | 'light'>('dark')
 
 const planLabels: Record<string, string> = {
@@ -54,7 +55,7 @@ function togglePreviewTheme() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && isDesktop) {
+  if (event.key === 'Escape' && !pinned.value) {
     event.preventDefault()
     void hidePopover()
   }
@@ -69,8 +70,6 @@ onMounted(async () => {
     unlistenPopover = await listen<PopoverState>('popover-state', event => applyPopoverState(event.payload))
     applyPopoverState(await invoke<PopoverState>('get_popover_state'))
   }
-  await nextTick()
-  scrollActivityToEnd()
 })
 
 onBeforeUnmount(() => {
@@ -78,20 +77,18 @@ onBeforeUnmount(() => {
   unlistenPopover?.()
 })
 
-function scrollActivityToEnd() {
-  if (heatmapTrack.value) {
-    heatmapTrack.value.scrollLeft = heatmapTrack.value.scrollWidth
-  }
-}
-
-watch(service, () => {
+watch([service, activityMode], () => {
   hoveredCostDay.value = null
-  hoveredActivity.value = null
+  hoveredActivity.value = ''
 })
 
-watch(activityMode, () => {
-  hoveredActivity.value = null
-})
+function moveChartFocus(event: KeyboardEvent, step = 1) {
+  const delta = { ArrowLeft: -step, ArrowRight: step, ArrowUp: -1, ArrowDown: 1 }[event.key]
+  if (!delta) return
+  event.preventDefault()
+  const points = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[tabindex]'))
+  points[points.indexOf(event.target as HTMLElement) + delta]?.focus()
+}
 
 const services = [
   { id: 'codex', name: 'Codex' },
@@ -135,31 +132,28 @@ const codexQuotas = computed(() => {
 
 const planLabel = computed(() => {
   const raw = props.state.quota.planType?.trim()
-  if (!raw) return '—'
+  if (!raw) return ''
   const key = raw.toLowerCase()
   return planLabels[key] ?? raw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 })
 
+const accountLimit = computed(() => props.state.quota.windows.length ? props.state.quota.individualLimit : null)
+const hasAccount = computed(() => props.state.quota.credits || props.state.quota.resetCredits || accountLimit.value)
 const creditsLabel = computed(() => {
   const credits = props.state.quota.credits
-  if (!credits) return '—'
-  return credits.kind === 'unlimited' ? t('不限量') : credits.balance
-})
-
-const resetCreditsLabel = computed(() => {
-  const rc = props.state.quota.resetCredits
-  if (!rc) return '—'
-  return t('{count} 张', { count: rc.availableCount })
+  return credits?.kind === 'unlimited' ? t('不限量') : credits?.balance
 })
 
 const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
-const nextExpiry = computed(() => availableCredits.value.find(credit => credit.expiresAt !== null && credit.expiresAt > props.now)?.expiresAt ?? null)
+const expiry = computed(() => nextCreditExpiry(availableCredits.value, props.now))
 const expiryText = computed(() => {
-  if (nextExpiry.value === null) return ''
-  const date = new Date(nextExpiry.value * 1000).toLocaleString(locale.value, {
+  if (!expiry.value) return ''
+  if (expiry.value.summary) return expiry.value.summary
+  const date = new Date(expiry.value.expiresAt * 1000).toLocaleString(locale.value, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   })
-  return t(props.state.quota.resetCredits?.availableCount === 1 ? '{date} 到期' : '最早 {date} 到期', { date })
+  const complete = availableCredits.value.length === props.state.quota.resetCredits?.availableCount && availableCredits.value.every(credit => credit.expiresAt !== null)
+  return t(complete && availableCredits.value.length > 1 ? '最早 {date} 到期' : '{date} 到期', { date })
 })
 
 const agGroups = computed(() => props.state.antigravity.groups.map(group => ({
@@ -203,27 +197,17 @@ const quotaHeading = computed(() => {
   return activeQuota.value?.label === '' ? t('个人支出限额') : t('剩余额度')
 })
 
-function quotaTone(remaining: number) {
+function quotaColor(remaining: number) {
   return remaining <= 0 ? 'exhausted' : remaining <= 20 ? 'warning' : 'normal'
 }
 
 function resetText(resetsAt: number | null) {
   if (resetsAt === null) return '—'
-  if (resetsAt - props.now >= 86400) {
-    const date = new Date(resetsAt * 1000)
-    const day = resetsAt - props.now < 604800
-      ? { weekday: 'short' as const }
-      : { month: 'numeric' as const, day: 'numeric' as const }
-    return date.toLocaleString(locale.value, { ...day, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  }
-  const result = countdown(resetsAt, props.now)
-  if (typeof result === 'string') return result
-  const compact = result
-    .map(part => `${part.padded ? String(part.value).padStart(2, '0') : part.value}${part.unit}`)
-    .join(locale.value === 'en' ? ' ' : '')
-  return t('{time}后', { time: compact })
+  if (resetsAt - props.now > 7 * 86400) return dateText(resetsAt)
+  return compactCountdown(resetsAt, props.now)
 }
 
+const quotaBusy = computed(() => service.value === 'codex' ? props.state.quota.refreshing : props.state.antigravity.refreshing)
 const activeError = computed(() => {
   if (service.value === 'codex') {
     if (!props.state.settings.monitoringEnabled) return t('Codex 监测已关闭，可在设置中开启。')
@@ -233,22 +217,12 @@ const activeError = computed(() => {
   return props.state.antigravity.error ? quotaErrorText(props.state.antigravity.error, props.state.antigravity.retrySeconds) : null
 })
 
-// 30-day bar chart
 const costBars = computed(() => {
-  const byDay = new Map<string, UsageRecord[]>()
   const firstDay = shiftDay(todayStart.value, -29)
-  const fromSec = firstDay.getTime() / 1000
-  for (const entry of serviceEntries.value) {
-    if (entry.date < fromSec) continue
-    const key = dayKey(new Date(entry.date * 1000))
-    const list = byDay.get(key)
-    if (list) list.push(entry)
-    else byDay.set(key, [entry])
-  }
   const days = Array.from({ length: 30 }, (_, index) => {
     const date = shiftDay(firstDay, index)
     const key = dayKey(date)
-    const summary = summarize(byDay.get(key) ?? [])
+    const summary = summarize(entriesByDay.value.get(key) ?? [])
     const costValue = summary.priced > 0 ? Number(summary.amount) : 0
     return {
       index,
@@ -258,14 +232,11 @@ const costBars = computed(() => {
       costValue,
     }
   })
-  const useCost = days.some(d => d.costValue > 0)
-  const maxValue = Math.max(1e-9, ...days.map(d => useCost ? d.costValue : d.summary.tokens))
-  return days.map(day => {
-    const raw = useCost ? day.costValue : day.summary.tokens
-    const ratio = raw > 0 ? Math.max(0.1, raw / maxValue) : 0
-    return { ...day, ratio }
-  })
+  const peak = Math.max(0, ...days.map(day => day.costValue))
+  return days.map(day => ({ ...day, ratio: day.costValue > 0 ? day.costValue / peak : 0 }))
 })
+const activeCost = computed(() => hoveredCostDay.value === null ? null : costBars.value[hoveredCostDay.value])
+const displayedCost = computed(() => activeCost.value?.summary ?? summary30d.value)
 
 const entriesByDay = computed(() => {
   const map = new Map<string, UsageRecord[]>()
@@ -278,6 +249,7 @@ const entriesByDay = computed(() => {
   return map
 })
 
+const todayKey = computed(() => dayKey(todayStart.value))
 const dailyGrid = computed(() => {
   const today = todayStart.value
   const rangeStart = shiftDay(today, -370)
@@ -308,7 +280,7 @@ const dailyGrid = computed(() => {
       const level = !cell.inRange || cell.tokens === 0 || maxTokens === 0
         ? 0
         : Math.min(4, Math.max(1, Math.ceil(Math.pow(cell.tokens / maxTokens, 0.55) * 4)))
-      return { ...cell, level }
+      return { ...cell, level, tip: `${cell.label} · ${shortTokens(cell.tokens)} Tokens` }
     })
     const weekStart = shiftDay(alignedStart, weekIdx * 7)
     const weekTokens = cells.reduce((sum, c) => sum + c.tokens, 0)
@@ -328,39 +300,27 @@ const dailyGrid = computed(() => {
   let lastLabeledIndex = -5
   for (let i = 0; i < weeks.length; i++) {
     if (weeks[i]!.monthLabel) {
-      if (i - lastLabeledIndex < 4) weeks[i]!.monthLabel = ''
+      if (i - lastLabeledIndex < 4 || i > weeks.length - 4) weeks[i]!.monthLabel = ''
       else lastLabeledIndex = i
     }
   }
   return weeks
 })
 
-const weeklyBars = computed(() => {
-  const maxTokens = Math.max(1, ...dailyGrid.value.map(w => w.tokens))
-  return dailyGrid.value.map(week => ({
-    ...week,
-    ratio: week.tokens > 0 ? Math.max(0.12, week.tokens / maxTokens) : 0,
-  }))
-})
-
-const cumulativeSeries = computed(() => {
+const activityBars = computed(() => {
   let running = 0
-  const points = dailyGrid.value.map(week => {
+  const totals = dailyGrid.value.map(week => {
     running += week.tokens
-    return { ...week, cumulative: running }
+    return activityMode.value === 'total' ? running : week.tokens
   })
-  const peak = Math.max(1, running)
-  return points.map(point => ({
-    ...point,
-    ratio: point.cumulative > 0 ? Math.max(0.08, point.cumulative / peak) : 0,
+  const peak = Math.max(1, ...totals)
+  return dailyGrid.value.map((week, i) => ({
+    key: week.key, monthLabel: week.monthLabel, ratio: totals[i]! / peak,
+    tip: `${week.weekLabel} · ${shortTokens(totals[i]!)} Tokens`,
   }))
 })
 
-const refreshing = computed(() => {
-  if (refreshPending.value) return true
-  const quotaBusy = service.value === 'codex' ? props.state.quota.refreshing : props.state.antigravity.refreshing
-  return quotaBusy || props.state.usage.refreshing
-})
+const refreshing = computed(() => refreshPending.value || quotaBusy.value || props.state.usage.refreshing)
 
 const lastUpdatedText = computed(() => {
   const quotaTime = service.value === 'codex' ? props.state.quota.lastSuccess : props.state.antigravity.lastSuccess
@@ -392,6 +352,9 @@ async function openDashboard(page?: 'quota' | 'overview' | 'settings') {
 async function hidePopover() {
   if (isDesktop) {
     await invoke('hide_popover')
+  } else {
+    previewHidden.value = true
+    pinned.value = false
   }
 }
 
@@ -420,15 +383,26 @@ async function togglePin() {
       </button>
     </div>
 
-    <div class="popover-shell" :data-service="service">
+    <div v-if="!previewHidden" class="popover-shell" :data-service="service">
       <header class="popover-header" data-tauri-drag-region>
-        <div class="popover-header-left">
-          <button type="button" class="popover-pill-btn" @click="openDashboard()">
-            <ChevronLeft :size="14" />
-            <span>{{ t('打开主面板') }}</span>
+        <button type="button" class="popover-pill-btn" @click="openDashboard()">
+          <ChevronLeft :size="14" />{{ t('打开主面板') }}
+        </button>
+        <nav class="popover-service-row" :aria-label="t('服务筛选')">
+          <button
+            v-for="item in services"
+            :key="item.id"
+            type="button"
+            class="popover-service-pill"
+            :class="{ active: service === item.id }"
+            :aria-pressed="service === item.id"
+            @click="selectService(item.id)"
+          >
+            <span v-if="item.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
+            <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />
+            <span>{{ item.name }}</span>
           </button>
-          <span class="popover-title" data-tauri-drag-region>{{ t('用量统计') }}</span>
-        </div>
+        </nav>
         <div class="popover-header-actions">
           <button
             type="button"
@@ -454,31 +428,16 @@ async function togglePin() {
         </div>
       </header>
 
-      <nav class="popover-service-row" :aria-label="t('服务筛选')">
-        <button
-          v-for="item in services"
-          :key="item.id"
-          type="button"
-          class="popover-service-pill"
-          :class="{ active: service === item.id }"
-          :aria-pressed="service === item.id"
-          @click="selectService(item.id)"
-        >
-          <span v-if="item.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
-          <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />
-          <span>{{ item.name }}</span>
-        </button>
-      </nav>
-
       <div class="popover-bento-top">
         <section class="glass-card popover-quota-card">
           <div class="glass-card-head">
-            <span class="glass-label">{{ quotaHeading }}</span>
-            <span v-if="activeError && quotaRows.length" class="popover-stale-tag" role="status" :title="activeError">{{ activeError }}</span>
+            <span class="glass-label">{{ quotaHeading }}<template v-if="service === 'codex' && !hasAccount && planLabel"> · {{ planLabel }}</template></span>
+            <span v-if="activeError && quotaRows.length" class="popover-stale-tag" role="status" :title="activeError">{{ t('上次读数已过期。') }}</span>
+            <span v-else-if="quotaRows.length" class="glass-sub">{{ t('距重置') }}</span>
           </div>
           <div v-if="quotaRows.length" class="popover-quota-rows">
-            <div v-for="row in quotaRows" :key="row.title" class="popover-quota-row" :class="quotaTone(row.remaining)" :title="row.title">
-              <span v-if="row.label" class="popover-window">{{ row.label }}</span>
+            <div v-for="row in quotaRows" :key="row.title" class="popover-quota-row" :class="quotaColor(row.remaining)" :title="row.title">
+              <span v-if="row.label || service === 'antigravity'" class="popover-window">{{ row.label || t('额度') }}</span>
               <div class="popover-meter" aria-hidden="true">
                 <span v-for="index in 5" :key="index"><i :style="{ width: Math.min(100, Math.max(0, row.remaining * 5 - (index - 1) * 100)) + '%' }" /></span>
               </div>
@@ -486,53 +445,48 @@ async function togglePin() {
               <span class="popover-reset-time" :title="row.resetsAt === null ? t('重置时间未知') : new Date(row.resetsAt * 1000).toLocaleString(locale)">{{ resetText(row.resetsAt) }}</span>
             </div>
           </div>
-          <p v-else-if="activeError" class="popover-notice" role="status">{{ activeError }}</p>
-          <span v-else class="glass-sub">{{ t('暂无额度数据') }}</span>
+          <p v-else-if="activeError" class="popover-notice" role="status" :title="activeError">{{ activeError }}</p>
+          <span v-else class="glass-sub">{{ quotaBusy ? t('读取中…') : t('暂无额度数据') }}</span>
 
           <div class="popover-token-stats">
-            <div>
-              <span class="glass-micro">{{ t('最近一天 Tokens') }}</span>
-              <strong class="tabular-nums">{{ sourceAvailable ? shortTokens(summary1d.tokens) : '—' }}</strong>
-            </div>
-            <div>
-              <span class="glass-micro">{{ t('30 天 Tokens') }}</span>
-              <strong class="tabular-nums">{{ sourceAvailable ? shortTokens(summary30d.tokens) : '—' }}</strong>
-            </div>
-            <div>
-              <span class="glass-micro">{{ t('累计 Tokens') }}</span>
-              <strong class="tabular-nums">{{ sourceAvailable ? shortTokens(summaryTotal.tokens) : '—' }}</strong>
+            <div v-for="item in [{ label: t('最近一天 Tokens'), summary: summary1d }, { label: t('30 天 Tokens'), summary: summary30d }, { label: t('累计 Tokens'), summary: summaryTotal }]" :key="item.label">
+              <span class="glass-micro">{{ item.label }}</span>
+              <strong :title="sourceAvailable ? item.summary.tokens.toLocaleString(locale) : undefined">{{ sourceAvailable ? shortTokens(item.summary.tokens) : '—' }}</strong>
             </div>
           </div>
         </section>
 
-        <section v-if="service === 'codex'" class="glass-card popover-account-card">
+        <section v-if="service === 'codex' && hasAccount" class="glass-card popover-account-card">
           <div class="popover-account-top">
             <span class="glass-label">{{ t('账户') }}</span>
-            <strong class="popover-plan-name">{{ planLabel }}</strong>
+            <strong v-if="planLabel" class="popover-plan-name" :title="planLabel">{{ planLabel }}</strong>
           </div>
-
-          <div class="popover-account-rows">
-            <div class="popover-kv-row">
-              <span class="glass-sub">{{ t('积分余额') }}</span>
-              <strong class="tabular-nums">{{ creditsLabel }}</strong>
-            </div>
+          <div v-if="state.quota.credits" class="popover-kv-row">
+            <span class="glass-sub">{{ t('积分余额') }}</span>
+            <strong :title="creditsLabel">{{ creditsLabel }}</strong>
           </div>
-
-          <div class="popover-reset-meta">
+          <div v-if="accountLimit" class="popover-kv-row" :title="accountLimit.resetsAt === null ? t('重置时间未知') : dateText(accountLimit.resetsAt, true)">
+            <span class="glass-sub">{{ t('个人支出限额') }}</span>
+            <strong>{{ t('剩余 {percent}%', { percent: Math.floor(accountLimit.remainingPercent) }) }}</strong>
+          </div>
+          <div v-if="state.quota.resetCredits" class="popover-reset-meta">
             <div class="popover-kv-row">
               <span class="glass-sub">{{ t('重置卡') }}</span>
-              <strong class="tabular-nums">{{ resetCreditsLabel }}</strong>
+              <strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
             </div>
-            <span v-if="expiryText" class="popover-credit-expiry glass-sub tabular-nums" :data-tone="deadlineTone(nextExpiry, now)">{{ expiryText }}</span>
+            <TooltipProvider v-if="expiry" :delay-duration="200"><TooltipRoot>
+              <TooltipTrigger as="span" tabindex="0" class="popover-credit-expiry glass-sub tabular-nums" :data-tone="expiry.tone">{{ expiryText }}</TooltipTrigger>
+              <TooltipPortal><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
+            </TooltipRoot></TooltipProvider>
           </div>
         </section>
 
-        <section v-else class="glass-card popover-account-card">
+        <section v-else-if="service === 'antigravity' && agGroups.length" class="glass-card popover-account-card">
           <div class="popover-account-top">
             <span class="glass-label">{{ t('模型分组') }}</span>
-            <span class="glass-sub">{{ t('数据来源') }} · {{ agSourceLabel }}</span>
+            <span class="glass-sub" :title="t('数据来源')">{{ agSourceLabel }}</span>
           </div>
-          <div v-if="agGroups.length" class="popover-ag-list">
+          <div class="popover-ag-list">
             <div
               v-for="group in agGroups"
               :key="group.name"
@@ -545,7 +499,7 @@ async function togglePin() {
                   v-for="bucket in group.buckets"
                   :key="bucket.id"
                   class="popover-ag-chip tabular-nums"
-                  :class="bucket.disabled || bucket.remainingPercent === null ? 'unknown' : quotaTone(bucket.remainingPercent)"
+                  :class="bucket.disabled || bucket.remainingPercent === null ? 'unknown' : quotaColor(bucket.remainingPercent)"
                 >
                   <span v-if="bucket.shortWindow" class="popover-ag-win">{{ bucket.shortWindow }}</span>
                   {{ bucket.disabled ? t('未启用') : bucket.remainingPercent === null ? t('未知') : `${Math.floor(bucket.remainingPercent)}%` }}
@@ -553,53 +507,43 @@ async function togglePin() {
               </span>
             </div>
           </div>
-          <div v-else class="popover-ag-empty glass-sub">{{ t('暂无额度数据') }}</div>
         </section>
       </div>
 
       <section class="glass-card popover-cost-card">
-        <div class="popover-cost-side">
-          <span class="glass-label">{{ t('成本估算') }}</span>
-          <strong class="popover-cost-value tabular-nums" :class="{ 'unpriced-text': sourceAvailable && summary30d.count && !summary30d.priced }">
-            {{ sourceAvailable ? summaryMoney(summary30d) : '—' }}
+        <div class="popover-cost-head">
+          <span class="glass-label">{{ t('估算费用') }}</span>
+          <span class="glass-sub">{{ activeCost?.dateLabel ?? t('最近 30 天') }}</span>
+          <strong class="popover-cost-value" :title="sourceAvailable ? summaryMoney(displayedCost) : undefined" :class="{ 'unpriced-text': sourceAvailable && displayedCost.count && !displayedCost.priced }">
+            {{ sourceAvailable ? summaryMoney(displayedCost) : '—' }}
           </strong>
-          <span class="glass-micro">{{ t('最近 30 天') }}</span>
         </div>
-
-        <div class="popover-cost-chart" @mouseleave="hoveredCostDay = null">
-          <div v-if="hoveredCostDay !== null" class="popover-floating-tip">
-            {{ costBars[hoveredCostDay]!.dateLabel }} · {{ summaryMoney(costBars[hoveredCostDay]!.summary) }} · {{ shortTokens(costBars[hoveredCostDay]!.summary.tokens) }}
-          </div>
-          <div class="popover-bars-row" role="img" :aria-label="t('最近 30 天')">
-            <button
-              v-for="bar in costBars"
-              :key="bar.key"
-              type="button"
-              class="popover-bar-slot"
-              :class="{ hovered: hoveredCostDay === bar.index, active: bar.ratio > 0 }"
-              :aria-label="`${bar.dateLabel}: ${summaryMoney(bar.summary)}`"
-              @mouseenter="hoveredCostDay = bar.index"
-              @focus="hoveredCostDay = bar.index"
-            >
-              <span class="popover-bar-fill" :style="{ height: `${Math.max(8, bar.ratio * 100)}%` }" />
-            </button>
-          </div>
-          <div class="popover-bar-baseline" aria-hidden="true" />
-        </div>
-
-        <div class="popover-cost-side right">
-          <span class="glass-label">{{ t('最近一天') }}</span>
-          <strong class="popover-cost-value tabular-nums" :class="{ 'unpriced-text': sourceAvailable && summary1d.count && !summary1d.priced }">
+        <div class="popover-cost-side">
+          <span class="glass-sub">{{ t('最近一天') }}</span>
+          <strong class="popover-cost-value" :title="sourceAvailable ? summaryMoney(summary1d) : undefined" :class="{ 'unpriced-text': sourceAvailable && summary1d.count && !summary1d.priced }">
             {{ sourceAvailable ? summaryMoney(summary1d) : '—' }}
           </strong>
           <span class="glass-micro">{{ t('估算值 · 非账单') }}</span>
         </div>
+        <div v-if="sourceAvailable" class="popover-bars-row" role="group" :aria-label="t('最近 30 天')"
+          @mouseleave="hoveredCostDay = null" @focusout="hoveredCostDay = null" @keydown="moveChartFocus($event)">
+          <span
+            v-for="bar in costBars" :key="bar.key" class="popover-bar-slot" role="img"
+            :tabindex="bar.index === costBars.length - 1 ? 0 : -1"
+            :aria-label="`${bar.dateLabel} · ${summaryMoney(bar.summary)} · ${shortTokens(bar.summary.tokens)} Tokens`"
+            :title="`${bar.dateLabel} · ${summaryMoney(bar.summary)} · ${shortTokens(bar.summary.tokens)} Tokens`"
+            @mouseenter="hoveredCostDay = bar.index" @focus="hoveredCostDay = bar.index"
+          >
+            <span v-if="bar.ratio" class="popover-bar-fill" :style="{ height: `${bar.ratio * 100}%` }" />
+          </span>
+        </div>
+        <span v-else class="glass-sub">{{ state.usage.refreshing ? t('读取中…') : t('无记录') }}</span>
       </section>
 
       <section class="glass-card popover-activity-card">
         <div class="popover-activity-head">
           <span class="glass-label">{{ t('Token 活动') }}</span>
-          <span class="popover-activity-tip tabular-nums">{{ hoveredActivity ? `${hoveredActivity.label} · ${hoveredActivity.detail}` : '' }}</span>
+          <span class="popover-activity-tip tabular-nums">{{ hoveredActivity }}</span>
           <div class="popover-segmented" role="group" :aria-label="t('Token 活动')">
             <button
               v-for="mode in [{ id: 'daily', label: '每天' }, { id: 'weekly', label: '每周' }, { id: 'total', label: '累计' }] as const"
@@ -615,52 +559,31 @@ async function togglePin() {
           </div>
         </div>
 
-        <div ref="heatmapTrack" class="popover-activity-scroll" @mouseleave="hoveredActivity = null">
-          <div v-if="activityMode === 'daily'" class="popover-heatmap-weeks">
-            <div v-for="week in dailyGrid" :key="week.key" class="popover-heatmap-col">
+        <div v-if="sourceAvailable" class="popover-activity-grid" @mouseleave="hoveredActivity = ''" @focusout="hoveredActivity = ''"
+          @keydown="moveChartFocus($event, activityMode === 'daily' ? 7 : 1)">
+          <template v-if="activityMode === 'daily'">
+            <div v-for="week in dailyGrid" :key="week.key" class="popover-activity-col">
               <div class="popover-heatmap-cells">
-                <span
-                  v-for="cell in week.cells"
-                  :key="cell.key"
-                  class="popover-heat-cell"
-                  :data-level="cell.level"
-                  :data-muted="!cell.inRange"
+                <span v-for="cell in week.cells" :key="cell.key" class="popover-heat-cell" :data-level="cell.level"
+                  :role="cell.inRange ? 'img' : undefined" :aria-label="cell.inRange ? cell.tip : undefined"
+                  :tabindex="cell.inRange ? cell.key === todayKey ? 0 : -1 : undefined"
                   :title="cell.inRange ? `${cell.label} · ${cell.tokens.toLocaleString(locale)} Tokens · ${cell.costText}` : undefined"
-                  @mouseenter="cell.inRange && (hoveredActivity = { label: cell.label, detail: `${shortTokens(cell.tokens)} Tokens` })"
-                />
+                  @mouseenter="hoveredActivity = cell.inRange ? cell.tip : ''" @focus="hoveredActivity = cell.tip" />
               </div>
               <span class="popover-month-label">{{ week.monthLabel }}</span>
             </div>
-          </div>
-
-          <div v-else-if="activityMode === 'weekly'" class="popover-activity-bars">
-            <div
-              v-for="week in weeklyBars"
-              :key="week.key"
-              class="popover-activity-bar-col"
-              @mouseenter="hoveredActivity = { label: week.weekLabel, detail: `${shortTokens(week.tokens)} Tokens` }"
-            >
-              <div class="popover-activity-bar-wrap">
-                <span class="popover-activity-bar" :class="{ active: week.tokens > 0 }" :style="{ height: `${Math.max(10, week.ratio * 100)}%` }" />
-              </div>
+          </template>
+          <template v-else>
+            <div v-for="(week, i) in activityBars" :key="week.key" class="popover-activity-col">
+              <span class="popover-activity-bar-wrap" role="img" :tabindex="i === activityBars.length - 1 ? 0 : -1"
+                :aria-label="week.tip" @mouseenter="hoveredActivity = week.tip" @focus="hoveredActivity = week.tip">
+                <span v-if="week.ratio" class="popover-activity-bar" :style="{ height: `${week.ratio * 100}%` }" />
+              </span>
               <span class="popover-month-label">{{ week.monthLabel }}</span>
             </div>
-          </div>
-
-          <div v-else class="popover-activity-bars">
-            <div
-              v-for="point in cumulativeSeries"
-              :key="point.key"
-              class="popover-activity-bar-col"
-              @mouseenter="hoveredActivity = { label: point.weekLabel, detail: `${shortTokens(point.cumulative)} Tokens` }"
-            >
-              <div class="popover-activity-bar-wrap">
-                <span class="popover-activity-bar cumulative" :class="{ active: point.cumulative > 0 }" :style="{ height: `${Math.max(8, point.ratio * 100)}%` }" />
-              </div>
-              <span class="popover-month-label">{{ point.monthLabel }}</span>
-            </div>
-          </div>
+          </template>
         </div>
+        <span v-else class="glass-sub">{{ state.usage.refreshing ? t('读取中…') : t('无记录') }}</span>
       </section>
 
       <footer class="popover-footer">
@@ -689,9 +612,9 @@ async function togglePin() {
       </footer>
     </div>
 
-    <div v-if="!isDesktop && isPreview" class="popover-preview-trigger">
-      <span class="popover-trigger-dot" :class="activeQuota ? quotaTone(activeQuota.remaining) : 'unknown'" />
+    <button v-if="isPreview" type="button" class="popover-preview-trigger" @click="previewHidden = !previewHidden">
+      <span class="popover-trigger-dot" :class="activeQuota ? quotaColor(activeQuota.remaining) : 'unknown'" />
       <span class="tabular-nums">{{ activeQuota ? `${activeQuota.title} ${Math.floor(activeQuota.remaining)}% · ${resetText(activeQuota.resetsAt)}` : 'Codex Quota' }}</span>
-    </div>
+    </button>
   </div>
 </template>

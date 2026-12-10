@@ -38,6 +38,9 @@ const backendTemplates = Object.entries(diagnostics).filter(([source]) => source
   return { pattern: new RegExp('^' + pattern + '$', 's'), translation }
 })
 export function backendText(message: string): string {
+  if (snapshot.value.settings.privacyMode && message.startsWith('Antigravity：会话 ')) {
+    message = message.replace(/^Antigravity：会话 .+? 的生成索引/, 'Antigravity：会话 — 的生成索引')
+  }
   if (locale.value !== 'en') return message
   if (Object.hasOwn(diagnostics, message)) return diagnostics[message as keyof typeof diagnostics]
   for (const { pattern, translation } of backendTemplates) {

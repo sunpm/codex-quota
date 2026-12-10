@@ -22,6 +22,18 @@ thread_local! {
     });
 }
 
+// macOS 27 默认隐藏部分菜单图像，额度进度条需明确标记为可见。
+pub(super) fn show_progress_icons(menu: &impl tauri::menu::ContextMenu) {
+    // 主线程持有 Tauri 菜单，原生 NSMenu 在本次遍历期间有效。
+    let native = unsafe { &*menu.inner_context().ns_menu().cast::<objc2_app_kit::NSMenu>() };
+    for item in native.itemArray().iter() {
+        if item.image().is_some() {
+            // NSMenuItemImageVisibilityVisible
+            unsafe { let _: () = objc2::msg_send![&*item, setPreferredImageVisibility: 1_isize]; }
+        }
+    }
+}
+
 pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, tooltip: String) {
     let _ = tray.with_inner_tray_icon(move |tray| {
         let mtm = MainThreadMarker::new().expect("Tray updates run on the main thread");

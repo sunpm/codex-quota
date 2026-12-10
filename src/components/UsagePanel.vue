@@ -8,6 +8,7 @@ import { basename, compareSummaries, costCardTitle, costColumnLabel, costLabel, 
 import { chartReturn, openChartRecords, overviewGroupBy, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
+import { privateProject, privateSession } from '@/lib/privacy'
 import { compareTableNumbers, useTablePagination } from '@/lib/table'
 import TablePagination from './TablePagination.vue'
 import TableSortButton from './TableSortButton.vue'
@@ -129,13 +130,25 @@ function pricingCoverage(summary: Summary) {
   return summary.count ? t('已计价 {priced}/{count} 条', { priced: summary.priced.toLocaleString(locale.value), count: summary.count.toLocaleString(locale.value) }) : t('无记录')
 }
 const shareMetrics = computed<Metric[]>(() => grouping.value === 'model' ? ['tokens', 'cost'] : [metric.value])
+function displayGroup(group: ReturnType<typeof grouped>[number]) {
+  if (!props.state.settings.privacyMode || grouping.value === 'model') return group
+  const record = group.records[0]!
+  const project = privateProject(record, props.state.usage.projectRoots)
+  const service = serviceName(record.service)
+  return grouping.value === 'session'
+    ? { ...group, name: privateSession(record.service, record.session), subtitle: `${service} · ${project}` }
+    : { ...group, name: project, subtitle: service }
+}
 const summaryRows = computed(() => pageRows.value.map(group => ({
-  ...group, shares: [
+  ...displayGroup(group), shares: [
     ...shareMetrics.value.map(metric => ({ metric, value: metricShare(group.total, summaryTotal.value, metric) })),
     { metric: 'hitRate', value: group.total.hitRate },
   ],
 })))
-const detail = computed(() => detailKey.value ? groups.value.find(group => group.key === detailKey.value) : undefined)
+const detail = computed(() => {
+  const group = detailKey.value && groups.value.find(group => group.key === detailKey.value)
+  return group && displayGroup(group)
+})
 const exporting = ref(false)
 async function exportRecords() {
   const contents = usageRecordsCsv(matchingRecords.value)
@@ -185,7 +198,7 @@ function openTimeRecords(from: number, to: number) {
       <Teleport defer to="#page-tools">
         <div class="source-line">
           <div class="source-label">
-            <span class="scope-text" :title="rangeText ? state.usage.source + ' · ' + rangeText : state.usage.source">{{ t('本机日志') }}<span v-if="rangeText"> · {{ rangeText }}</span></span>
+            <span class="scope-text" :title="state.settings.privacyMode ? rangeText : [state.usage.source, rangeText].filter(Boolean).join(' · ')">{{ t('本机日志') }}<span v-if="rangeText"> · {{ rangeText }}</span></span>
             <TooltipProvider :delay-duration="200"><TooltipRoot>
               <TooltipTrigger as-child><Button variant="ghost" size="icon-xs" class="source-info-trigger" :aria-label="t('统计范围说明')"><CircleHelp :size="12" /></Button></TooltipTrigger>
               <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
@@ -234,7 +247,7 @@ function openTimeRecords(from: number, to: number) {
           <div class="record-actions">
             <label class="search-box">
               <Search :size="14" />
-              <input v-model="search" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
+              <input v-model="search" :type="state.settings.privacyMode ? 'password' : 'text'" autocomplete="off" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
             </label>
             <template v-if="recordView">
               <DetailColumnsMenu :selected="state.settings.detailColumns" />
@@ -247,7 +260,7 @@ function openTimeRecords(from: number, to: number) {
       <template v-else><div ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
         <thead><tr>
           <th class="name-column">{{ grouping === 'session' ? t('对话') : grouping === 'project' ? t('项目') : t('模型') }}</th>
-          <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ t('目录') }}</template></th>
+          <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ state.settings.privacyMode ? t('服务') : t('目录') }}</template></th>
           <th class="number count-column" :aria-sort="sortState('count')"><TableSortButton :label="locale === 'en' ? 'Count' : t('记录数')" :active="sort === 'count'" :direction="direction" @click="selectSort('count')" /></th>
           <th class="number tokens-column" :aria-sort="sortState('tokens')"><TableSortButton label="Tokens" :active="sort === 'tokens'" :direction="direction" @click="selectSort('tokens')" /></th>
           <th class="number cost-column" :aria-sort="sortState('cost')"><TableSortButton :label="locale === 'en' ? 'Est. cost' : costColumnLabel(summaryTotal)" :active="sort === 'cost'" :direction="direction" @click="selectSort('cost')" /></th>
@@ -256,7 +269,7 @@ function openTimeRecords(from: number, to: number) {
         </tr></thead>
         <tbody><tr v-for="group in summaryRows" :key="group.key" :class="{ chosen: detailKey === group.key }" @click="detailKey = group.key">
           <td>
-            <button class="table-link" :title="`${group.name}\n${group.key}`" @click.stop="detailKey = group.key">
+            <button class="table-link" :title="state.settings.privacyMode ? group.name : `${group.name}\n${group.key}`" @click.stop="detailKey = group.key">
               <span v-if="group.records[0].service === 'codex'" class="service-icon codex-icon" aria-label="Codex" />
               <img v-else class="service-icon" :src="antigravityIcon" alt="Antigravity" />
               <span>{{ group.name }}<small v-if="grouping === 'session'">{{ group.subtitle }}</small></span>

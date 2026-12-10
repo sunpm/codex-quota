@@ -108,6 +108,8 @@ pub struct UsageScan {
     pub records: Vec<UsageRecord>,
     #[serde(default)]
     pub codex_thread_parents: BTreeMap<String, String>,
+    #[serde(default)]
+    pub local_codex_threads: BTreeSet<String>,
     pub project_roots: BTreeMap<String, String>,
     pub warnings: Vec<String>,
     pub history_error: Option<String>,
@@ -248,6 +250,7 @@ struct CachedFile {
 #[derive(Clone)]
 struct ParseContext {
     session: String,
+    local_thread: Option<String>,
     continuation: Option<(String, String)>,
     thread_parent: Option<(String, String)>,
     legacy_fork: Option<(String, f64)>,
@@ -419,11 +422,17 @@ impl LocalUsageReader {
         let alive: BTreeSet<_> = files.iter().cloned().collect();
         let mut invalid = 0;
         let mut continuations = BTreeMap::new();
+        let sessions = self.codex_home.join("sessions");
         for file in &files {
             match self.read_file(file) {
                 Ok(saved) => {
                     if let Some(saved) = saved {
                         self.cache.insert(file.clone(), saved);
+                    }
+                    if file.starts_with(&sessions) {
+                        if let Some(thread) = &self.cache[file].context.local_thread {
+                            result.local_codex_threads.insert(thread.clone());
+                        }
                     }
                     result.file_count += 1;
                 }
@@ -803,6 +812,7 @@ fn parse_file(
         .unwrap_or_else(|| ParseContext {
             emitter: session.clone(),
             session,
+            local_thread: None,
             continuation: None,
             thread_parent: None,
             legacy_fork: None,
@@ -961,6 +971,9 @@ impl ParseContext {
                 // session_id may be shared across a family; only the header's own id identifies the child.
                 let thread = self.continuation.as_ref().map_or(self.session.as_str(), |(_, thread)| thread);
                 if payload.get("id").and_then(Value::as_str) == Some(thread) && !thread.is_empty() {
+                    if is_uuid(thread) && payload.get("source").and_then(|source| source.get("subagent")).is_none() {
+                        self.local_thread = Some(thread.to_owned());
+                    }
                     self.thread_parent = payload.get("source")
                         .and_then(|source| source.pointer("/subagent/thread_spawn/parent_thread_id"))
                         .and_then(Value::as_str)

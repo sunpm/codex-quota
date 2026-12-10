@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { privateProject, privateSession } from '@/lib/privacy'
 import { locale, t, backendText } from '@/lib/i18n'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -49,7 +50,11 @@ onMounted(load)
 <template>
   <Dialog :open="true" @update:open="value => { if (!value) emit('close') }"><AppDialogContent class="cost-dialog" @close-auto-focus.prevent="emit('restoreFocus')"><DialogHeader><DialogTitle>{{ t('用量记录') }}</DialogTitle><DialogDescription>{{ dateText(record.date, true) }} · {{ serviceName(record.service) }} · {{ modelName(record.model) }}</DialogDescription></DialogHeader>
     <div class="record-cost-body">
-      <dl class="record-identity"><div><dt>{{ t('对话') }}</dt><dd>{{ title }}</dd></div><div><dt>{{ t('会话 ID') }}</dt><dd><code>{{ record.session }}</code></dd></div><div><dt>{{ t('项目') }}</dt><dd><code>{{ record.project || t('未知项目') }}</code></dd></div></dl>
+      <dl class="record-identity">
+        <div><dt>{{ t('对话') }}</dt><dd>{{ state.settings.privacyMode ? privateSession(record.service, record.session) : title }}</dd></div>
+        <div v-if="!state.settings.privacyMode"><dt>{{ t('会话 ID') }}</dt><dd><code>{{ record.session }}</code></dd></div>
+        <div><dt>{{ t('项目') }}</dt><dd><code>{{ state.settings.privacyMode ? privateProject(record, state.usage.projectRoots) : record.project || t('未知项目') }}</code></dd></div>
+      </dl>
       <div class="record-billing"><span>{{ record.service === 'antigravity' ? t('按模型单价') : billingTierLabel(record) }}</span><span>{{ tokenCount(record).toLocaleString(locale) }} Tokens</span><template v-if="detail"><span>{{ t('倍率 {multiplier}', { multiplier: detail.multiplier === null ? t('未知') : `×${detail.multiplier}` }) }}</span><span v-if="detail.longContext">{{ t('长上下文 · 输入超过 {count} Tokens', { count: detail.contextThreshold?.toLocaleString(locale) ?? '—' }) }}</span></template></div>
       <div v-if="loading" class="empty-state" role="status">{{ t('正在读取费用明细…') }}</div>
       <div v-else-if="error" class="notice warning" role="alert">{{ backendText(error) }}<Button variant="outline" size="sm" @click="load">{{ t('重试') }}</Button></div>

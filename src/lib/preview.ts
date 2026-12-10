@@ -62,12 +62,12 @@ export function previewSessionCosts(records: UsageRecord[]): SessionCosts {
 }
 export function emptySnapshot(): AppSnapshot {
   return {
-    settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, hideDockOnClose: true, cmdQClosesWindow: false, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
+    settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, privacyMode: false, hideDockOnClose: true, cmdQClosesWindow: false, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
     quota: { planType: null, windows: [], individualLimit: null, credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
     antigravity: { groups: [], error: null, lastSuccess: null, refreshing: false, requiresAction: false },
     antigravityAnnouncements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
-    usage: { records: [], projectRoots: {}, sessionTitles: {}, codexThreadParents: {}, warnings: [], scannedAt: null, fileCount: 0, refreshing: false, source: '' },
+    usage: { records: [], projectRoots: {}, sessionTitles: {}, codexThreadParents: {}, localCodexThreads: [], warnings: [], scannedAt: null, fileCount: 0, refreshing: false, source: '' },
     prices: [], priceDate: '', updatingPrices: false, priceUpdateError: null, version, platform: 'preview', update: { status: 'idle', version: null, notes: null, error: null, progress: null, canInstall: false }, installedReleaseNotes: null, notificationGuideShown: false,
   }
 }
@@ -75,13 +75,14 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   const state = emptySnapshot()
   const now = Date.now() / 1000
   const sessionTitles: Record<string, string> = {}
+  const threads = ['01920a90-10ac-7000-8000-000000000001', '01920b18-22ba-7000-8000-000000000002', '01920c63-34ac-7000-8000-000000000003'] as const
   const records: UsageRecord[] = []
   for (let day = 0; day < 371; day++) {
     if (day % 7 === 6 || day % 11 === 0 && day > 0) continue
     for (let event = 0; event < (day < 7 ? 9 : 2); event++) {
       const date = new Date(); date.setDate(date.getDate() - day); date.setHours(day === 0 ? Math.max(0, date.getHours() - event) : 9 + event, 12, 0, 0)
       const example = usageExamples[(day + event) % usageExamples.length]!
-      const session = `sample-${day}-${Math.floor(event / 3)}`
+      const session = day === 0 ? threads[Math.floor(event / 3)]! : `sample-${day}-${Math.floor(event / 3)}`
       if (day % 4 !== 3) sessionTitles[session] = ['优化额度卡片', '整理缓存统计', '修复分页交互'][Math.floor(event / 3)]!
       records.push({ id: `preview-${day}-${event}`, service: 'codex', session, project: `/Projects/${['workspace', 'design-system', 'notes'][event % 3]}`, model: example.model, date: Math.min(now, date.getTime() / 1000), tokens: { ...example.tokens }, serviceTier: example.tier, isUSOnly: false, serviceTierReported: true, estimatedDuration: 16 + event, estimatedFirstToken: 1.2, cost: example.detail.total })
     }
@@ -91,7 +92,7 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
     const unknown = i % 3 === 0, incomplete = i % 3 === 2
     records.push({ ...base, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
   }
-  state.usage = { records, projectRoots: {}, sessionTitles, codexThreadParents: { 'sample-0-1': 'sample-0-0', 'sample-0-2': 'sample-0-1' }, warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
+  state.usage = { records, projectRoots: {}, sessionTitles, codexThreadParents: { [threads[1]]: threads[0], [threads[2]]: threads[1] }, localCodexThreads: [], warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
   if (scanScene === 'unscanned' || scanScene === 'first-failure' || scanScene === 'empty') {
     state.usage.records = []
     state.usage.sessionTitles = {}
@@ -108,7 +109,8 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   else if (scanScene === 'history-write') state.usage.warnings = ['历史保存失败，新增用量暂仅保留在内存；下次刷新会重试。']
   else if (scanScene === 'refreshing') state.usage.refreshing = true
   state.quota.windows = [{ id: 'codex:primary:300', bucket: 'codex', name: 'Codex', usedPercent: 28, durationMinutes: 300, resetsAt: now + 12700, label: null }, { id: 'codex:secondary:10080', bucket: 'codex', name: 'Codex', usedPercent: 63, durationMinutes: 10080, resetsAt: now + 276000, label: null }]
-  const quotaScene = new URLSearchParams(location.search).get('quota')
+  const params = new URLSearchParams(location.search)
+  const quotaScene = params.get('quota')
   if (quotaScene === 'weekly-only') state.quota.windows = state.quota.windows.filter(window => window.durationMinutes === 10080)
   for (const window of state.quota.windows) state.quota.history[window.id] = { window, points: Array.from({ length: 32 }, (_, index) => ({ date: now - (31 - index) * 900, usedPercent: index < 12 ? Math.min(100, 60 + index * 5) : Math.max(0, window.usedPercent - (31 - index) * .7), segment: index < 12 ? 1 : 2 })).filter((_, index) => index < 12 || index >= 16) }
   state.settings.antigravityEnabled = true
@@ -133,7 +135,16 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   state.quota.planType = 'pro'
   state.quota.lastSuccess = now
   state.quota.credits = { kind: 'balance', balance: '125.5' }
-  state.quota.resetCredits = { availableCount: 3, credits: [2400, 64800, 360000].map((remaining, index) => ({ id: `sample-credit-${index}`, resetType: 'codexRateLimits', status: 'available', expiresAt: now + remaining })) }
+  const cards = params.get('cards')
+  const expiries: Record<string, (number | null)[]> = {
+    none: [], single: [21600], simultaneous: [2400, 2400, 360000],
+    later: [172800], expired: [-3600], partial: [null, 64800],
+  }
+  const remaining = expiries[cards ?? ''] ?? [2400, 64800, 360000]
+  state.quota.resetCredits = {
+    availableCount: cards === 'partial' ? 3 : remaining.length,
+    credits: remaining.map((seconds, index) => ({ id: `sample-credit-${index}`, resetType: 'codexRateLimits', status: 'available', expiresAt: seconds === null ? null : now + seconds })),
+  }
   state.prices = Object.values(officialPrices).map(price => price.service === 'codex' && price.model === 'gpt-6-luna'
     ? { ...price, rates: { ...price.rates, input: '2.5', cached: '0.25', output: null } }
     : price)
@@ -145,12 +156,18 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
     state.quota.credits = null
     state.quota.resetCredits = null
     state.quota.individualLimit = { remainingPercent: 72, resetsAt: now + 604800 }
+  } else if (quotaScene === 'account') {
+    state.quota.individualLimit = { remainingPercent: 65, resetsAt: now + 604800 }
+    state.quota.credits = { kind: 'balance', balance: '1234567890.123456' }
+    state.quota.windows[0]!.usedPercent = 0
+    state.quota.windows[1]!.usedPercent = 93
+    state.quota.windows[1]!.resetsAt = null
   } else if (quotaScene === 'stale') {
     state.quota.error = 'Codex 网络连接失败，请检查网络。'
     state.quota.retrySeconds = 60
     state.quota.lastSuccess = now - 600
   } else if (quotaScene === 'refreshing') state.quota.refreshing = true
-  const antigravityScene = new URLSearchParams(location.search).get('antigravity')
+  const antigravityScene = params.get('antigravity')
   if (antigravityScene === 'weekly-only') {
     state.antigravity.groups = state.antigravity.groups.slice(0, 2).map(group => ({ ...group, buckets: group.buckets.filter(bucket => bucket.window === 'weekly') }))
   } else if (antigravityScene === 'stale') {

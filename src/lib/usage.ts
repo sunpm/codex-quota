@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries, SessionCosts, SessionTokenKind } from '@/types'
+import type { AppSnapshot, UsageRecord, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
 import { numberOptions } from './number-format'
 
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
@@ -142,6 +142,15 @@ export function availableResetCredits(resetCredits: AppSnapshot['quota']['resetC
     .filter(credit => credit.status === 'available' && credit.resetType === 'codexRateLimits')
     .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity))
 }
+export function nextCreditExpiry(credits: ResetCredit[], now: number) {
+  const expiresAt = credits.find(credit => credit.expiresAt !== null && credit.expiresAt > now)?.expiresAt
+  if (expiresAt == null) return null
+  const tone = deadlineTone(expiresAt, now)
+  if (tone === 'normal') return { expiresAt, tone, summary: null }
+  const count = credits.filter(credit => credit.expiresAt === expiresAt).length
+  const time = compactCountdown(expiresAt, now)
+  return { expiresAt, tone, summary: t(count === 1 ? '1 张将在 {time}后到期' : '{count} 张将在 {time}后到期', { count, time }) }
+}
 export function deadlineTone(deadline: number | null, now: number) {
   if (deadline === null) return undefined
   const remaining = deadline - now
@@ -161,6 +170,11 @@ export function countdown(resetsAt: number | null, now: number): string | Countd
   if (remaining > 3600) return [{ value: hours, unit: t('小时') }, { value: minutes % 60, unit: t('分'), padded: true }]
   const secondPart = { value: seconds, unit: t('秒'), padded: true }
   return minutes ? [{ value: minutes, unit: t('分') }, secondPart] : [secondPart]
+}
+export function compactCountdown(deadline: number, now: number) {
+  const parts = countdown(deadline, now)
+  if (typeof parts === 'string') return parts
+  return parts.map(part => `${part.padded ? String(part.value).padStart(2, '0') : part.value}${part.unit}`).join(locale.value === 'en' ? ' ' : '')
 }
 export function countdownTickMs(deadlines: (number | null | undefined)[], now: number) {
   let delay = Infinity
