@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
 import { usePreferredDark } from '@vueuse/core'
 import { groupBy as groupRecords } from '@pmun/utils'
 import { ChartColumn, ChartLine } from '@lucide/vue'
@@ -9,17 +8,20 @@ import type { CustomSeriesOption } from 'echarts/charts'
 import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
-import { categoryTokens, compareSummaries, dateText, dayKey, metricShare, modelName, money, percent, serviceName, shiftDay, shortTokens, startOfDay, summarize, summaryAmount, summaryMoney, tokenCategories, type Summary } from '@/lib/usage'
+import { categoryTokens, compareSummaries, dateText, dayKey, metricShare, modelName, money, percent, serviceName, shiftDay, shortTokens, summarize, summaryAmount, summaryMoney, tokenCategories, type Summary } from '@/lib/usage'
 import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric, usageService } from '@/lib/usage-filters'
-import type { SessionCosts, UsageRecord } from '@/types'
+import { cachedUsage, type OverviewData } from '@/lib/usage-query'
+import type { SessionCosts, UsageRecord, UsageSummary as SummaryTotals } from '@/types'
 import Chart from './Chart.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageSummary from './UsageSummary.vue'
 
 const props = defineProps<{
   records: UsageRecord[]
+  native?: OverviewData
+  starts: number[]
   total: Summary
-  previous: { from: number; to: number; total: Summary } | null
+  previous: { from: number; to: number; total: SummaryTotals } | null
   range: { from: number; to: number }
   byHour: boolean
   period: string
@@ -38,31 +40,30 @@ const legend = computed(() => stackBy.value === 'service'
   : tokenCategories())
 
 const buckets = computed(() => {
-  const values = groupRecords(props.records, record => {
+  const preview = groupRecords(props.records, record => {
     const date = new Date(record.date * 1000)
     if (!props.byHour) return dayKey(date)
     date.setMinutes(0, 0, 0)
     return String(date.getTime() / 1000)
   })
-  if (props.byHour) {
-    const first = new Date(props.range.from * 1000); first.setMinutes(0, 0, 0)
-    const to = props.period === 'today' || props.period === 'yesterday' ? shiftDay(startOfDay(first), 1).getTime() / 1000 : props.range.to
-    for (let hour = first.getTime() / 1000; hour < to; hour += 3600) values[String(hour)] ??= []
-  } else if (props.period !== 'all' && props.range.to - props.range.from <= 366 * 86400) {
-    for (let day = startOfDay(new Date(props.range.from * 1000)); day.getTime() / 1000 < props.range.to; day = shiftDay(day, 1)) values[dayKey(day)] ??= []
-  }
-  return Object.entries(values).sort(([a], [b]) => props.byHour ? Number(a) - Number(b) : a.localeCompare(b)).map(([key, records]) => {
-    const date = props.byHour ? new Date(Number(key) * 1000) : new Date(`${key}T00:00:00`)
-    const from = date.getTime() / 1000
-    const to = props.byHour ? from + 3600 : shiftDay(date, 1).getTime() / 1000
-    return {
-      key, previewCosts: isPreview ? previewSessionCosts(records) : undefined, from: Math.max(props.range.from, from), to: Math.min(to, props.range.to), total: summarize(records),
-      models: props.model === 'all' ? Object.values(groupRecords(records, record => `${record.service}:${record.model}`)).map(items => ({
+  const sparse = props.period === 'all' || props.range.to - props.range.from > 366 * 86400
+  return props.starts.flatMap((start, index) => {
+    const date = new Date(start * 1000)
+    const key = props.byHour ? String(start) : dayKey(date)
+    const records = preview[key] ?? []
+    const bucket = props.native?.buckets[index]
+    if (sparse && !bucket && !records.length) return []
+    const end = props.byHour ? start + 3600 : shiftDay(date, 1).getTime() / 1000
+    return [{
+      key, from: Math.max(start, props.range.from), to: Math.min(end, props.range.to),
+      previewCosts: isPreview ? previewSessionCosts(records) : undefined,
+      total: bucket?.total ?? summarize(records),
+      models: bucket?.models ?? (props.model === 'all' ? Object.values(groupRecords(records, record => `${record.service}:${record.model}`)).map(items => ({
         name: items[0]!.model, service: items[0]!.service, total: summarize(items),
-      })) : [],
-      codex: summarize(records.filter(record => record.service === 'codex')),
-      antigravity: summarize(records.filter(record => record.service === 'antigravity')),
-    }
+      })) : []),
+      codex: bucket?.codex ?? summarize(records.filter(record => record.service === 'codex')),
+      antigravity: bucket?.antigravity ?? summarize(records.filter(record => record.service === 'antigravity')),
+    }]
   })
 })
 const visibleBuckets = computed(() => buckets.value.filter(bucket => bucket.from < bucket.to))
@@ -98,7 +99,7 @@ watch(buckets, async (items, _, onCleanup) => {
   }
   let current = true
   onCleanup(() => { current = false })
-  await invoke<UsageCosts>('usage_cost_buckets', {
+  await cachedUsage<UsageCosts>('usage_cost_buckets', {
     service: usageService.value === 'all' ? null : usageService.value,
     model: props.model === 'all' ? null : props.model,
     from: props.range.from,

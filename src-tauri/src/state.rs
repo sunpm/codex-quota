@@ -306,6 +306,7 @@ pub struct UsageDetails {
 pub struct UsageSnapshot {
     pub revision: u64,
     pub record_count: usize,
+    pub first_record_at: Option<f64>,
     pub warnings: Vec<String>,
     pub scanned_at: Option<f64>,
     pub file_count: usize,
@@ -636,6 +637,7 @@ impl Store {
         costs.truncate(start);
         costs.extend(records[start..].iter().map(|record| quota_core::price_record(record, &prices)));
         self.snapshot.usage.record_count = records.len();
+        self.snapshot.usage.first_record_at = records.first().map(|r| r.date);
         self.snapshot.usage.revision += 1;
         let mut display_prices = prices.clone();
         let mut seen = BTreeSet::new();

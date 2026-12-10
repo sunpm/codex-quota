@@ -108,9 +108,9 @@ export function money(amount: string | number | null) {
 export const summaryAmount = (summary: UsageSummary) => summary.count && !summary.priced ? null : Number(summary.amount)
 export const summaryMoney = (summary: UsageSummary) => money(summaryAmount(summary))
 export const exactMoney = (amount: string | null) => amount == null ? t('未定价') : `$${trimDecimalZeros(amount)}`
-export const costTooltip = (summary: Summary) => summary.count && !summary.priced ? t('未定价') : exactMoney(summary.amount)
+export const costTooltip = (summary: UsageSummary) => summary.count && !summary.priced ? t('未定价') : exactMoney(summary.amount)
 export const costCardTitle = (_summary?: Summary) => t('API 等价估算，非订阅账单。')
-export function compareSummaries(a: Summary, b: Summary, metric: Metric) {
+export function compareSummaries(a: UsageSummary, b: UsageSummary, metric: Metric) {
   if (metric === 'tokens') return b.tokens - a.tokens
   const aCost = Number(a.amount), bCost = Number(b.amount)
   if (aCost !== bCost) return bCost - aCost
@@ -130,8 +130,8 @@ export function billingTierLabel(record: UsageRecord) {
   if (tier === 'unknown') return t('{tier}（未知档位）', { tier: record.serviceTier || t('未知') })
   return tier === 'Standard' && record.serviceTierReported !== true ? t('{tier}（估算）', { tier }) : tier
 }
-export const metricValue = (summary: Summary, metric: Metric) => metric === 'tokens' ? summary.tokens : Number(summary.amount)
-export function metricShare(part: Summary, whole: Summary, metric: Metric) {
+export const metricValue = (summary: UsageSummary, metric: Metric) => metric === 'tokens' ? summary.tokens : Number(summary.amount)
+export function metricShare(part: UsageSummary, whole: UsageSummary, metric: Metric) {
   const denominator = metricValue(whole, metric)
   return denominator && (metric === 'tokens' || part.priced) ? metricValue(part, metric) / denominator : null
 }

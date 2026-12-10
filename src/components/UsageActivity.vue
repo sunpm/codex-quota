@@ -4,9 +4,9 @@ import { CalendarDays } from '@lucide/vue'
 import { groupBy } from '@pmun/utils'
 import { dayKey, shiftDay, startOfDay, summarize, summaryMoney } from '@/lib/usage'
 import { locale, t } from '@/lib/i18n'
-import type { UsageRecord } from '@/types'
+import type { UsageRecord, UsageSummary } from '@/types'
 
-const props = defineProps<{ records: UsageRecord[]; now: number }>()
+const props = defineProps<{ records: UsageRecord[]; activity?: UsageSummary[]; now: number }>()
 const emit = defineEmits<{ select: [from: number, to: number] }>()
 const hover = ref('')
 const focus = ref('')
@@ -19,7 +19,7 @@ const weeks = computed(() => {
   const days = Array.from({ length: 371 }, (_, index) => {
     const date = shiftDay(first, index)
     const key = dayKey(date)
-    const total = summarize(byDay[key] ?? [])
+    const total = props.activity?.[index] ?? summarize(byDay[key] ?? [])
     const value = total.count ? `${total.tokens.toLocaleString(locale.value)} Tokens · ${summaryMoney(total)}` : t('无记录')
     return { key, date, tokens: total.tokens, label: `${dates.format(date)} · ${value}` }
   })

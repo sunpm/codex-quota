@@ -1,4 +1,4 @@
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -37,33 +37,6 @@ function applySnapshot(state: DesktopSnapshot) {
   usageRevision.value = revision
   snapshot.value = { ...state, usage: { ...initial.usage, ...usage } }
   connected.value = true
-}
-
-export function useUsageDetails(active: () => boolean) {
-  const details = shallowRef<UsageDetails>()
-  if (isDesktop) {
-    let request: { revision: number } | undefined
-    watch([active, usageRevision, () => snapshot.value.usage.scannedAt], async ([needed, revision]) => {
-      if (!needed) {
-        request = undefined
-        details.value = undefined
-        return
-      }
-      if (request?.revision === revision) return
-      const current = { revision }
-      request = current
-      await invoke<UsageDetails & { costs: (string | null)[] }>('get_usage_details').then(({ costs, ...data }) => {
-        if (request !== current) return
-        data.records.forEach((record, index) => { record.cost = costs[index] })
-        details.value = data
-      }, error => {
-        if (request !== current) return
-        request = undefined
-        actionError.value = String(error)
-      })
-    }, { immediate: true })
-  }
-  return details
 }
 
 export async function initialize(isPopover: boolean) {

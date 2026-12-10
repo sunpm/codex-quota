@@ -10,7 +10,7 @@ export function compareTableNumbers(a: number | null, b: number | null, directio
   return direction === 'asc' ? a - b : b - a
 }
 
-export function useTablePagination<T>(rows: Ref<T[]>, storageKey: string) {
+export function useTablePage(storageKey: string) {
   const page = ref(1)
   const pageSize = useLocalStorage(storageKey, 20, {
     serializer: {
@@ -18,9 +18,15 @@ export function useTablePagination<T>(rows: Ref<T[]>, storageKey: string) {
       write: String,
     },
   })
-  const pageCount = computed(() => Math.max(1, Math.ceil(rows.value.length / pageSize.value)))
-  const pageRows = computed(() => rows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
   watch(pageSize, () => { page.value = 1 }, { flush: 'sync' })
+  return { page, pageSize }
+}
+
+export function useTablePagination<T>(rows: Ref<T[]>, storageKey: string, remoteTotal?: () => number | undefined) {
+  const { page, pageSize } = useTablePage(storageKey)
+  const total = computed(() => remoteTotal?.() ?? rows.value.length)
+  const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+  const pageRows = computed(() => remoteTotal?.() !== undefined ? rows.value : rows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
   watch(pageCount, count => { page.value = Math.min(page.value, count) }, { flush: 'sync' })
   return { page, pageSize, pageRows }
 }

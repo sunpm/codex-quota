@@ -5,12 +5,12 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
-    tokens: u64,
-    count: usize,
-    priced: usize,
+    pub(super) tokens: u64,
+    pub(super) count: usize,
+    pub(super) priced: usize,
     unpriced: usize,
-    amount: Decimal,
-    hit_rate: Option<f64>,
+    pub(super) amount: Decimal,
+    pub(super) hit_rate: Option<f64>,
     incomplete: usize,
     #[serde(skip)]
     incoming: u64,
@@ -19,7 +19,7 @@ pub struct Summary {
 }
 
 impl Summary {
-    fn add(&mut self, record: &UsageRecord, cost: Option<Decimal>) {
+    pub(super) fn add(&mut self, record: &UsageRecord, cost: Option<Decimal>) {
         let tokens = &record.tokens;
         self.tokens += tokens.total();
         self.count += 1;
