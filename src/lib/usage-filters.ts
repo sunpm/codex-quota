@@ -60,7 +60,7 @@ const details = ref<UsageFilters>({ ...initialDefaults, ...detailPreferences.val
 watch([() => details.value.view, () => details.value.metric, () => details.value.sort, () => details.value.direction], ([view, metric, sort, direction]) => {
   detailPreferences.value = { view, metric, sort, direction }
 })
-const overview = ref<UsageFilters>({ ...initialDefaults, period: '30' })
+const overview = ref<UsageFilters>({ ...initialDefaults })
 type ServiceFilter = UsageService | 'all'
 export const usageService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
   serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { quotaErrorText, locale, t } from '@/lib/i18n'
 import { ChartLine, ChevronDown, RefreshCw, Ticket } from '@lucide/vue'
-import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -49,10 +49,15 @@ const quotaWindows = computed(() => props.state.quota.windows.map(window => {
       const expectedRemaining = Math.round(remaining)
       const elapsed = 100 - expectedRemaining
       const used = Math.round(window.usedPercent)
-      const message = used > elapsed ? '额度用得较快。本周期已过 {elapsed}%，周额度已用 {used}%。'
-        : used < elapsed ? '额度用得较慢。本周期已过 {elapsed}%，周额度已用 {used}%。'
-        : '额度使用与时间进度基本持平。本周期已过 {elapsed}%，周额度已用 {used}%。'
-      pace = { remaining, label: t('均匀应剩 {percent}%', { percent: expectedRemaining }), comparison: t(message, { elapsed, used }) }
+      const difference = used - elapsed
+      const message = difference > 0 ? '本周期已过 {elapsed}%，周额度已用 {used}%，比均匀进度多用 {gap} 个百分点。'
+        : difference < 0 ? '本周期已过 {elapsed}%，周额度已用 {used}%，比均匀进度少用 {gap} 个百分点。'
+        : '本周期已过 {elapsed}%，周额度已用 {used}%，与均匀进度基本持平。'
+      pace = {
+        remaining,
+        label: t('均匀应剩 {percent}%', { percent: expectedRemaining }),
+        comparison: t(message, { elapsed, used, gap: Math.abs(difference) }),
+      }
     }
   }
   return { window, pace }
@@ -171,7 +176,11 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
                     <span class="quota-pace-label">{{ pace.label }}</span>
                   </span>
                 </TooltipTrigger>
-                <TooltipPortal><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ pace.comparison }}</TooltipContent></TooltipPortal>
+                <TooltipPortal>
+                  <TooltipContent class="source-info-tooltip quota-pace-tooltip" side="top" :side-offset="3" :collision-padding="8" :aria-label="pace.comparison">
+                    {{ pace.comparison }}
+                  </TooltipContent>
+                </TooltipPortal>
               </TooltipRoot></TooltipProvider>
             </div>
             <div class="quota-time-row">
@@ -180,33 +189,39 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             </div>
           </div>
         </div>
-        <div v-if="state.quota.credits || state.quota.individualLimit || state.quota.resetCredits" class="account-line">
-          <div v-if="state.quota.credits">
-            <span>{{ t('Credits 余额') }}</span>
-            <strong>{{ state.quota.credits.kind === 'unlimited' ? t('不限量') : state.quota.credits.balance }}</strong>
-          </div>
-          <div v-if="state.quota.individualLimit">
-            <span>{{ t('个人支出限额') }}</span>
-            <strong>{{ t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong>
-            <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
-          </div>
-          <details v-if="state.quota.resetCredits?.availableCount">
-            <TooltipProvider :delay-duration="200"><TooltipRoot :disabled="!expiry">
-              <TooltipTrigger as="summary">
-                <Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
-                <span v-if="expiry" class="deadline-countdown" :data-tone="expiry.tone">{{ expiry.summary }}</span>
-                <ChevronDown :size="14" />
+        <CollapsibleRoot v-if="state.quota.credits || state.quota.individualLimit || state.quota.resetCredits" v-slot="{ open }" default-open class="quota-account">
+          <div class="account-line">
+            <div v-if="state.quota.credits">
+              <span>{{ t('Credits 余额') }}</span>
+              <strong>{{ state.quota.credits.kind === 'unlimited' ? t('不限量') : state.quota.credits.balance }}</strong>
+            </div>
+            <div v-if="state.quota.individualLimit">
+              <span>{{ t('个人支出限额') }}</span>
+              <strong>{{ t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong>
+              <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
+            </div>
+            <TooltipProvider v-if="state.quota.resetCredits?.availableCount" :delay-duration="200"><TooltipRoot :disabled="!expiry">
+              <TooltipTrigger as-child>
+                <CollapsibleTrigger class="credit-toggle">
+                  <span class="credit-toggle-label">
+                    <Ticket :size="14" />{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: state.quota.resetCredits.availableCount }) }}</strong>
+                    <ChevronDown :size="14" :class="{ 'rotate-180': open }" />
+                  </span>
+                  <span v-if="!open && expiry" class="deadline-countdown" :data-tone="expiry.tone">{{ expiry.summary }}</span>
+                </CollapsibleTrigger>
               </TooltipTrigger>
               <TooltipPortal v-if="expiry"><TooltipContent class="source-info-tooltip" side="top" :side-offset="3">{{ dateText(expiry.expiresAt, true) }}</TooltipContent></TooltipPortal>
             </TooltipRoot></TooltipProvider>
+            <div v-else-if="state.quota.resetCredits">{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: 0 }) }}</strong></div>
+          </div>
+          <CollapsibleContent v-if="state.quota.resetCredits?.availableCount" class="credit-list">
             <div v-for="(credit, index) in availableCredits" :key="credit.id" class="credit-row">
               <span>{{ t('重置卡 {number}', { number: index + 1 }) }}<template v-if="credit.expiresAt != null && credit.expiresAt <= now"> · {{ t('已到期') }}</template></span>
               <span class="credit-expiry"><DeadlineCountdown v-if="credit.expiresAt != null && credit.expiresAt > now" :resets-at="credit.expiresAt" :now="now" :data-tone="deadlineTone(credit.expiresAt, now)" /><span v-if="credit.expiresAt != null" class="muted">{{ t('到期 · {date}', { date: dateText(credit.expiresAt) }) }}</span><span v-else class="muted">{{ t('到期时间未知') }}</span></span>
             </div>
             <p v-if="availableCredits.length < state.quota.resetCredits.availableCount" class="muted">{{ t('到期明细不完整') }}</p>
-          </details>
-          <div v-else-if="state.quota.resetCredits">{{ t('重置卡') }}<strong>{{ t('{count} 张可用', { count: 0 }) }}</strong></div>
-        </div>
+          </CollapsibleContent>
+        </CollapsibleRoot>
       </section>
       <section v-if="state.quota.windows.length || history.length" class="surface quota-trends">
         <div class="section-heading">
