@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.38.1](https://github.com/sunpm/codex-quota/releases/tag/v0.38.1)
+
+<!-- Release notes generated using configuration in .github/release.yml at fae5b8ee87a9f22d7b4517d7a6cd850ec1ec896f -->
+
+### What's Changed
+#### 更新内容
+* fix(sidebar): 修复分级菜单高亮拉伸 by @sunpm in https://github.com/sunpm/codex-quota/pull/97
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.38.0...v0.38.1
+
 ## [0.38.0](https://github.com/sunpm/codex-quota/releases/tag/v0.38.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at 5d649dec1f290e2e27884213cd914c79bbf544d6 -->
