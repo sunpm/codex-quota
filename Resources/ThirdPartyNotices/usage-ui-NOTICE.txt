@@ -25,4 +25,6 @@ The individual spend limit display and navigation from adjacent quota samples to
 local usage records were informed by the following Magpie issue reports:
 https://github.com/yetone/magpie/issues/4259
 https://github.com/yetone/magpie/issues/802
+Magpie also informed the sidebar's separate page and settings tab highlights.
+https://github.com/yetone/magpie/blob/a2804582a703a013295cb3f0e7511673eaaee95e/internal/gui/assets/app.js#L23534-L23566
 License: magpie-LICENSE.txt
