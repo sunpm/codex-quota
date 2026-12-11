@@ -75,7 +75,7 @@ Windows headless 环境变量与单进程 Job 设计参考 [hemsoft-dev/codexbar
 
 ## 界面与服务实现
 
-Codex 周额度的均匀使用刻度与侧栏中的设置分类交互参考 Magpie。Copyright (c) 2026 yetone，MIT License，许可随包保存在 `Resources/ThirdPartyNotices/magpie-LICENSE.txt`。[窗口进度计算](https://github.com/yetone/magpie/blob/0c901fd9dc69379816550a6769ae7c06ba370919/internal/provider/window_pace.go) · [侧栏设置导航](https://github.com/yetone/magpie/blob/2b065c6c1696d9fdc19a0b282b917144081b1b84/internal/gui/assets/app.js#L23422-L23506) · [子项引导线](https://github.com/yetone/magpie/blob/2b065c6c1696d9fdc19a0b282b917144081b1b84/internal/gui/assets/app.css#L608-L622)
+Codex 周额度的均匀使用刻度与侧栏中的设置分类交互参考 Magpie。Copyright (c) 2026 yetone，MIT License，许可随包保存在 `Resources/ThirdPartyNotices/magpie-LICENSE.txt`。[窗口进度计算](https://github.com/yetone/magpie/blob/0c901fd9dc69379816550a6769ae7c06ba370919/internal/provider/window_pace.go) · [侧栏设置导航](https://github.com/yetone/magpie/blob/2b065c6c1696d9fdc19a0b282b917144081b1b84/internal/gui/assets/app.js#L23422-L23506) · [子项引导线](https://github.com/yetone/magpie/blob/2b065c6c1696d9fdc19a0b282b917144081b1b84/internal/gui/assets/app.css#L608-L622) · [分级选中高亮](https://github.com/yetone/magpie/blob/a2804582a703a013295cb3f0e7511673eaaee95e/internal/gui/assets/app.js#L23534-L23566)
 
 Codex 个人支出限额的展示参考 [Magpie #4259](https://github.com/yetone/magpie/issues/4259) 描述的按用量计费工作区。字段来自 [Codex app-server 的额度响应协议](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)。按相邻额度采样查看同期本机用量的交互参考 [Magpie #802](https://github.com/yetone/magpie/issues/802)。
 

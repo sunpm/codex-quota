@@ -33,7 +33,6 @@ const quotaPeriod = ref(24)
 const settingsSections = { general: '通用', monitoring: '监测与通知', usage: '用量与定价' } as const
 const settingsSection = ref<SettingsSection>('general')
 const settingsExpanded = ref(initialPage === 'settings')
-const navSelection = computed(() => settingsExpanded.value ? settingsSection.value : page.value)
 let quotaChartScroll = 0
 let hiddenScroll = 0
 const numberMotionSupported = useCanAnimate()
@@ -217,28 +216,34 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
   <div v-else class="app-shell" :class="{ 'no-animation': !viewState.settings.animations }" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
     <aside class="sidebar">
       <div class="app-name"><img :src="appIcon" alt="" />Codex Quota</div>
-      <SlidingSelection v-slot="{ highlight }" as="nav" :selection="navSelection" :aria-label="t('主导航')">
-        <component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :data-selected="page === item.id"
-          :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)">
-          <component :is="item.icon" :size="17" :stroke-width="1.6" />
-          <span>{{ t(item.label) }}</span>
-        </component>
-        <component :is="highlight ? 'span' : 'button'" class="nav-item settings-nav" :data-selected="navSelection === 'settings'"
-          :aria-current="!highlight && navSelection === 'settings' ? 'page' : undefined"
-          :aria-expanded="settingsExpanded" :aria-controls="highlight ? undefined : 'settings-sections'"
-          @click="settingsExpanded ? settingsExpanded = false : navigate('settings')">
-          <SettingsIcon :size="17" :stroke-width="1.6" /><span>{{ t('设置') }}</span>
-          <span class="settings-nav-icons">
-            <Download v-if="snapshot.update.version" :size="13" :aria-label="t('有新版本')" />
-            <ChevronRight class="settings-chevron" :size="14" aria-hidden="true" />
-          </span>
-        </component>
-        <div v-show="settingsExpanded" :id="highlight ? undefined : 'settings-sections'" class="settings-sections" role="radiogroup" :aria-label="t('设置')">
-          <component :is="highlight ? 'span' : 'label'" v-for="(label, id) in settingsSections" :key="id" class="nav-item settings-option" :data-selected="navSelection === id">
-            <input v-if="!highlight" v-model="settingsSection" class="sr-only" type="radio" name="settings-section" :value="id" />{{ t(label) }}
+      <nav :aria-label="t('主导航')">
+        <SlidingSelection v-slot="{ highlight }" vertical :selection="page">
+          <component :is="highlight ? 'span' : 'button'" v-for="item in navigation" :key="item.id" class="nav-item" :data-selected="page === item.id"
+            :aria-current="!highlight && page === item.id ? 'page' : undefined" @click="navigate(item.id)">
+            <component :is="item.icon" :size="17" :stroke-width="1.6" />
+            <span>{{ t(item.label) }}</span>
           </component>
+          <component :is="highlight ? 'span' : 'button'" class="nav-item settings-nav" :data-selected="page === 'settings'"
+            :aria-current="!highlight && page === 'settings' ? 'page' : undefined"
+            :aria-expanded="settingsExpanded" :aria-controls="highlight ? undefined : 'settings-sections'"
+            @click="settingsExpanded ? settingsExpanded = false : navigate('settings')">
+            <SettingsIcon :size="17" :stroke-width="1.6" /><span>{{ t('设置') }}</span>
+            <span class="settings-nav-icons">
+              <Download v-if="snapshot.update.version" :size="13" :aria-label="t('有新版本')" />
+              <ChevronRight class="settings-chevron" :size="14" aria-hidden="true" />
+            </span>
+          </component>
+        </SlidingSelection>
+        <div id="settings-sections" class="settings-sections" :inert="!settingsExpanded">
+          <div>
+            <SlidingSelection v-slot="{ highlight }" vertical :selection="settingsSection" class="settings-options" role="radiogroup" :aria-label="t('设置')">
+              <component :is="highlight ? 'span' : 'label'" v-for="(label, id) in settingsSections" :key="id" class="nav-item settings-option" :data-selected="settingsSection === id">
+                <input v-if="!highlight" v-model="settingsSection" class="sr-only" type="radio" name="settings-section" :value="id" />{{ t(label) }}
+              </component>
+            </SlidingSelection>
+          </div>
         </div>
-      </SlidingSelection>
+      </nav>
       <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
     <main class="main-panel">
       <header class="page-header">
