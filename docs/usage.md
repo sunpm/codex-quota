@@ -6,7 +6,7 @@ description: 第一次打开 Codex Quota，查看本机用量，连接额度来�
 ## 开始使用
 
 1. **查看本机用量。** 打开 Codex Quota，在「用量」选择「7 天」。只要本机保存过支持的会话日志，就可以看到安装前的 Token 用量。查看用量无需开启额度监测。
-2. **查看剩余额度。** 要查看 Codex，先用当前系统用户在官方 Codex CLI 中登录 ChatGPT，再到「设置 → 监测与通知」开启「Codex 额度监测」。打开「额度」即可看到账号提供的窗口、剩余百分比和重置时间。[Codex CLI 安装指南](https://learn.chatgpt.com/docs/codex/cli)
+2. **查看剩余额度。** 要查看 Codex，先用当前系统用户在官方 Codex CLI 中登录 ChatGPT。在左侧展开「设置」，选择「监测与通知」，开启「Codex 额度监测」。打开「额度」即可看到账号提供的窗口、剩余百分比和重置时间。[Codex CLI 安装指南](https://learn.chatgpt.com/docs/codex/cli)
 3. **保留后台入口。** 在「设置 → 通用」中，选择要在菜单栏或系统托盘显示的服务。关闭窗口后仍会监测，退出应用才会停止。
 
 界面默认跟随系统语言。需要切换时，在「设置 → 通用 → 语言」（Settings → General → Language）选择简体中文或 English，即时生效。

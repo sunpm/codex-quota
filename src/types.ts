@@ -1,6 +1,7 @@
 import type { Language, LanguagePreference } from './lib/i18n'
 
 export type Page = 'overview' | 'details' | 'quota' | 'settings'
+export type SettingsSection = 'general' | 'monitoring' | 'usage'
 export type Metric = 'tokens' | 'cost'
 export interface UsageSummary {
   tokens: number
