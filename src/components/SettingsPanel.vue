@@ -2,9 +2,8 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backendText, quotaErrorText, locale, t, type LanguagePreference } from '@/lib/i18n'
 import { useEventListener } from '@vueuse/core'
-import SlidingSelection from './SlidingSelection.vue'
 import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelTop, Settings2, Table2, Wallet } from '@lucide/vue'
-import type { AppSnapshot, Settings, UsageService } from '@/types'
+import type { AppSnapshot, Settings, SettingsSection, UsageService } from '@/types'
 import { usageService } from '@/lib/usage-filters'
 import { privateSession } from '@/lib/privacy'
 import { dateText, serviceName } from '@/lib/usage'
@@ -21,13 +20,7 @@ import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import ReleaseNotes from './ReleaseNotes.vue'
 import ReminderSchedule from './ReminderSchedule.vue'
 
-const sections = [
-  { id: 'general', label: '通用' },
-  { id: 'monitoring', label: '监测与通知' },
-  { id: 'usage', label: '用量与定价' },
-] as const
-const section = defineModel<string>('section', { required: true })
-const props = defineProps<{ state: AppSnapshot }>()
+const props = defineProps<{ state: AppSnapshot; section: SettingsSection }>()
 const recordCount = computed(() => props.state.usage.recordCount ?? props.state.usage.records.length)
 const language = computed({
   get: () => props.state.settings.language,
@@ -114,14 +107,6 @@ for (const { key } of thresholdFields) {
 </script>
 <template>
   <div class="settings-page">
-    <Teleport defer to="#page-tools">
-      <SlidingSelection v-slot="{ highlight }" class="segmented" :selection="section" role="group" :aria-label="t('设置')">
-        <component :is="highlight ? 'span' : 'label'" v-for="item in sections" :key="item.id" class="segment-option" :data-selected="section === item.id">
-          <input v-if="!highlight" v-model="section" class="sr-only" type="radio" name="settings-section" :value="item.id" />{{ t(item.label) }}
-        </component>
-      </SlidingSelection>
-    </Teleport>
-
     <template v-if="section === 'general'">
       <section class="surface settings-section"><h2><Settings2 />{{ t('应用偏好') }}</h2>
         <div class="setting-row">
