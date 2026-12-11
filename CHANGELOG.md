@@ -2,6 +2,19 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.37.0](https://github.com/sunpm/codex-quota/releases/tag/v0.37.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at bf3abe8b1d5377573f415ce6ba101cd523842a1a -->
+
+### What's Changed
+#### 更新内容
+* perf(usage): 恢复侧栏滑动动画，优化用量查询与分页 by @sunpm in https://github.com/sunpm/codex-quota/pull/92
+* fix(tray): 打开右键菜单时收起未固定的悬浮面板 by @sunpm in https://github.com/sunpm/codex-quota/pull/93
+* perf(usage): 将用量历史迁移至 SQLite 并按需查询 by @sunpm in https://github.com/sunpm/codex-quota/pull/94
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.36.2...v0.37.0
+
 ## [0.36.2](https://github.com/sunpm/codex-quota/releases/tag/v0.36.2)
 
 <!-- Release notes generated using configuration in .github/release.yml at 4beb50100d4982097a84f5d0e4ddb714a1a77a61 -->
