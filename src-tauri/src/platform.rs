@@ -1101,6 +1101,7 @@ pub fn popover_ready(app: &AppHandle) {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
     let language = controller(app).store.lock().unwrap().snapshot.language();
     app.manage(TrayCountdowns::default());
     app.manage(PopoverRuntime::default());
@@ -1113,20 +1114,20 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             .icon_as_template(cfg!(target_os = "macos"))
             .menu(&menu)
             .show_menu_on_left_click(false)
-            .on_tray_icon_event(|tray, event| {
-                if let tauri::tray::TrayIconEvent::Click {
-                    id,
-                    rect,
-                    button: tauri::tray::MouseButton::Left,
-                    button_state: tauri::tray::MouseButtonState::Up,
-                    ..
-                } = event
-                {
+            .on_tray_icon_event(|tray, event| match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left, button_state: MouseButtonState::Up, id, rect, ..
+                } => {
                     let app = tray.app_handle().clone();
                     let _ = tray.app_handle().run_on_main_thread(move || {
                         toggle_popover(&app, id.as_ref(), rect);
                     });
                 }
+                // macOS 在右键按下时就打开原生菜单，面板不一定会失焦。
+                TrayIconEvent::Click {
+                    button: MouseButton::Right, button_state: MouseButtonState::Down, ..
+                } => hide_popover_if_unpinned(tray.app_handle()),
+                _ => {}
             })
             .build(app)?;
     }
