@@ -7,7 +7,7 @@ import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
 import { chartReturn, openChartRecords, overviewGroupBy, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { useUsageQuery, type UsagePage, type UsageSession, type OverviewData, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
-import { isDesktop, isPreview, systemCommand } from '@/lib/app'
+import { isDesktop, isPreview, systemCommand, usageRevision } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
 import { privateProject, privateSession } from '@/lib/privacy'
 import { compareTableNumbers, useTablePage } from '@/lib/table'
@@ -143,9 +143,12 @@ const nativeOverview = useUsageQuery<OverviewData>('get_usage_overview', () => {
 const hasUsageResult = computed(() => canQuery.value && (!isDesktop || !!nativePage.value))
 const pending = computed(() => isDesktop && canQuery.value && (!nativePage.value || (overview.value && !nativeOverview.value)))
 watch(pending, busy => { if (!busy) emit('ready') }, { flush: 'post' })
-watch([recordView, () => props.page], () => { nativePage.value = undefined })
-watch([period, customRange, model, usageService], () => {
-  if (overview.value) nativeOverview.value = undefined
+watch([grouping, () => props.page, period, customRange, model, usageService, search], () => { nativePage.value = undefined })
+watch([period, customRange, model, usageService, usageRevision, () => props.clock.calendar], () => {
+  if (overview.value) {
+    nativeOverview.value = undefined
+    nativePage.value = undefined
+  }
 })
 const previous = computed(() => {
   if (!previousRange.value) return null
@@ -229,6 +232,7 @@ const summaryRows = computed(() => pageRows.value.map(group => ({
 })))
 const session = useUsageQuery<UsageSession>('get_usage_session', () => detailKey.value && grouping.value === 'session' && filter.value
   ? { key: detailKey.value, filter: filter.value } : null)
+watch([detailKey, period, customRange, model, usageService, usageRevision], () => { session.value = undefined })
 const detail = computed(() => {
   const group = detailKey.value && groups.value.find(group => group.key === detailKey.value)
   if (!group || !filter.value) return null
@@ -320,7 +324,7 @@ function openTimeRecords(from: number, to: number) {
       <div><dt>{{ t('对话数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString(locale) : '—' }}</dd></div>
       <div><dt>{{ t('记录数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.count.toLocaleString(locale) : '—' }}</dd></div>
     </dl>
-    <section v-show="range && !pending && (!overview || (hasUsageResult && total.count))" class="surface table-surface" :class="{ 'overview-table': overview }">
+    <section v-show="range && (!overview || (!pending && hasUsageResult && total.count))" class="surface table-surface" :class="{ 'overview-table': overview }">
       <div class="section-heading">
         <template v-if="page === 'overview'">
           <div class="summary-table-heading">
@@ -348,8 +352,8 @@ function openTimeRecords(from: number, to: number) {
           </div>
         </template>
       </div>
-      <UsageRecordTable v-if="recordView" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="recordFilterKey" show-identity />
-      <template v-else><div ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
+      <UsageRecordTable v-if="recordView" v-show="!pending" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="recordFilterKey" show-identity />
+      <template v-else><div v-show="!pending" ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
         <thead><tr>
           <th class="name-column">{{ grouping === 'session' ? t('对话') : grouping === 'project' ? t('项目') : t('模型') }}</th>
           <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ state.settings.privacyMode ? t('服务') : t('目录') }}</template></th>
@@ -380,10 +384,10 @@ function openTimeRecords(from: number, to: number) {
           </td>
         </tr></tbody>
       </table><div v-if="!groups.length" class="empty-state">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : search ? t('没有匹配的记录') : t('此时间范围没有用量记录') }}</div></div>
-      <TablePagination v-model:page="tablePage" v-model:page-size="pageSize" :total="groupCount" />
+      <TablePagination v-show="!pending" v-model:page="tablePage" v-model:page-size="pageSize" :total="groupCount" />
       </template>
     </section>
     <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now @select="openTimeRecords" />
-    <UsageDetailDialog v-if="detail && detailKey && filter" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
+    <UsageDetailDialog v-if="detail && detailKey && filter" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
   </div>
 </template>

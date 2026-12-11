@@ -1,9 +1,12 @@
-use crate::{
-    controller,
-    usage_query::{tier, Filter},
-};
+use crate::{query_usage, usage_query::Filter};
 use chrono::{DateTime, SecondsFormat};
-use std::{io::Write, path::Path};
+use quota_core::{usage_cost, usage_record};
+use rusqlite::{params_from_iter, Connection};
+use std::{
+    fs::File,
+    io::{self, Seek, Write},
+    path::Path,
+};
 use tauri::{AppHandle, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -13,7 +16,11 @@ pub async fn save_usage_csv(
     window: WebviewWindow,
     filter: Filter,
 ) -> Result<bool, String> {
-    let data = controller(&app).store.lock().unwrap().usage_details.clone();
+    // 保存面板可能长时间保持打开。在此之前固定内容并结束 WAL 读事务。
+    let mut source = query_usage(&app, move |db, _| {
+        Ok(write_csv(db, &filter).map_err(|error| format!("无法保存 CSV 文件：{error}")))
+    })
+    .await??;
     tauri::async_runtime::spawn_blocking(move || {
         let selection = window
             .dialog()
@@ -26,30 +33,41 @@ pub async fn save_usage_csv(
             return Ok(false);
         };
         let path = selection.into_path().map_err(|error| error.to_string())?;
-        write_csv(&path, &filter, &data).map_err(|error| format!("无法保存 CSV 文件：{error}"))?;
+        save_file(&path, &mut source).map_err(|error| format!("无法保存 CSV 文件：{error}"))?;
         Ok(true)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn write_csv(
-    path: &Path,
-    filter: &Filter,
-    data: &crate::state::UsageDetails,
-) -> std::io::Result<()> {
+fn save_file(path: &Path, source: &mut File) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
-    let mut out = std::io::BufWriter::new(&mut file);
+    io::copy(source, &mut file)?;
+    file.persist(path)?;
+    Ok(())
+}
+
+fn write_csv(db: &Connection, filter: &Filter) -> Result<File, Box<dyn std::error::Error>> {
+    let mut file = tempfile::tempfile()?;
+    let mut out = io::BufWriter::new(&mut file);
     write!(out, "\u{feff}timestamp,service,model,service_tier,tier_source,input_tokens,output_tokens,cached_tokens,cache_write_tokens,total_known_tokens,cost_usd\r\n")?;
-    for (r, cost) in filter.export_rows(data) {
+    let (sql, args) = filter.export_query();
+    let mut statement = db.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(&args))?;
+    while let Some(row) = rows.next()? {
+        let r = usage_record(row)?;
+        let cost = usage_cost(row, 20)?;
         let date = DateTime::from_timestamp_millis((r.date * 1000.0) as i64)
-            .ok_or(std::io::ErrorKind::InvalidData)?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?
             .to_rfc3339_opts(SecondsFormat::Millis, true);
         let (level, source) = if r.service == "antigravity" {
             ("", "not_applicable")
         } else if r.service_tier_reported == Some(true) && !r.service_tier.is_empty() {
             (r.service_tier.as_str(), "reported")
-        } else if tier(r) == "Standard" {
+        } else if matches!(
+            r.service_tier.to_ascii_lowercase().as_str(),
+            "standard" | "default" | "auto"
+        ) {
             (r.service_tier.as_str(), "estimated")
         } else {
             (r.service_tier.as_str(), "unknown")
@@ -86,6 +104,6 @@ fn write_csv(
     }
     out.flush()?;
     drop(out);
-    file.persist(path)?;
-    Ok(())
+    file.rewind()?;
+    Ok(file)
 }

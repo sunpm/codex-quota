@@ -80,7 +80,7 @@ watch([page, pageSize, sort, direction], () => {
   if (props.remoteTotal !== undefined) emit('order', { page: page.value, pageSize: pageSize.value, sort: sort.value, descending: direction.value === 'desc' })
 }, { immediate: true })
 const tableScroll = ref<HTMLElement | null>(null)
-watch([sort, direction, () => props.resetKey], () => { page.value = 1 })
+watch([sort, direction, () => props.resetKey], () => { page.value = 1 }, { flush: 'sync' })
 watch([page, pageSize, sort, direction, () => props.resetKey], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
 watch(columns, visible => { if (!visible.some(column => column.id === sort.value)) { sort.value = 'time'; direction.value = 'desc' } })
 function selectSort(column: Column) {

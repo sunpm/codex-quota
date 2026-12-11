@@ -8,6 +8,7 @@ mod official_pricing;
 mod project;
 mod quota;
 mod usage;
+mod usage_db;
 
 pub use announcements::*;
 pub use language::Language;
@@ -18,6 +19,10 @@ pub use official_pricing::*;
 pub use quota::*;
 pub use rust_decimal::Decimal;
 pub use usage::*;
+pub use usage_db::{
+    open as open_usage_db, open_reader as open_usage_reader, reprice, usage_cost, usage_record,
+    usage_prices,
+};
 
 pub const SWIFT_EPOCH_OFFSET: f64 = 978_307_200.0;
 

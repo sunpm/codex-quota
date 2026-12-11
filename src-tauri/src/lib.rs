@@ -9,6 +9,7 @@ mod platform;
 mod session_titles;
 mod state;
 mod updates;
+mod usage_cost;
 mod usage_export;
 mod usage_summary;
 mod usage_query;
@@ -17,7 +18,7 @@ mod upgrade;
 
 use monitor::{controller, Controller, UsageRead};
 use state::{AppSnapshot, Settings};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "macos"))]
@@ -29,17 +30,38 @@ fn get_snapshot(app: AppHandle) -> AppSnapshot {
     controller(&app).store.lock().unwrap().snapshot.clone()
 }
 
-type UsageData = (Arc<Vec<Arc<quota_core::UsageRecord>>>, Arc<Vec<Option<quota_core::Decimal>>>);
-
-fn usage_data(store: &state::Store) -> UsageData {
-    let details = &store.usage_details;
-    (details.records.clone(), details.costs.clone())
+async fn query_usage<T: Send + 'static>(
+    app: &AppHandle,
+    query: impl FnOnce(&rusqlite::Connection, &state::UsageDetails) -> rusqlite::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    let state = controller(app);
+    tauri::async_runtime::spawn_blocking(move || -> rusqlite::Result<T> {
+        // 排行和趋势由界面同时请求，各自持有短读事务。
+        let [primary, secondary] = &state.usage_read;
+        let mut reader = primary.try_lock().unwrap_or_else(|_| secondary.lock().unwrap());
+        let db = match reader.as_mut() {
+            Some(db) => db,
+            None => {
+                let db = quota_core::open_usage_reader(&state.usage_path)?;
+                usage_query::register_functions(&db)?;
+                reader.insert(db)
+            }
+        };
+        let details = state.store.lock().unwrap().usage_details.clone();
+        let titles = details.clone();
+        db.create_scalar_function("usage_title", 1, rusqlite::functions::FunctionFlags::SQLITE_UTF8, move |ctx| {
+            Ok(titles.session_titles.get(ctx.get_raw(0).as_str()?).cloned())
+        })?;
+        let tx = db.transaction()?;
+        let result = query(&tx, &details)?;
+        tx.commit()?;
+        Ok(result)
+    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn get_usage_today(app: AppHandle, service: String, from: f64, now: f64) -> usage_summary::Summary {
-    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
-    usage_summary::today(&records, &costs, &service, from, now)
+async fn get_usage_today(app: AppHandle, service: String, from: f64, now: f64) -> Result<usage_summary::Summary, String> {
+    query_usage(&app, move |db, _| usage_summary::today(db, &service, from, now)).await
 }
 
 #[tauri::command]
@@ -49,99 +71,20 @@ async fn get_usage_tray(
     if starts.len() != 371 || !starts.windows(2).all(|pair| pair[0] < pair[1]) {
         return Err("无效的用量日期范围".into());
     }
-    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
-    Ok(usage_summary::tray(&records, &costs, &service, &starts, now))
+    query_usage(&app, move |db, _| usage_summary::tray(db, &service, &starts, now)).await
 }
 
 #[tauri::command]
-async fn get_usage_models(app: AppHandle, service: String) -> BTreeMap<String, usage_summary::ModelUsage> {
-    let (records, costs) = usage_data(&controller(&app).store.lock().unwrap());
-    usage_summary::models(&records, &costs, &service)
+async fn get_usage_models(app: AppHandle, service: String) -> Result<BTreeMap<String, usage_summary::ModelUsage>, String> {
+    if controller(&app).store.lock().unwrap().snapshot.usage.scanned_at.is_none() {
+        return Ok(BTreeMap::new());
+    }
+    query_usage(&app, move |db, _| usage_summary::models(db, &service)).await
 }
 
 #[tauri::command]
 fn popover_ready(app: AppHandle) {
     platform::popover_ready(&app);
-}
-
-#[tauri::command]
-fn usage_cost_detail(app: AppHandle, record_id: String) -> Result<quota_core::CostBreakdown, String> {
-    let state = controller(&app);
-    let store = state.store.lock().unwrap();
-    let record = store.usage_details.records.iter().find(|record| record.id == record_id)
-        .ok_or("这条用量记录已不在当前历史中，请刷新后重试。")?;
-    Ok(quota_core::price_record_breakdown(record, &store.saved.prices()))
-}
-
-type CostTotals = BTreeMap<&'static str, quota_core::Decimal>;
-
-fn add_costs(totals: &mut CostTotals, breakdown: quota_core::CostBreakdown) {
-    for part in breakdown.components {
-        if let Some(amount) = part.amount {
-            let kind = if part.kind == "cacheWriteLong" { "cacheWrite" } else { part.kind };
-            *totals.entry(kind).or_default() += amount;
-        }
-    }
-}
-
-#[tauri::command]
-async fn usage_cost_totals(app: AppHandle, record_ids: HashSet<String>) -> CostTotals {
-    let state = controller(&app);
-    let store = state.store.lock().unwrap();
-    let prices = store.saved.prices();
-    let (records, costs) = usage_data(&store);
-    drop(store);
-    let mut totals = BTreeMap::new();
-    for (record, cost) in records.iter().zip(costs.iter()) {
-        if cost.is_none() || !record_ids.contains(&record.id) {
-            continue;
-        }
-        add_costs(&mut totals, quota_core::price_record_breakdown(record, &prices));
-    }
-    totals
-}
-
-#[derive(serde::Serialize)]
-struct UsageCosts {
-    total: CostTotals,
-    buckets: Vec<CostTotals>,
-}
-
-#[tauri::command]
-async fn usage_cost_buckets(
-    app: AppHandle,
-    service: Option<String>,
-    model: Option<String>,
-    from: f64,
-    ends: Vec<f64>,
-) -> UsageCosts {
-    let state = controller(&app);
-    let store = state.store.lock().unwrap();
-    let prices = store.saved.prices();
-    let (records, costs) = usage_data(&store);
-    drop(store);
-    let mut buckets = vec![CostTotals::new(); ends.len()];
-    let start = records.partition_point(|record| record.date < from);
-    for (record, cost) in records[start..].iter().zip(&costs[start..]) {
-        if cost.is_none()
-            || service.as_ref().is_some_and(|s| s != &record.service)
-            || model.as_ref().is_some_and(|m| m != &record.model)
-        {
-            continue;
-        }
-        // Use the chart's local-time boundaries, including partial hours and DST days.
-        let index = ends.partition_point(|end| *end <= record.date);
-        if let Some(bucket) = buckets.get_mut(index) {
-            add_costs(bucket, quota_core::price_record_breakdown(record, &prices));
-        }
-    }
-    let mut total = CostTotals::new();
-    for bucket in &buckets {
-        for (&kind, &amount) in bucket {
-            *total.entry(kind).or_default() += amount;
-        }
-    }
-    UsageCosts { total, buckets }
 }
 
 #[tauri::command]
@@ -312,7 +255,7 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
 }
 
 #[tauri::command]
-fn save_prices(
+async fn save_prices(
     app: AppHandle,
     prices: Vec<quota_core::ModelPricing>,
 ) -> Result<AppSnapshot, String> {
@@ -322,37 +265,21 @@ fn save_prices(
     {
         return Err("模型价格无效，请检查名称、非负单价、倍率和上下文阈值。".into());
     }
-    let state = controller(&app);
-    {
-        let mut store = state.store.lock().unwrap();
-        let mut saved = store.saved.clone();
+    monitor::change_prices(&app, move |saved| {
         for mut price in prices {
             price.model = price.model.trim().to_string();
-            saved
-                .overrides
-                .insert(price.key(), price);
+            saved.overrides.insert(price.key(), price);
         }
-        store.commit(saved)?;
-        store.reprice();
-    }
-    state.emit(&app);
+    }).await?;
     Ok(get_snapshot(app))
 }
 
 #[tauri::command]
-fn reset_price(app: AppHandle, service: String, model: String) -> Result<AppSnapshot, String> {
+async fn reset_price(app: AppHandle, service: String, model: String) -> Result<AppSnapshot, String> {
     if !["codex", "antigravity"].contains(&service.as_str()) { return Err("服务无效。".into()); }
-    let state = controller(&app);
-    {
-        let mut store = state.store.lock().unwrap();
-        let mut saved = store.saved.clone();
-        saved
-            .overrides
-            .remove(&format!("{service}:{}", model.to_lowercase()));
-        store.commit(saved)?;
-        store.reprice();
-    }
-    state.emit(&app);
+    monitor::change_prices(&app, move |saved| {
+        saved.overrides.remove(&format!("{service}:{}", model.to_lowercase()));
+    }).await?;
     Ok(get_snapshot(app))
 }
 
@@ -532,9 +459,9 @@ pub fn run() {
             get_usage_tray,
             get_usage_models,
             popover_ready,
-            usage_cost_detail,
-            usage_cost_totals,
-            usage_cost_buckets,
+            usage_cost::usage_cost_detail,
+            usage_cost::usage_cost_totals,
+            usage_cost::usage_cost_buckets,
             usage_export::save_usage_csv,
             import_antigravity_folder,
             refresh_quota,

@@ -1,9 +1,17 @@
-use crate::{controller, state::UsageDetails, usage_summary::Summary};
-use quota_core::{Decimal, UsageRecord};
+use crate::{
+    query_usage,
+    state::UsageDetails,
+    usage_summary::{intervals, Summary, Total, TOTALS},
+};
+use quota_core::{usage_cost, usage_record, Decimal, UsageRecord};
+use rusqlite::{
+    functions::{Aggregate, Context as SqlContext, FunctionFlags},
+    params, params_from_iter,
+    types::Value,
+    Connection, Result as SqlResult,
+};
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use tauri::AppHandle;
 
 #[derive(Deserialize)]
@@ -63,43 +71,10 @@ pub struct PageQuery {
     page_size: usize,
 }
 
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Total {
-    #[serde(flatten)]
-    summary: Summary,
-    input: u64,
-    output: u64,
-    cached: u64,
-    cache_write: u64,
-    input_known: bool,
-    output_known: bool,
-    cached_known: bool,
-    cache_write_known: bool,
-    sessions: usize,
-}
-
-impl Total {
-    fn add(&mut self, record: &UsageRecord, cost: Option<Decimal>) {
-        let t = &record.tokens;
-        let first = self.summary.count == 0;
-        self.input_known = (first || self.input_known) && t.input_reported != Some(false);
-        self.output_known = (first || self.output_known) && t.output_reported != Some(false);
-        self.cached_known = (first || self.cached_known) && t.cached_reported != Some(false);
-        self.cache_write_known =
-            (first || self.cache_write_known) && t.reported_cache_write().is_some();
-        self.input += t.input;
-        self.output += t.output;
-        self.cached += t.cached;
-        self.cache_write += t.cache_write;
-        self.summary.add(record, cost);
-    }
-}
-
 #[derive(Serialize)]
 struct Row {
     #[serde(flatten)]
-    record: Arc<UsageRecord>,
+    record: UsageRecord,
     cost: Option<Decimal>,
 }
 
@@ -135,7 +110,7 @@ impl Metadata {
 struct Context {
     sessions: BTreeSet<String>,
     directories: BTreeSet<String>,
-    tiers: BTreeMap<&'static str, Total>,
+    tiers: BTreeMap<String, Total>,
 }
 
 #[derive(Default, Serialize)]
@@ -150,253 +125,290 @@ pub struct Page {
     context: Option<Context>,
 }
 
-fn project<'a>(data: &'a UsageDetails, r: &'a UsageRecord) -> &'a str {
-    data.project_roots.get(&r.project).unwrap_or(&r.project)
+impl Row {
+    fn read(row: &rusqlite::Row<'_>) -> SqlResult<Self> {
+        Ok(Self {
+            record: usage_record(row)?,
+            cost: usage_cost(row, 20)?,
+        })
+    }
 }
 
-fn group_value<'a>(data: &'a UsageDetails, r: &'a UsageRecord, kind: Group) -> &'a str {
-    match kind {
-        Group::Session => &r.session,
-        Group::Project => project(data, r),
-        Group::Model => &r.model,
-        Group::Record => &r.id,
+// 分组标题和搜索使用最早一条记录，同一时间按原始 ID 决定先后。
+struct FirstUsageId;
+
+impl Aggregate<(f64, String), Option<String>> for FirstUsageId {
+    fn init(&self, _: &mut SqlContext<'_>) -> SqlResult<(f64, String)> {
+        Ok((f64::INFINITY, String::new()))
+    }
+
+    fn step(&self, ctx: &mut SqlContext<'_>, first: &mut (f64, String)) -> SqlResult<()> {
+        let date = ctx.get::<f64>(0)?;
+        if date <= first.0 {
+            let id = ctx.get_raw(1).as_str()?;
+            if date < first.0 || id < first.1.as_str() {
+                first.0 = date;
+                id.clone_into(&mut first.1);
+            }
+        }
+        Ok(())
+    }
+
+    fn finalize(
+        &self,
+        _: &mut SqlContext<'_>,
+        first: Option<(f64, String)>,
+    ) -> SqlResult<Option<String>> {
+        Ok(first.map(|(_, id)| id))
+    }
+}
+
+pub(crate) fn register_functions(db: &Connection) -> SqlResult<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    db.create_aggregate_function("first_usage_id", 2, flags, FirstUsageId)?;
+    db.create_scalar_function("usage_basename", 2, flags, |ctx| {
+        let root = ctx.get_raw(0).as_str()?;
+        Ok(root
+            .rsplit(['/', '\\'])
+            .find(|p| !p.is_empty())
+            .unwrap_or(ctx.get_raw(1).as_str()?)
+            .to_owned())
+    })
+}
+
+impl Group {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Session => "r.session",
+            Self::Project => "coalesce(r.root, r.project)",
+            Self::Model => "r.model",
+            Self::Record => "r.id",
+        }
+    }
+
+    fn key(self) -> String {
+        format!("r.service || ':' || {}", self.value())
     }
 }
 
 impl Filter {
-    fn service_matches(&self, r: &UsageRecord) -> bool {
-        r.date <= self.now && (self.service == "all" || r.service == self.service)
-    }
-
-    fn in_range(&self, r: &UsageRecord) -> bool {
-        r.date >= self.from && r.date < self.to && (self.model == "all" || r.model == self.model)
-    }
-
-    fn model_name<'a>(&'a self, r: &'a UsageRecord) -> &'a str {
-        if matches!(r.model.as_str(), "unknown" | "未知模型") {
-            &self.unknown_model
+    fn selection(&self, group: Group, scope: Option<&Scope>) -> (String, Vec<Value>) {
+        let mut args = vec![self.from.into(), self.to.into(), self.now.into()];
+        let projects = group == Group::Project
+            || !self.search.is_empty()
+            || scope.is_some_and(|s| s.kind == Group::Project);
+        let source = if projects {
+            "r.*, p.root FROM usage_records r LEFT JOIN project_roots p ON p.project = r.project"
         } else {
-            &r.model
-        }
-    }
-
-    fn matches_search(&self, data: &UsageDetails, r: &UsageRecord, group: Group) -> bool {
-        if self.search.is_empty() {
-            return true;
-        }
-        let root = project(data, r);
-        let title = if r.service == "codex" {
-            data.session_titles.get(&r.session).map(String::as_str)
-        } else {
-            None
+            "r.* FROM usage_records r"
         };
-        let text = if group == Group::Record {
-            format!(
-                "{} {} {} {} {} {} {} {} {}",
-                title.unwrap_or_default(),
-                r.service,
-                r.service,
-                r.session,
-                r.id,
-                r.project,
-                data.project_roots
-                    .get(&r.project)
-                    .map_or("", String::as_str),
-                r.model,
-                self.model_name(r)
-            )
-        } else {
-            let base = root
-                .rsplit(['/', '\\'])
-                .find(|p| !p.is_empty())
-                .unwrap_or(&self.unknown_project);
-            let name = if group == Group::Session {
-                title.filter(|s| !s.is_empty()).unwrap_or(base)
+        let mut sql = format!(
+            "WITH base AS NOT MATERIALIZED (SELECT {source}
+             WHERE r.date >= ? AND r.date < ? AND r.date <= ?"
+        );
+        if self.service != "all" {
+            sql.push_str(" AND r.service = ?");
+            args.push(self.service.clone().into());
+        }
+        if self.model != "all" {
+            sql.push_str(" AND r.model = ?");
+            args.push(self.model.clone().into());
+        }
+        sql.push_str("), selected AS NOT MATERIALIZED (SELECT r.* FROM base r WHERE 1");
+        if let Some((kind, (service, value))) =
+            scope.and_then(|s| s.key.split_once(':').map(|v| (s.kind, v)))
+        {
+            sql.push_str(&format!(" AND r.service = ? AND {} = ?", kind.value()));
+            args.extend([service.to_owned().into(), value.to_owned().into()]);
+        }
+        if !self.search.is_empty() {
+            if group == Group::Record {
+                sql.push_str(
+                    " AND instr(usage_lower(
+                     coalesce(CASE WHEN r.service = 'codex' THEN usage_title(r.session) END, '') ||
+                     ' ' || r.service || ' ' || r.service || ' ' || r.session || ' ' || r.id ||
+                     ' ' || r.project || ' ' || coalesce(r.root, '') || ' ' || r.model ||
+                     ' ' || CASE WHEN r.model IN ('unknown', '未知模型') THEN ? ELSE r.model END), ?) > 0"
+                );
+                args.push(self.unknown_model.clone().into());
             } else {
-                base
-            };
-            format!(
-                "{name} {}:{} {root}",
-                r.service,
-                group_value(data, r, group)
-            )
-        };
-        text.to_lowercase().contains(&self.search)
-    }
-
-    pub(super) fn export_rows<'a>(
-        &'a self,
-        data: &'a UsageDetails,
-    ) -> impl Iterator<Item = (&'a UsageRecord, Option<Decimal>)> {
-        data.records
-            .iter()
-            .zip(data.costs.iter())
-            .filter_map(move |(r, cost)| {
-                (self.service_matches(r)
-                    && self.in_range(r)
-                    && self.matches_search(data, r, Group::Record))
-                .then_some((r.as_ref(), *cost))
-            })
-    }
-}
-
-pub(super) fn tier(r: &UsageRecord) -> &'static str {
-    match r.service_tier.to_ascii_lowercase().as_str() {
-        "standard" | "default" | "auto" => "Standard",
-        "fast" | "priority" => "Fast",
-        "ultrafast" => "Ultrafast",
-        _ => "unknown",
-    }
-}
-
-fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, descending: bool) -> Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => {
-            let order = a.partial_cmp(&b).unwrap_or(Ordering::Equal);
-            if descending {
-                order.reverse()
-            } else {
-                order
+                let key = group.key();
+                let name = if group == Group::Session {
+                    "coalesce(CASE WHEN r.service = 'codex' THEN nullif(usage_title(r.session), '') END,
+                              usage_basename(coalesce(r.root, r.project), ?))"
+                } else {
+                    "usage_basename(coalesce(r.root, r.project), ?)"
+                };
+                sql.push_str(&format!(
+                    " AND {key} IN (
+                       SELECT f.group_key FROM (
+                          SELECT {key} AS group_key, first_usage_id(r.date,r.id) AS first_id
+                          FROM base r GROUP BY group_key
+                       ) f JOIN base r ON r.id = f.first_id
+                       WHERE instr(usage_lower({name} || ' ' || f.group_key || ' ' ||
+                                  coalesce(r.root, r.project)), ?) > 0)"
+                ));
+                args.push(self.unknown_project.clone().into());
             }
+            args.push(self.search.clone().into());
         }
-        (None, Some(_)) => Ordering::Greater,
-        (Some(_), None) => Ordering::Less,
-        _ => Ordering::Equal,
+        sql.push(')');
+        (sql, args)
+    }
+
+    pub(super) fn export_query(&self) -> (String, Vec<Value>) {
+        let (mut sql, args) = self.selection(Group::Record, None);
+        sql.push_str(" SELECT * FROM selected ORDER BY date, id");
+        (sql, args)
     }
 }
 
-fn record_value(r: &UsageRecord, sort: Sort) -> Option<f64> {
-    let t = &r.tokens;
-    match sort {
-        Sort::Input => (t.input_reported != Some(false)).then_some(t.input as f64),
-        Sort::Output => (t.output_reported != Some(false)).then_some(t.output as f64),
-        Sort::Cached => (t.cached_reported != Some(false)).then_some(t.cached as f64),
-        Sort::CacheWrite => t.reported_cache_write().map(|n| n as f64),
-        Sort::Speed => r
-            .estimated_output_tokens_per_second()
-            .filter(|_| t.output_reported != Some(false)),
-        Sort::FirstToken => r.estimated_first_token,
-        _ => Some(r.date),
+impl Sort {
+    fn record(self) -> &'static str {
+        match self {
+            Self::Cost => "cost COLLATE decimal",
+            Self::Input => "CASE WHEN input_reported IS NOT 0 THEN input END",
+            Self::Output => "CASE WHEN output_reported IS NOT 0 THEN output END",
+            Self::Cached => "CASE WHEN cached_reported IS NOT 0 THEN cached END",
+            Self::CacheWrite => {
+                "CASE WHEN cache_write_reported IS 1 OR cache_write > 0 THEN cache_write END"
+            }
+            Self::Speed => {
+                "CASE WHEN output_reported IS NOT 0 AND output >= 200 AND estimated_duration >= 1
+                            THEN output * 1.0 / estimated_duration END"
+            }
+            Self::FirstToken => "estimated_first_token",
+            _ => "date",
+        }
+    }
+
+    fn group(self) -> &'static str {
+        match self {
+            Self::Last => "last_date",
+            Self::Count => "record_count",
+            Self::Cost => "amount COLLATE decimal",
+            Self::HitRate => "CASE WHEN incomplete = 0 THEN sum_cached * 1.0 / (sum_input + sum_cached + sum_write) END",
+            _ => "sum_input + sum_output + sum_cached + sum_write",
+        }
     }
 }
 
-fn page(data: &UsageDetails, q: PageQuery) -> Page {
+fn context(
+    db: &Connection,
+    sql: &str,
+    args: &[Value],
+    data: &UsageDetails,
+    metadata: &mut Metadata,
+) -> SqlResult<Context> {
+    let mut result = Context::default();
+    let mut sessions = db.prepare(&format!("{sql} SELECT DISTINCT session FROM selected"))?;
+    result.sessions = sessions
+        .query_map(params_from_iter(args), |r| r.get(0))?
+        .collect::<SqlResult<_>>()?;
+    let mut directories = db.prepare(&format!(
+        "{sql} SELECT DISTINCT project FROM selected WHERE project <> ''"
+    ))?;
+    result.directories = directories
+        .query_map(params_from_iter(args), |r| r.get(0))?
+        .collect::<SqlResult<_>>()?;
+    for directory in &result.directories {
+        if let Some(root) = data.project_roots.get(directory) {
+            metadata
+                .project_roots
+                .insert(directory.clone(), root.clone());
+        }
+    }
+    let mut tiers = db.prepare(&format!(
+        "{sql} SELECT CASE lower(service_tier)
+              WHEN 'standard' THEN 'Standard' WHEN 'default' THEN 'Standard' WHEN 'auto' THEN 'Standard'
+              WHEN 'fast' THEN 'Fast' WHEN 'priority' THEN 'Fast' WHEN 'ultrafast' THEN 'Ultrafast'
+              ELSE 'unknown' END AS tier, {TOTALS} FROM selected r GROUP BY tier"
+    ))?;
+    result.tiers = tiers
+        .query_map(params_from_iter(args), |r| Ok((r.get(0)?, Total::read(r)?)))?
+        .collect::<SqlResult<_>>()?;
+    Ok(result)
+}
+
+fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
     let mut result = Page::default();
-    let mut sessions = HashSet::new();
-    let mut indices = Vec::new();
-    let mut groups = HashMap::new();
-    let filter = &q.filter;
-    let scope = q
-        .scope
-        .as_ref()
-        .and_then(|s| s.key.split_once(':').map(|key| (s.kind, key)));
-    if scope.is_some() {
-        result.context = Some(Context::default());
-    }
-    let row = |i: usize| Row {
-        record: data.records[i].clone(),
-        cost: data.costs[i],
+    let mut models = db.prepare(
+        "SELECT DISTINCT model FROM usage_records INDEXED BY usage_model
+         WHERE date <= ?1 AND (?2 = 'all' OR service = ?2)",
+    )?;
+    result.models = models
+        .query_map(params![q.filter.now, q.filter.service], |r| r.get(0))?
+        .collect::<SqlResult<_>>()?;
+
+    let (sql, mut args) = q.filter.selection(q.group, q.scope.as_ref());
+    let key = q.group.key();
+    let group_count = if q.group == Group::Record {
+        "0".to_owned()
+    } else {
+        format!("count(DISTINCT {key})")
     };
-    let mut models = BTreeSet::new();
-    for (i, r) in data.records.iter().enumerate() {
-        if !filter.service_matches(r) {
-            continue;
-        }
-        models.insert(&r.model);
-        if !filter.in_range(r) {
-            continue;
-        }
-        if let Some((kind, (service, value))) = scope {
-            if service != r.service || value != group_value(data, r, kind) {
-                continue;
-            }
-        }
-        let cost = data.costs[i];
-        if q.group == Group::Record {
-            if !filter.matches_search(data, r, q.group) {
-                continue;
-            }
-            indices.push(i);
-            if let Some(ctx) = &mut result.context {
-                ctx.sessions.insert(r.session.clone());
-                if !r.project.is_empty() && ctx.directories.insert(r.project.clone()) {
-                    result.metadata.include(data, r);
-                }
-                ctx.tiers.entry(tier(r)).or_default().add(r, cost);
-            }
-        } else {
-            let value = group_value(data, r, q.group);
-            let group = groups.entry((&r.service, value)).or_insert_with(|| {
-                filter.matches_search(data, r, q.group).then(|| GroupRow {
-                    key: format!("{}:{value}", r.service),
-                    first: row(i),
-                    last: r.date,
-                    total: Total::default(),
-                })
-            });
-            let Some(group) = group else { continue };
-            group.total.add(r, cost);
-            group.last = r.date;
-        }
-        sessions.insert((&r.service, &r.session));
-        result.total.add(r, cost);
+    let totals = format!(
+        "{sql} SELECT {TOTALS}, count(DISTINCT r.service || ':' || r.session) AS sessions,
+                {group_count} AS group_count FROM selected r"
+    );
+    result.total = db.query_row(&totals, params_from_iter(&args), |row| {
+        let mut total = Total::read(row)?;
+        total.sessions = row.get("sessions")?;
+        result.group_count = row.get("group_count")?;
+        Ok(total)
+    })?;
+    if q.scope.is_some() {
+        result.context = Some(context(db, &sql, &args, data, &mut result.metadata)?);
     }
-    result.total.sessions = sessions.len();
-    result.models = models.into_iter().cloned().collect();
+
     let size = q.page_size.clamp(1, 100);
-    let offset = q.page.saturating_sub(1).saturating_mul(size);
-    let desc = q.descending;
+    let offset = q
+        .page
+        .saturating_sub(1)
+        .saturating_mul(size)
+        .min(i64::MAX as usize);
+    args.extend([(size as i64).into(), (offset as i64).into()]);
+    let direction = if q.descending { "DESC" } else { "ASC" };
     if q.group == Group::Record {
-        indices.sort_unstable_by(|&i, &j| {
-            let (a, b) = (&data.records[i], &data.records[j]);
-            let order = if matches!(q.sort, Sort::Cost) {
-                compare(data.costs[i], data.costs[j], desc)
-            } else {
-                compare(record_value(a, q.sort), record_value(b, q.sort), desc)
-            };
-            order.then_with(|| a.id.cmp(&b.id))
-        });
-        result.records = indices
-            .into_iter()
-            .skip(offset)
-            .take(size)
-            .map(row)
-            .collect();
-        for item in &result.records {
+        let order = q.sort.record();
+        let mut query = db.prepare(&format!(
+            "{sql} SELECT * FROM selected ORDER BY {order} {direction} NULLS LAST, id LIMIT ? OFFSET ?"
+        ))?;
+        let mut rows = query.query(params_from_iter(&args))?;
+        while let Some(row) = rows.next()? {
+            let item = Row::read(row)?;
             result.metadata.include(data, &item.record);
+            result.records.push(item);
         }
     } else {
-        let mut rows: Vec<_> = groups.into_values().flatten().collect();
-        rows.sort_unstable_by(|a, b| {
-            let (x, y) = (&a.total.summary, &b.total.summary);
-            match q.sort {
-                Sort::Last => compare(Some(a.last), Some(b.last), desc),
-                Sort::Count => compare(Some(x.count), Some(y.count), desc),
-                Sort::Cost => compare(
-                    (x.priced > 0).then_some(x.amount),
-                    (y.priced > 0).then_some(y.amount),
-                    desc,
-                ),
-                Sort::HitRate => compare(x.hit_rate, y.hit_rate, desc),
-                _ => compare(Some(x.tokens), Some(y.tokens), desc),
-            }
-            .then_with(|| a.key.cmp(&b.key))
-        });
-        result.group_count = rows.len();
-        result.groups = rows.into_iter().skip(offset).take(size).collect();
-        for group in &result.groups {
-            result.metadata.include(data, &group.first.record);
+        let order = format!("{} {direction} NULLS LAST, group_key", q.sort.group());
+        let mut query = db.prepare(&format!(
+            "{sql}, grouped AS (
+                SELECT {key} AS group_key, first_usage_id(r.date, r.id) AS first_id,
+                       max(r.date) AS last_date, {TOTALS} FROM selected r GROUP BY group_key
+             ), page AS (
+                SELECT * FROM grouped ORDER BY {order} LIMIT ? OFFSET ?
+             )
+             SELECT r.*, page.* FROM page JOIN usage_records r ON r.id = page.first_id ORDER BY {order}"
+        ))?;
+        let mut rows = query.query(params_from_iter(&args))?;
+        while let Some(row) = rows.next()? {
+            let first = Row::read(row)?;
+            result.metadata.include(data, &first.record);
+            result.groups.push(GroupRow {
+                key: row.get("group_key")?,
+                first,
+                total: Total::read(row)?,
+                last: row.get("last_date")?,
+            });
         }
     }
-    result
+    Ok(result)
 }
 
 #[tauri::command]
 pub async fn get_usage_page(app: AppHandle, query: PageQuery) -> Result<Page, String> {
-    let data = controller(&app).store.lock().unwrap().usage_details.clone();
-    tauri::async_runtime::spawn_blocking(move || page(&data, query))
-        .await
-        .map_err(|e| e.to_string())
+    query_usage(&app, move |db, data| page(db, data, query)).await
 }
 
 #[derive(Default, Serialize)]
@@ -431,69 +443,73 @@ pub async fn get_usage_overview(
     starts: Vec<f64>,
     days: Vec<f64>,
 ) -> Result<Overview, String> {
-    let (records, costs) = crate::usage_data(&controller(&app).store.lock().unwrap());
-    tauri::async_runtime::spawn_blocking(move || {
+    query_usage(&app, move |db, _| {
+        let has_history = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM usage_records
+             WHERE date <= ?1 AND (?2 = 'all' OR service = ?2) AND (?3 = 'all' OR model = ?3))",
+            params![filter.now, filter.service, filter.model],
+            |row| row.get(0),
+        )?;
         let mut result = Overview {
             previous: Summary::default(),
             buckets: BTreeMap::new(),
             activity: days.iter().map(|_| Summary::default()).collect(),
-            has_history: false,
+            has_history,
         };
-        let mut day = 0;
-        let mut index = 0;
-        for (r, &cost) in records.iter().zip(costs.iter()) {
-            if !filter.service_matches(r) || (filter.model != "all" && r.model != filter.model) {
-                continue;
-            }
-            result.has_history = true;
-            while day < days.len() && days[day] <= r.date {
-                day += 1;
-            }
-            if day > 0 {
-                result.activity[day - 1].add(r, cost);
-            }
-            if previous.is_some_and(|[from, to]| r.date >= from && r.date < to) {
-                result.previous.add(r, cost);
-            }
-            if r.date < filter.from || r.date >= filter.to {
-                continue;
-            }
-            while index < starts.len() && starts[index] <= r.date {
-                index += 1;
-            }
-            if index == 0 {
-                continue;
-            }
-            let bucket = result.buckets.entry(index - 1).or_default();
-            bucket.total.add(r, cost);
-            if r.service == "codex" {
-                bucket.codex.add(r, cost);
-            } else {
-                bucket.antigravity.add(r, cost);
-            }
-            if filter.model == "all" {
-                let model = match bucket
-                    .models
-                    .iter_mut()
-                    .find(|m| m.name == r.model && m.service == r.service)
-                {
-                    Some(m) => m,
-                    None => {
-                        bucket.models.push(ModelTotal {
-                            name: r.model.clone(),
-                            service: r.service.clone(),
-                            total: Summary::default(),
-                        });
-                        bucket.models.last_mut().unwrap()
-                    }
-                };
-                model.total.add(r, cost);
-            }
+        if !has_history {
+            return Ok(result);
         }
-        result
+        let mut bounds = days.clone();
+        bounds.extend(&starts);
+        bounds.extend([filter.from, filter.to]);
+        if let Some(range) = previous {
+            bounds.extend(range);
+        }
+        intervals(
+            db,
+            bounds,
+            &filter.service,
+            &filter.model,
+            filter.now,
+            |start, service, model, total| {
+                let day = days.partition_point(|date| *date <= start);
+                if day > 0 {
+                    result.activity[day - 1].merge(&total.summary);
+                }
+                if previous.is_some_and(|[from, to]| start >= from && start < to) {
+                    result.previous.merge(&total.summary);
+                }
+                let index = starts.partition_point(|date| *date <= start);
+                if start < filter.from || start >= filter.to || index == 0 {
+                    return;
+                }
+                let bucket = result.buckets.entry(index - 1).or_default();
+                bucket.total.merge(&total);
+                if service == "codex" {
+                    bucket.codex.merge(&total.summary);
+                } else {
+                    bucket.antigravity.merge(&total.summary);
+                }
+                if filter.model == "all" {
+                    if let Some(item) = bucket
+                        .models
+                        .iter_mut()
+                        .find(|m| m.name == model && m.service == service)
+                    {
+                        item.total.merge(&total.summary);
+                    } else {
+                        bucket.models.push(ModelTotal {
+                            name: model.to_owned(),
+                            service: service.to_owned(),
+                            total: total.summary,
+                        });
+                    }
+                }
+            },
+        )?;
+        Ok(result)
     })
     .await
-    .map_err(|e| e.to_string())
 }
 
 #[derive(Default, Serialize)]
@@ -511,12 +527,14 @@ pub async fn get_usage_session(
     filter: Filter,
     key: String,
 ) -> Result<Session, String> {
-    let data = controller(&app).store.lock().unwrap().usage_details.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    query_usage(&app, move |db, data| {
         let mut result = Session::default();
         let Some((service, root)) = key.split_once(':') else {
-            return result;
+            return Ok(result);
         };
+        if filter.service != "all" && filter.service != service {
+            return Ok(result);
+        }
         let mut threads = HashSet::from([root]);
         if service == "codex" {
             let mut children = BTreeMap::<&str, Vec<&str>>::new();
@@ -540,21 +558,29 @@ pub async fn get_usage_session(
                 .map(|id| id.to_string())
                 .collect();
         }
-        for (r, &cost) in data.records.iter().zip(data.costs.iter()) {
-            if r.service == service
-                && filter.service_matches(r)
-                && filter.in_range(r)
-                && threads.contains(r.session.as_str())
-            {
-                result.metadata.include(&data, r);
-                result.records.push(Row {
-                    record: r.clone(),
-                    cost,
-                });
-            }
+        let ids = serde_json::to_string(&threads)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        // 直接按时间排序会让 SQLite 选择服务时间索引，扫描该服务的所有会话。
+        let mut statement = db.prepare(
+            "SELECT * FROM usage_records INDEXED BY usage_session
+             WHERE service = ?1 AND session IN (SELECT value FROM json_each(?2))
+             AND date >= ?3 AND date < ?4 AND date <= ?5 AND (?6 = 'all' OR model = ?6)
+             ORDER BY date, id",
+        )?;
+        let mut rows = statement.query(params![
+            service,
+            ids,
+            filter.from,
+            filter.to,
+            filter.now,
+            filter.model
+        ])?;
+        while let Some(row) = rows.next()? {
+            let item = Row::read(row)?;
+            result.metadata.include(data, &item.record);
+            result.records.push(item);
         }
-        result
+        Ok(result)
     })
     .await
-    .map_err(|e| e.to_string())
 }

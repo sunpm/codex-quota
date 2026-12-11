@@ -75,19 +75,31 @@ bash scripts/test.sh
 
 `scripts/test.sh` 包含 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`，无需在它之前重复执行；该入口执行编译检查，不代表已覆盖运行时行为。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 编译 Apple Silicon、Intel 和 Windows 目标。
 
-会话标题读取位于 `src-tauri/src/session_titles.rs`，通过 rusqlite 的只读连接访问既有 `state_5.sqlite`，并读取标题索引。自定义数据库目录从 TOML 配置或环境变量解析；不创建或迁移 Codex 数据库。新增依赖后按既有流程运行 `node scripts/collect-licenses.mjs` 重新生成随包许可。
-
-桌面端冷启动进入「额度」。`app-state` 和状态命令只在 `usage` 中传递扫描状态、记录数和明细版本号。今日侧栏按服务和本地日界线调用 `get_usage_today`，价格列表打开时通过 `get_usage_models` 读取使用次数和未定价次数。菜单栏面板在首次点击时创建，初始化完成后显示，平时收起后复用，关闭全部菜单栏或托盘入口时销毁。面板可见时通过 `get_usage_tray` 获取滚动 24 小时、近 30 个自然日、累计及每日统计，按分钟、服务、日期、版本和重新打开刷新。每日分桶使用前端传入的 371 个本地午夜时间戳，包含今天。
-
-「用量」与「明细」通过 `get_usage_page` 查询。Rust 在后台线程按服务、模型、时间和搜索词筛选，返回完整匹配范围的汇总、分组数和排序后的当前页。模型和项目详情沿用分页查询，`get_usage_session` 只读取选中对话及其子线程的时间线。`get_usage_overview` 按前端传入的本地小时或日期边界计算趋势、上期和活动图。CSV 用相同筛选条件直接写入全部匹配记录，不受页码限制。
-
-窗口可见时，前端分别保留各视图最后一次查询，同一查询复用进行中的请求和结果。数据版本变化或窗口隐藏时清空缓存。滚动时间范围按分钟推进，新增记录随扫描更新。隐藏窗口时卸载图表并暂停前端计时和摘要请求，额度监测与通知由 Rust 独立调度。
-
-扫描缓存、历史和按时间排序的索引共享未修正的记录。无变化时复用排序索引，新增或修正记录时从首个变化位置重新计价，价格调整后重新计算费用。扫描器逐条读写 `usage-history.json`，保留未接入的历史条目与元数据。原子替换前先刷出写入缓冲，保存失败时保留待写入的改动，在下次扫描时重试。
+新增依赖后按既有流程运行 `node scripts/collect-licenses.mjs` 重新生成随包许可。
 
 语言偏好保存在 `appearance.language`，可取 `system`、`zh-CN` 或 `en`。桌面快照用 `systemLanguage` 提供原生系统语言，浏览器预览读取浏览器语言。中文映射到简体中文，其他语言回退英语。Vue 界面文案维护在 `src/locales/`，应用自有诊断的英文译文由前端和 Rust 托盘共用 `backend.json`。
 
 生产入口为 `src/`、`src-tauri/`、`crates/quota-core/`。旧 Swift 应用、测试和打包工具已移除，历史源码与验收记录见 [Swift / Sparkle 归档](archive/updating-sparkle.md)。当前 macOS 系统集成与旧数据迁移仍由 Rust 实现，图标生成脚本继续保留。
+
+## 本地用量存储与查询
+
+桌面端的用量历史保存在 `CodexQuotaDock/usage.sqlite3`。建表与版本管理见 `crates/quota-core/src/usage_schema.sql` 和 `usage_db.rs`。首次建库时，`usage_migration.rs` 流式遍历旧 JSON 的 `records` 映射，保留稳定 ID，将受支持记录的 Swift 纪元日期加上 978307200 秒转换到 Unix 纪元。旧服务记录和未知顶层元数据保存在兼容表中。应用核对支持的记录数及兼容记录数后，将数据和 `user_version` 一起提交。失败时整次迁移回滚，旧 JSON 原样保留，下次打开数据库时重试。清除历史不会重置迁移版本。[数据位置、备份与恢复](data/README.md#备份与恢复)
+
+`usage_records` 按列保存 Token、报告状态、档位、计时与费用。写入或修正记录时通过 `price_record_breakdown` 计算金额，费用合计和分项都以十进制 TEXT 保存，未定价存为 NULL。聚合与金额排序使用基于 Rust Decimal 的 `decimal_sum` 和 `decimal` 排序规则。价格变更时，比较每个已用模型在新旧目录中实际匹配的价格，涵盖别名，在同一写事务内逐条重算受影响的记录并更新价格快照。
+
+`scan_sources` 保存来源指纹及解析进度。`LocalUsageReader` 按断点续读追加的 Codex 普通日志，保留模型、档位、累计计数签名、请求计时和最后完整行的位置。被替换、截断或重写的文件重新解析。旧式 fork 根据关联副本核对重放前缀，continuation 沿用线程归属。普通文件的用量与断点按批提交，单个文件的记录和断点在同一事务内生效。
+
+Antigravity 按会话比较 JSONL、原生数据库和 WAL 的文件状态。任一副本变化时，重新合并该会话各来源的步骤和生成记录，将修正和新的扫描进度一起提交。目录导入使用独立事务写入新会话及导入时间，保留重叠和歧义会话的原有记录。重新扫描仅使所选服务的进度失效。清除历史事务还删除该服务的明细、兼容记录、导入或重放状态，并回收不再被引用的项目映射。
+
+项目根目录映射保存在 `project_roots`。会话标题由 `src-tauri/src/session_titles.rs` 通过只读连接读取 Codex 的 `state_5.sqlite` 及标题索引，仅在内存中关联用量记录。自定义数据库目录从 TOML 配置或环境变量解析。应用不把消息正文、思考内容或登录凭据写入用量库。
+
+桌面端冷启动进入「额度」。`app-state` 和状态命令只在 `usage` 中传递扫描状态、记录数和明细版本号。今日侧栏按服务和本地日界线调用 `get_usage_today`，价格列表打开时通过 `get_usage_models` 读取使用次数和未定价次数。菜单栏面板在首次点击时创建，初始化完成后显示，平时收起后复用，关闭全部菜单栏或托盘入口时销毁。面板可见时通过 `get_usage_tray` 获取滚动 24 小时、近 30 个自然日、累计及每日统计，按分钟、服务、日期、版本和重新打开刷新。每日分桶使用前端传入的 371 个本地午夜时间戳，包含今天。
+
+常规读写使用 bundled SQLite 和 WAL，桌面命令在后台线程复用独立的只读连接。「用量」与「明细」通过 `get_usage_page` 在同一读事务内取得完整筛选范围的汇总及排序后的当前页。SQLite 按范围和服务筛选，按 `LIMIT/OFFSET` 分页。搜索使用 Unicode 小写转换及字面子串匹配。模型和项目详情沿用分页查询，`get_usage_session` 按所选对话及其子线程读取时间线。`get_usage_overview` 按前端传入的本地小时或日期边界计算趋势、上期和活动图。
+
+`save_usage_csv` 在系统保存窗口打开前读取相同筛选条件下的全部记录，逐行写入临时文件并结束读事务。用户确认位置后，在目标目录写入并原子替换文件。
+
+窗口可见时，前端分别保留各视图最后一次查询，同一查询复用进行中的请求和结果。数据版本变化或窗口隐藏时清空缓存。滚动时间范围按分钟推进，新增记录随扫描更新。隐藏窗口时卸载图表并暂停前端计时和摘要请求，额度监测与通知由 Rust 独立调度。
 
 ## 官网与使用文档
 
@@ -186,7 +198,7 @@ Chrome 专门代理完成一次离线关键流程验收：默认额度、未知�
 
 ### 读取、去重与费用
 
-`quota-core::LocalUsageReader` 管理 `usage-history.json`、项目映射和扫描缓存。Antigravity 扫描器在每轮扫描时从两处发现数据根目录。
+当时的 `quota-core::LocalUsageReader` 管理 `usage-history.json`、项目映射和扫描缓存。当前存储见[本地用量存储与查询](#本地用量存储与查询)。Antigravity 扫描器在每轮扫描时从两处发现数据根目录。
 
 - 在 `GEMINI_CLI_HOME`（默认 `~/.gemini`）下读取 `antigravity-cli`、`antigravity` 和 `antigravity-acp`。
 - 在 `T3CODE_HOME`（默认 `~/.t3`）下枚举 `{userdata,dev}/providers/antigravity/<实例>/antigravity-acp`，跳过符号链接实例和 ACP 根目录链接。

@@ -7,9 +7,9 @@ description = "Offline Codex and Antigravity quota, usage and pricing models"
 [dependencies]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-file-id = "0.2"
+file-id = { version = "0.2", features = ["serde"] }
 prost = "0.14"
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "functions", "collation", "fallible_uint"] }
 rust_decimal = { version = "1.43", default-features = false, features = ["std", "serde"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
