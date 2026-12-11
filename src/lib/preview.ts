@@ -123,7 +123,7 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   if (scanScene === 'interrupted' || scanScene === 'first-failure') state.usage.warnings = ['用量扫描未完成，请重新扫描。']
   else if (scanScene === 'partial') state.usage.warnings = ['Codex：2 处日志无法读取，统计可能不完整', 'Antigravity：6 条记录缺少部分 Token，汇总仅包含已知计数，费用未知。']
   else if (scanScene === 'titles') state.usage.warnings = ['会话标题索引无法读取，用量统计不受影响。']
-  else if (scanScene === 'history-write') state.usage.warnings = ['历史保存失败，新增用量暂仅保留在内存；下次刷新会重试。']
+  else if (scanScene === 'history-write') state.usage.warnings = ['无法读写用量数据库：database or disk is full']
   else if (scanScene === 'refreshing') state.usage.refreshing = true
   state.quota.windows = [{ id: 'codex:primary:300', bucket: 'codex', name: 'Codex', usedPercent: 28, durationMinutes: 300, resetsAt: now + 12700, label: null }, { id: 'codex:secondary:10080', bucket: 'codex', name: 'Codex', usedPercent: 63, durationMinutes: 10080, resetsAt: now + 276000, label: null }]
   const params = new URLSearchParams(location.search)

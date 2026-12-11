@@ -21,7 +21,10 @@ mod preview;
 pub struct Controller {
     pub codex_home: std::path::PathBuf,
     pub store: Mutex<Store>,
-    pub reader: Arc<Mutex<LocalUsageReader>>,
+    reader: Mutex<LocalUsageReader>,
+    pub usage_path: PathBuf,
+    usage_writer: Mutex<Option<rusqlite::Connection>>,
+    pub usage_read: [Mutex<Option<rusqlite::Connection>>; 2],
     scan_lock: AsyncMutex<()>,
     pub client: AsyncMutex<CodexClient>,
     pub antigravity_client: AsyncMutex<crate::antigravity::AntigravityClient>,
@@ -164,29 +167,28 @@ impl Controller {
         let mut store = Store {
             saved,
             snapshot,
-            usage_details: UsageDetails::default(),
+            usage_details: Arc::default(),
             path,
             writable: error.is_none(),
             continuous: false,
             next_local_quota_read: 0.0,
+            next_usage_read: 0.0,
             antigravity_readings: Default::default(),
         };
         if isolated_preview && error.is_none() {
             preview::populate(&mut store);
         }
-        store.reprice();
+        store.refresh_display_prices();
         let (active, _) = watch::channel(settings.monitoring_enabled && !preview);
         let (antigravity_active, _) = watch::channel(settings.antigravity_enabled && !preview);
         Ok(Self {
             codex_home: codex_home.clone(),
             scan_lock: AsyncMutex::new(()),
             store: Mutex::new(store),
-            reader: Arc::new(Mutex::new(LocalUsageReader::with_t3_home(
-                codex_home,
-                gemini_home,
-                data_dir.join("usage-history.json"),
-                t3_home,
-            ))),
+            usage_path: data_dir.join("usage.sqlite3"),
+            usage_writer: Mutex::new(None),
+            usage_read: Default::default(),
+            reader: Mutex::new(LocalUsageReader::with_t3_home(codex_home, gemini_home, t3_home)),
             client: AsyncMutex::new(CodexClient::default()),
             antigravity_client: AsyncMutex::new(crate::antigravity::AntigravityClient::default()),
             http: reqwest::Client::builder()
@@ -582,7 +584,6 @@ pub async fn read_usage(
     request: UsageRead,
 ) -> Result<Option<quota_core::AntigravityImportResult>, String> {
     let state = controller(app);
-    let codex_home = state.codex_home.clone();
     let busy = "当前无法导入，请在用量扫描结束后重试。";
     if state.preview {
         return if matches!(request, UsageRead::Import(_)) { Err(busy.into()) } else { Ok(None) };
@@ -595,75 +596,101 @@ pub async fn read_usage(
         UsageRead::Import(_) => state.scan_lock.try_lock().map_err(|_| busy)?,
         UsageRead::Rescan(_) | UsageRead::Clear(_) => state.scan_lock.lock().await,
     };
-    let previous = {
-        let mut store = state.store.lock().unwrap();
-        store.snapshot.usage.refreshing = true;
-        store.usage_details.records.clone()
-    };
+    state.store.lock().unwrap().snapshot.usage.refreshing = true;
     state.emit(app);
-    let reader = state.reader.clone();
-    let scan = tauri::async_runtime::spawn_blocking(move || {
-        let mut reader = reader.lock().unwrap();
-        let rescan = matches!(request, UsageRead::Rescan(None));
-        let imported = match request {
-            UsageRead::Import(root) => Some(reader.import_antigravity(&root)?),
-            UsageRead::Rescan(Some(service)) => { reader.invalidate_service(&service)?; None }
-            UsageRead::Clear(service) => { reader.clear_history(&service)?; None }
-            _ => None,
-        };
-        let scan = reader.scan(rescan);
-        drop(reader);
-        let unchanged = if Arc::ptr_eq(&previous, &scan.records) {
-            previous.len()
-        } else {
-            previous.iter().zip(scan.records.iter())
-                .take_while(|(old, new)| Arc::ptr_eq(old, new) || old == new)
-                .count()
-        };
-        let (mut titles, warnings) = crate::session_titles::read(&codex_home);
-        let sessions: std::collections::BTreeSet<_> = scan.records.iter().filter(|record| record.service == "codex").map(|record| &record.session).collect();
-        titles.retain(|session, _| sessions.contains(session));
-        Ok((scan, unchanged, titles, warnings, imported))
-    }).await;
-    let result = {
+    let worker = state.clone();
+    let app_handle = app.clone();
+    let scan = tauri::async_runtime::spawn_blocking(move || scan_usage(&worker, &app_handle, request)).await;
+    let result = scan.unwrap_or_else(|_| Err("用量扫描未完成，请重新扫描。".into()));
+    {
         let mut store = state.store.lock().unwrap();
         store.snapshot.usage.refreshing = false;
-        match scan {
-            Ok(Ok((scan, unchanged, titles, title_warnings, imported))) => {
-                let changed = unchanged != scan.records.len() || unchanged != store.usage_details.records.len();
-                store.usage_details.records = scan.records;
-                if changed {
-                    store.reprice_from(unchanged);
-                } else if store.usage_details.project_roots != scan.project_roots
-                    || store.usage_details.session_titles != titles
-                    || store.usage_details.codex_thread_parents != scan.codex_thread_parents
-                    || store.usage_details.local_codex_threads != scan.local_codex_threads
-                {
-                    store.snapshot.usage.revision += 1;
-                }
-                store.usage_details.project_roots = scan.project_roots;
-                store.usage_details.session_titles = titles;
-                store.usage_details.codex_thread_parents = scan.codex_thread_parents;
-                store.usage_details.local_codex_threads = scan.local_codex_threads;
-                store.snapshot.usage.warnings = scan.warnings;
-                store.snapshot.usage.warnings.extend(title_warnings);
-                if let Some(error) = scan.history_error {
-                    store.snapshot.usage.warnings.push(error);
-                }
-                store.snapshot.usage.file_count = scan.file_count;
-                store.snapshot.usage.scanned_at = Some(now());
-                Ok(imported)
-            }
-            Ok(Err(error)) => Err(error),
-            Err(_) => {
-                let error = "用量扫描未完成，请重新扫描。";
-                store.snapshot.usage.warnings = vec![error.into()];
-                Err(error.into())
-            }
+        store.next_usage_read = now() + 30.0;
+        if let Err(error) = &result {
+            store.snapshot.usage.warnings = vec![error.clone()];
         }
-    };
+    }
     state.emit(app);
     result
+}
+
+fn scan_usage(state: &Controller, app: &AppHandle, request: UsageRead) -> Result<Option<quota_core::AntigravityImportResult>, String> {
+    let prices = state.store.lock().unwrap().saved.prices();
+    let mut writer = state.usage_writer.lock().unwrap();
+    let db = match writer.as_mut() {
+        Some(db) => db,
+        None => {
+            let db = quota_core::open_usage_db(&state.usage_path, &prices)?;
+            // 升级后第一次扫描可能需要重读全部源文件，先让已保存的历史可查。
+            if db.query_row("SELECT EXISTS(SELECT 1 FROM usage_records)", [], |r| r.get::<_, bool>(0))
+                .map_err(|e| e.to_string())?
+            {
+                let project_roots = db.prepare("SELECT project, root FROM project_roots")
+                    .and_then(|mut stmt| stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+                    .map_err(|e| e.to_string())?;
+                publish_usage(state, &db, quota_core::UsageScan { project_roots, ..Default::default() })
+                    .map_err(|e| e.to_string())?;
+                state.emit(app);
+            }
+            writer.insert(db)
+        }
+    };
+    let mut reader = state.reader.lock().unwrap();
+    let rescan = matches!(request, UsageRead::Rescan(None));
+    let imported = match request {
+        UsageRead::Import(root) => Some(reader.import_antigravity(db, &prices, &root)?),
+        UsageRead::Rescan(Some(service)) => { reader.invalidate_service(db, &service)?; None }
+        UsageRead::Clear(service) => { reader.clear_history(db, &service)?; None }
+        _ => None,
+    };
+    let scan = reader.scan(db, &prices, rescan)?;
+    publish_usage(state, db, scan).map_err(|e| e.to_string())?;
+    Ok(imported)
+}
+
+fn publish_usage(state: &Controller, db: &rusqlite::Connection, scan: quota_core::UsageScan) -> rusqlite::Result<()> {
+    let (mut titles, warnings) = crate::session_titles::read(&state.codex_home);
+    let mut session_titles = BTreeMap::new();
+    if !titles.is_empty() {
+        let mut sessions = db.prepare("SELECT DISTINCT session FROM usage_records WHERE service='codex'")?;
+        for id in sessions.query_map([], |row| row.get::<_, String>(0))? {
+            let id = id?;
+            if let Some(title) = titles.remove(&id) {
+                session_titles.insert(id, title);
+            }
+        }
+    }
+    let (record_count, first_record_at): (usize, Option<f64>) = db.query_row(
+        "SELECT (SELECT count(*) FROM usage_records), (SELECT min(date) FROM usage_records)",
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let models = db.prepare("SELECT DISTINCT service, model FROM usage_records ORDER BY service, model")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let details = UsageDetails {
+        models,
+        project_roots: scan.project_roots,
+        session_titles,
+        codex_thread_parents: scan.codex_thread_parents,
+        local_codex_threads: scan.local_codex_threads,
+    };
+    let mut store = state.store.lock().unwrap();
+    if scan.changed || store.snapshot.usage.scanned_at.is_none()
+        || store.snapshot.usage.record_count != record_count || *store.usage_details != details
+    {
+        let models_changed = store.usage_details.models != details.models;
+        store.usage_details = Arc::new(details);
+        store.snapshot.usage.record_count = record_count;
+        store.snapshot.usage.first_record_at = first_record_at;
+        store.snapshot.usage.revision += 1;
+        if models_changed {
+            store.refresh_display_prices();
+        }
+    }
+    store.snapshot.usage.warnings = scan.warnings;
+    store.snapshot.usage.warnings.extend(warnings);
+    store.snapshot.usage.file_count = scan.file_count;
+    store.snapshot.usage.scanned_at = Some(now());
+    Ok(())
 }
 
 fn retry_after(response: &reqwest::Response) -> Option<f64> {
@@ -721,6 +748,57 @@ async fn download_prices(
     Ok(catalog)
 }
 
+pub async fn change_prices(
+    app: &AppHandle,
+    update: impl FnOnce(&mut SavedState) + Send + 'static,
+) -> Result<(), String> {
+    let state = controller(app);
+    let _scan = state.scan_lock.lock().await;
+    let worker = state.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let mut proposed = worker.store.lock().unwrap().saved.clone();
+        update(&mut proposed);
+        let prices = proposed.prices();
+        let mut writer = worker.usage_writer.lock().unwrap();
+        let tx = writer.as_mut().map(rusqlite::Connection::transaction).transpose()
+            .map_err(|e| e.to_string())?;
+        if let Some(tx) = &tx {
+            quota_core::reprice(tx, &prices).map_err(|e| e.to_string())?;
+        }
+        // 重新计价期间其他设置和额度可能已更新，只合入价格相关字段。
+        let previous = {
+            let mut store = worker.store.lock().unwrap();
+            let previous = store.saved.clone();
+            let mut saved = previous.clone();
+            saved.catalog = proposed.catalog;
+            saved.price_date = proposed.price_date;
+            saved.price_schedule = proposed.price_schedule;
+            saved.official_pricing = proposed.official_pricing;
+            saved.overrides = proposed.overrides;
+            store.commit(saved)?;
+            previous
+        };
+        if let Some(tx) = tx {
+            if let Err(error) = tx.commit() {
+                let mut store = worker.store.lock().unwrap();
+                store.saved.catalog = previous.catalog;
+                store.saved.price_date = previous.price_date;
+                store.saved.price_schedule = previous.price_schedule;
+                store.saved.official_pricing = previous.official_pricing;
+                store.saved.overrides = previous.overrides;
+                store.persist()?;
+                return Err(error.to_string());
+            }
+        }
+        let mut store = worker.store.lock().unwrap();
+        store.refresh_display_prices();
+        store.snapshot.usage.revision += 1;
+        Ok(())
+    }).await.map_err(|e| e.to_string())??;
+    state.emit(app);
+    Ok(())
+}
+
 pub async fn refresh_prices(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = controller(app);
     {
@@ -742,37 +820,34 @@ pub async fn refresh_prices(app: &AppHandle, manual: bool) -> Result<(), String>
     }
     state.emit(app);
     let date = chrono::Utc::now().date_naive();
-    let download = download_prices(&state.http, date).await;
-    let result = {
-        let mut store = state.store.lock().unwrap();
-        store.snapshot.updating_prices = false;
-        let result = match download {
-            Ok(catalog) => {
-                let mut saved = store.saved.clone();
+    let result = match download_prices(&state.http, date).await {
+        Ok(catalog) => {
+            let result = change_prices(app, move |saved| {
                 saved.price_schedule.succeeded();
                 saved.price_schedule.next_attempt = now() + 86_400.0;
                 saved.catalog = catalog;
                 saved.official_pricing = true;
                 saved.price_date = date.to_string();
-                if let Err(error) = store.commit(saved) {
-                    store.saved.price_schedule.next_attempt = now() + 3_600.0;
-                    Err(error)
-                } else {
-                    store.reprice();
-                    Ok(())
-                }
+            }).await;
+            if result.is_err() {
+                state.store.lock().unwrap().saved.price_schedule.next_attempt = now() + 3_600.0;
             }
-            Err((error, retry)) => {
-                store.saved.price_schedule.failed(retry, now());
-                store.saved.price_schedule.next_attempt =
-                    store.saved.price_schedule.next_attempt.max(now() + 3_600.0);
-                let _ = store.persist();
-                Err(error)
-            }
-        };
-        store.snapshot.price_update_error = result.as_ref().err().cloned();
-        result
+            result
+        }
+        Err((error, retry)) => {
+            let mut store = state.store.lock().unwrap();
+            store.saved.price_schedule.failed(retry, now());
+            store.saved.price_schedule.next_attempt =
+                store.saved.price_schedule.next_attempt.max(now() + 3_600.0);
+            let _ = store.persist();
+            Err(error)
+        }
     };
+    {
+        let mut store = state.store.lock().unwrap();
+        store.snapshot.updating_prices = false;
+        store.snapshot.price_update_error = result.as_ref().err().cloned();
+    }
     state.emit(app);
     result
 }
@@ -932,12 +1007,7 @@ pub fn start(app: AppHandle) {
                         && store.can_refresh_antigravity(false),
                     store.snapshot.settings.antigravity_enabled
                         && now() >= store.saved.antigravity_announcements.next_request,
-                    visible && !store.snapshot.usage.refreshing
-                        && store
-                            .snapshot
-                            .usage
-                            .scanned_at
-                            .is_none_or(|t| now() - t >= 30.0),
+                    visible && !store.snapshot.usage.refreshing && now() >= store.next_usage_read,
                     store.snapshot.settings.automatic_updates && !store.snapshot.updating_prices
                         && store.saved.price_schedule.can_refresh(false, now()),
                     store.snapshot.settings.automatic_updates

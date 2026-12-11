@@ -2,7 +2,7 @@ use quota_core::{
     CodexCredits, DeadlineReminderTracker, IndividualLimit, LowQuotaThresholds, LowQuotaTracker,
     ModelPricing, QuotaHistory, QuotaSeries, QuotaWindow,
     RateLimitResetCredits, RecoveryTracker, RefreshSchedule, ResetAnnouncement,
-    ResetAnnouncementFeed, ResetAnnouncementTracker, UsageRecord, SWIFT_EPOCH_OFFSET,
+    ResetAnnouncementFeed, ResetAnnouncementTracker, SWIFT_EPOCH_OFFSET,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -290,11 +290,9 @@ pub struct AntigravitySnapshot {
     pub login_reported: bool,
 }
 
-#[derive(Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, PartialEq)]
 pub struct UsageDetails {
-    pub records: Arc<Vec<Arc<UsageRecord>>>,
-    pub costs: Arc<Vec<Option<quota_core::Decimal>>>,
+    pub models: Vec<(String, String)>,
     pub project_roots: BTreeMap<String, String>,
     pub session_titles: BTreeMap<String, String>,
     pub codex_thread_parents: BTreeMap<String, String>,
@@ -587,11 +585,12 @@ fn convert_swift_dates(value: &mut Value, field: &str) {
 pub struct Store {
     pub saved: SavedState,
     pub snapshot: AppSnapshot,
-    pub usage_details: UsageDetails,
+    pub usage_details: Arc<UsageDetails>,
     pub path: PathBuf,
     pub writable: bool,
     pub continuous: bool,
     pub next_local_quota_read: f64,
+    pub next_usage_read: f64,
     pub antigravity_readings: BTreeMap<AntigravitySource, AntigravitySnapshot>,
 }
 
@@ -626,39 +625,24 @@ impl Store {
         result
     }
 
-    pub fn reprice(&mut self) {
-        self.reprice_from(0);
-    }
-
-    pub fn reprice_from(&mut self, start: usize) {
+    pub fn refresh_display_prices(&mut self) {
         let prices = self.saved.prices();
-        let records = &self.usage_details.records;
-        let costs = Arc::make_mut(&mut self.usage_details.costs);
-        costs.truncate(start);
-        costs.extend(records[start..].iter().map(|record| quota_core::price_record(record, &prices)));
-        self.snapshot.usage.record_count = records.len();
-        self.snapshot.usage.first_record_at = records.first().map(|r| r.date);
-        self.snapshot.usage.revision += 1;
         let mut display_prices = prices.clone();
-        let mut seen = BTreeSet::new();
-        for record in records.iter() {
-            if !seen.insert((&record.service, &record.model)) {
-                continue;
-            }
-            let key = format!("{}:{}", record.service, record.model.to_lowercase());
+        for (service, model) in &self.usage_details.models {
+            let key = format!("{}:{}", service, model.to_lowercase());
             display_prices.entry(key).or_insert_with(|| {
-                let mut price = quota_core::lookup_price(&record.service, &record.model, &prices)
+                let mut price = quota_core::lookup_price(service, model, &prices)
                     .cloned()
                     .unwrap_or_else(|| ModelPricing {
-                        service: record.service.clone(),
-                        model: record.model.clone(),
+                        service: service.clone(),
+                        model: model.clone(),
                         rates: Default::default(),
                         context_threshold: None,
                         long_context_rates: None,
                         fast_multiplier: None,
                         ultrafast_multiplier: None,
                     });
-                price.model = record.model.clone();
+                price.model = model.clone();
                 price
             });
         }

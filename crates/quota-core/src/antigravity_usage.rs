@@ -1,44 +1,61 @@
 // Native field associations adapted from CC Switch and TokenUsageInsights (MIT).
 // SQLite coverage and timestamp rules informed by CodexBar (MIT).
 // See Resources/ThirdPartyNotices/antigravity-usage-NOTICE.txt.
-use crate::{parse_timestamp, UsageRecord, UsageTokens};
+use crate::{
+    parse_timestamp,
+    usage::{encode_state, load_sources, remove_sources, save_source, Stamp},
+    usage_db::{db_error, get_record, put_record},
+    AntigravityImportResult, ModelPricing, UsageRecord, UsageScan, UsageTokens,
+};
 use prost::Message;
-use rusqlite::{Connection, OpenFlags};
-use serde::Deserialize;
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
-    sync::Arc,
     time::{Duration, SystemTime},
 };
 
 #[derive(Default)]
-pub(crate) struct Scan {
-    pub records: Vec<Arc<UsageRecord>>,
-    pub replaced_ids: Vec<String>,
-    confirmed_replacements: BTreeSet<String>,
-    pub ambiguous_sessions: BTreeSet<String>,
-    pub source_times: BTreeMap<String, SystemTime>,
-    pub warnings: Vec<String>,
-    pub file_count: usize,
+struct Scan {
+    records: BTreeMap<String, UsageRecord>,
+    replaced_ids: BTreeSet<String>,
+    ambiguous: bool,
+    warnings: Vec<String>,
+    file_count: usize,
+    read_failed: bool,
 }
 
-#[derive(Clone, PartialEq)]
-struct Stamp {
-    size: u64,
-    modified: SystemTime,
-    identity: Option<file_id::FileId>,
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Source {
+    transcript: PathBuf,
+    database: PathBuf,
+    stamps: [Option<Stamp>; 3],
+}
+
+impl Source {
+    fn modified(&self) -> SystemTime {
+        self.stamps.iter().flatten().map(|s| s.modified).max().unwrap()
+    }
+
+    fn read(&self, session: &str) -> Scan {
+        read_session(session, &self.transcript, &self.database, &self.stamps)
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Progress {
+    copies: Vec<Source>,
+    file_count: usize,
+    warnings: Vec<String>,
+    unmatched: bool,
 }
 
 fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
-    match fs::metadata(path) {
-        Ok(metadata) => Ok(Some(Stamp {
-            size: metadata.len(),
-            modified: metadata.modified()?,
-            identity: file_id::get_file_id(path).ok(),
-        })),
+    match Stamp::read(path) {
+        Ok(stamp) => Ok(Some(stamp)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
@@ -47,21 +64,17 @@ fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
 pub(crate) struct AntigravityUsageReader {
     roots: Vec<PathBuf>,
     t3_home: Option<PathBuf>,
-    cache: HashMap<PathBuf, (Vec<Option<Stamp>>, Arc<Scan>)>,
 }
 
 impl AntigravityUsageReader {
     pub fn new(home: PathBuf, t3_home: Option<PathBuf>) -> Self {
         Self {
             roots: ["antigravity-cli", "antigravity", "antigravity-acp"]
-                .iter().map(|dir| home.join(dir)).collect(),
+                .iter()
+                .map(|dir| home.join(dir))
+                .collect(),
             t3_home,
-            cache: HashMap::new(),
         }
-    }
-
-    pub fn clear_cache(&mut self) {
-        self.cache.clear();
     }
 
     fn scan_roots(&self, unreadable: &mut usize) -> Vec<PathBuf> {
@@ -83,165 +96,238 @@ impl AntigravityUsageReader {
         roots
     }
 
-    pub fn known_sessions(&self) -> Result<BTreeSet<String>, String> {
+    fn known_sessions(&self) -> Result<BTreeSet<String>, String> {
         let mut unreadable = 0;
-        let sessions = self.scan_roots(&mut unreadable).iter()
-            .flat_map(|root| session_names(root, &mut unreadable)).collect();
+        let sessions = self
+            .scan_roots(&mut unreadable)
+            .iter()
+            .flat_map(|root| session_names(root, &mut unreadable))
+            .collect();
         if unreadable > 0 {
             return Err(format!("Antigravity：{unreadable} 处数据无法读取，统计不完整。"));
         }
         Ok(sessions)
     }
 
-    pub fn read_instance(root: &Path) -> Result<Scan, String> {
-        fs::read_dir(root).map_err(|error| error.to_string())?;
-        let mut reader = Self {
-            roots: vec![root.to_owned()],
-            t3_home: None,
-            cache: HashMap::new(),
-        };
-        Ok(reader.scan(false, &BTreeMap::new(), &BTreeMap::new()))
+    pub fn import(
+        &self,
+        db: &mut Connection,
+        prices: &BTreeMap<String, ModelPricing>,
+        root: &Path,
+    ) -> Result<AntigravityImportResult, String> {
+        fs::read_dir(root).map_err(|e| e.to_string())?;
+        let known = self.known_sessions()?;
+        let mut result = AntigravityImportResult::default();
+        let mut unreadable = 0;
+        let sources = discover(&[root.to_owned()], &mut unreadable);
+        if unreadable != 0 {
+            result
+                .warnings
+                .push(format!("Antigravity：{unreadable} 处数据无法读取，统计不完整。"));
+        }
+        let tx = db.transaction().map_err(db_error)?;
+        for (session, copies) in sources {
+            let source = &copies[0];
+            let scan = source.read(&session);
+            result.warnings.extend(scan.warnings);
+            if scan.read_failed || scan.records.is_empty() {
+                continue;
+            }
+            let mut saved = tx
+                .prepare_cached("SELECT 1 FROM usage_records WHERE service='antigravity' AND session=?1")
+                .map_err(db_error)?;
+            if known.contains(&session) || saved.exists([&session]).map_err(db_error)? {
+                result.skipped_sessions.push(session);
+                continue;
+            }
+            if scan.ambiguous {
+                result.warnings.push(format!(
+                    "Antigravity：会话 {session} 的生成索引与步骤无法对应，已跳过整个会话。"
+                ));
+                continue;
+            }
+            for record in scan.records.into_values() {
+                put_record(&tx, &record, prices).map_err(db_error)?;
+                result.imported_records += 1;
+            }
+            save_import_time(&tx, &session, source.modified()).map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)?;
+        result.warnings.sort();
+        result.warnings.dedup();
+        Ok(result)
     }
 
     pub fn scan(
-        &mut self,
-        rescan: bool,
-        imported: &BTreeMap<String, SystemTime>,
-        saved: &BTreeMap<String, Arc<UsageRecord>>,
-    ) -> Scan {
-        if rescan {
-            self.clear_cache();
-        }
-        let mut result = Scan::default();
-        let mut candidates = Vec::new();
-        let mut imported_copies = BTreeMap::new();
-        let mut unmatched = BTreeSet::new();
-        let mut alive = BTreeSet::new();
+        &self,
+        db: &mut Connection,
+        prices: &BTreeMap<String, ModelPricing>,
+        result: &mut UsageScan,
+    ) -> rusqlite::Result<()> {
+        let mut warnings = Vec::new();
+        let mut unmatched = 0;
         let mut unreadable = 0;
-        for root in self.scan_roots(&mut unreadable) {
-            for session in session_names(&root, &mut unreadable) {
-                let transcript = root
-                    .join("brain")
-                    .join(&session)
-                    .join(".system_generated/logs/transcript_full.jsonl");
-                let nested_db = root.join("conversations").join(format!("{session}.db"));
-                let database = match nested_db.try_exists() {
-                    Ok(true) => nested_db,
-                    Ok(false) => root.join(format!("{session}.db")),
-                    Err(_) => {
-                        unreadable += 1;
-                        continue;
-                    }
-                };
-                let paths = [
-                    transcript.clone(),
-                    database.clone(),
-                    PathBuf::from(format!("{}-wal", database.display())),
-                ];
-                let stamps = match paths
-                    .iter()
-                    .map(|p| stamp(p))
-                    .collect::<io::Result<Vec<_>>>()
-                {
-                    Ok(stamps) => stamps,
-                    Err(_) => {
-                        unreadable += 1;
-                        continue;
-                    }
-                };
-                if stamps[0].is_none() && stamps[1].is_none() {
-                    continue;
-                }
-                alive.insert(transcript.clone());
-                let modified = stamps.iter().flatten().map(|s| s.modified).max().unwrap();
-                let scan = if let Some((_, cached)) = self
-                    .cache
-                    .get(&transcript)
-                    .filter(|(old, _)| old == &stamps)
-                {
-                    cached.clone()
-                } else {
-                    let mut scan = read_session(&session, &transcript, &database, &stamps);
-                    for record in &mut scan.records {
-                        if let Some(old) = saved.get(&record.id).filter(|old| *old == record) {
-                            *record = Arc::clone(old);
-                        }
-                    }
-                    let scan = Arc::new(scan);
-                    // Re-read changed sessions in full: agy rewrites completed steps, not just appends.
-                    if scan.warnings.is_empty() {
-                        self.cache
-                            .insert(transcript.clone(), (stamps, scan.clone()));
-                    }
-                    scan
-                };
-                result.file_count += scan.file_count;
-                result.warnings.extend(scan.warnings.iter().cloned());
-                if let Some(previous) = imported.get(&session) {
-                    // A later default copy can take over only as one confirmed, complete snapshot.
-                    if modified <= *previous {
-                        continue;
-                    }
-                    if !covers_imported_session(&session, &scan, saved) {
-                        unmatched.insert(session);
-                    } else if imported_copies.get(&session).is_none_or(|(time, _, _)| modified > *time) {
-                        imported_copies.insert(session.clone(), (modified, session, scan));
-                    }
-                } else {
-                    candidates.push((modified, session, scan));
-                }
-            }
+        let roots = self.scan_roots(&mut unreadable);
+        let sources = discover(&roots, &mut unreadable);
+        if unreadable != 0 {
+            warnings.push(format!("Antigravity：{unreadable} 处数据无法读取，统计不完整。"));
         }
-        self.cache.retain(|path, _| alive.contains(path));
-        let count = unmatched.iter().filter(|session| !imported_copies.contains_key(*session)).count();
-        if count > 0 {
-            result.warnings.push(format!("Antigravity：{count} 个默认目录会话与导入历史的对应关系不完整，已保留原记录。"));
+        let mut previous = load_sources::<Progress>(db, "antigravity")?;
+        for (session, copies) in sources {
+            let state = previous.remove(&session);
+            let progress = match state {
+                Some(state) if state.copies == copies => state,
+                _ => refresh_session(db, prices, &session, copies, result)?,
+            };
+            result.file_count += progress.file_count;
+            warnings.extend(progress.warnings);
+            unmatched += usize::from(progress.unmatched);
         }
-        candidates.extend(imported_copies.into_values());
-        candidates.sort_by_key(|(modified, _, _)| *modified);
-        let mut copies = BTreeMap::new();
-        for (_, session, _) in &candidates {
-            *copies.entry(session).or_insert(0) += 1;
-        }
-        let mut records: BTreeMap<&str, Arc<UsageRecord>> = BTreeMap::new();
-        for (modified, session, scan) in &candidates {
-            if !scan.records.is_empty() {
-                result.source_times.insert(session.clone(), *modified);
-            }
-            result.replaced_ids.extend(scan.replaced_ids.iter().cloned());
-            result.ambiguous_sessions.extend(scan.ambiguous_sessions.iter().cloned());
-            // 多个来源即使只改了一份，也要按时间顺序合并并检查计数冲突。
-            let single = copies[session] == 1;
-            for source in &scan.records {
-                if single && saved.get(&source.id).is_some_and(|old| Arc::ptr_eq(old, source)) {
-                    continue;
-                }
-                let mut record = Arc::clone(source);
-                if let Some(old) = records.get(source.id.as_str()) {
-                    if old.tokens.complete()
-                        && record.tokens.complete()
-                        && old.tokens != record.tokens
-                    {
-                        result.warnings.push("Antigravity：同一步骤的副本计数不同，采用最近修改的来源；统计可能不完整。".into());
-                    }
-                    complete_record(&mut record, old);
-                }
-                records.insert(&source.id, record);
-            }
-        }
-        for id in &result.replaced_ids {
-            records.remove(id.as_str());
-        }
-        result.records = records.into_values().collect();
-        if unreadable > 0 {
-            result.warnings.push(format!(
-                "Antigravity：{unreadable} 处数据无法读取，统计不完整。"
+        remove_sources(db, "antigravity", previous.keys())?;
+        if unmatched > 0 {
+            warnings.push(format!(
+                "Antigravity：{unmatched} 个默认目录会话与导入历史的对应关系不完整，已保留原记录。"
             ));
         }
-        result.warnings.sort();
-        result.warnings.dedup();
-        result
+        warnings.sort();
+        warnings.dedup();
+        result.warnings.extend(warnings);
+        Ok(())
     }
+}
+
+fn discover(roots: &[PathBuf], unreadable: &mut usize) -> BTreeMap<String, Vec<Source>> {
+    let mut sessions = BTreeMap::<String, Vec<Source>>::new();
+    for root in roots {
+        for session in session_names(root, unreadable) {
+            let source = match source_files(root, &session) {
+                Ok(Some(source)) => source,
+                Ok(None) => continue,
+                Err(_) => {
+                    *unreadable += 1;
+                    continue;
+                }
+            };
+            sessions.entry(session).or_default().push(source);
+        }
+    }
+    for copies in sessions.values_mut() {
+        copies.sort_by_key(Source::modified);
+    }
+    sessions
+}
+
+fn source_files(root: &Path, session: &str) -> io::Result<Option<Source>> {
+    let transcript = root
+        .join("brain")
+        .join(session)
+        .join(".system_generated/logs/transcript_full.jsonl");
+    let nested_db = root.join("conversations").join(format!("{session}.db"));
+    let database = if nested_db.try_exists()? {
+        nested_db
+    } else {
+        root.join(format!("{session}.db"))
+    };
+    let wal = PathBuf::from(format!("{}-wal", database.display()));
+    let stamps = [stamp(&transcript)?, stamp(&database)?, stamp(&wal)?];
+    Ok((stamps[0].is_some() || stamps[1].is_some()).then_some(Source {
+        transcript,
+        database,
+        stamps,
+    }))
+}
+
+fn save_import_time(db: &Connection, session: &str, modified: SystemTime) -> rusqlite::Result<()> {
+    let value = encode_state(&modified)?;
+    db.prepare_cached("INSERT OR REPLACE INTO antigravity_import_times(session, modified) VALUES(?1, ?2)")?
+        .execute([session, &value])?;
+    Ok(())
+}
+
+fn refresh_session(
+    db: &mut Connection,
+    prices: &BTreeMap<String, ModelPricing>,
+    session: &str,
+    copies: Vec<Source>,
+    result: &mut UsageScan,
+) -> rusqlite::Result<Progress> {
+    let imported: Option<SystemTime> = db
+        .prepare_cached("SELECT modified FROM antigravity_import_times WHERE session=?1")?
+        .query_row([session], |row| row.get::<_, String>(0))
+        .optional()?
+        .map(|value| serde_json::from_str(&value))
+        .transpose()
+        .map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+        })?;
+    let mut progress = Progress {
+        copies,
+        ..Default::default()
+    };
+    let mut selected = Scan::default();
+    let mut replacement = None;
+    let mut retry = false;
+    // agy 会重写已完成步骤。任一来源变化时，按修改时间重新合并这个会话的所有副本。
+    for source in &progress.copies {
+        let scan = source.read(session);
+        progress.file_count += scan.file_count;
+        retry |= scan.read_failed;
+        let modified = source.modified();
+        progress.warnings.extend(scan.warnings.iter().cloned());
+        if let Some(previous) = imported {
+            if modified <= previous {
+                continue;
+            }
+            if !covers_imported_session(db, session, &scan)? {
+                progress.unmatched = true;
+            } else if replacement.is_none_or(|time| modified > time) {
+                selected = scan;
+                replacement = Some(modified);
+            }
+            continue;
+        }
+        selected.replaced_ids.extend(scan.replaced_ids);
+        for (id, mut record) in scan.records {
+            if let Some(old) = selected.records.get(&id) {
+                if old.tokens.complete() && record.tokens.complete() && old.tokens != record.tokens {
+                    progress.warnings.push(
+                        "Antigravity：同一步骤的副本计数不同，采用最近修改的来源；统计可能不完整。".into(),
+                    );
+                }
+                complete_record(&mut record, old);
+            }
+            selected.records.insert(id, record);
+        }
+    }
+    let tx = db.transaction()?;
+    if let Some(time) = replacement {
+        save_import_time(&tx, session, time)?;
+        progress.unmatched = false;
+    }
+    let mut changed = false;
+    for id in &selected.replaced_ids {
+        selected.records.remove(id);
+        changed |= tx
+            .prepare_cached("DELETE FROM usage_records WHERE id=?1")?
+            .execute([id])?
+            != 0;
+    }
+    for mut record in selected.records.into_values() {
+        if let Some(old) = get_record(&tx, &record.id)? {
+            complete_record(&mut record, &old);
+            if old == record {
+                continue;
+            }
+        }
+        put_record(&tx, &record, prices)?;
+        changed = true;
+    }
+    if !retry {
+        save_source(&tx, "antigravity", session, &encode_state(&progress)?)?;
+    }
+    tx.commit()?;
+    result.changed |= changed;
+    Ok(progress)
 }
 
 fn session_names(root: &Path, unreadable: &mut usize) -> BTreeSet<String> {
@@ -264,15 +350,20 @@ fn session_names(root: &Path, unreadable: &mut usize) -> BTreeSet<String> {
     sessions
 }
 
-fn covers_imported_session(session: &str, scan: &Scan, saved: &BTreeMap<String, Arc<UsageRecord>>) -> bool {
-    if scan.records.is_empty() || !scan.warnings.is_empty() || scan.ambiguous_sessions.contains(session) {
-        return false;
+fn covers_imported_session(db: &Connection, session: &str, scan: &Scan) -> rusqlite::Result<bool> {
+    if scan.records.is_empty() || !scan.warnings.is_empty() || scan.ambiguous {
+        return Ok(false);
     }
-    let prefix = format!("antigravity:v2:{session}:");
-    let current: BTreeSet<_> = scan.records.iter().map(|record| &record.id).collect();
-    saved.range(prefix.clone()..).take_while(|(id, _)| id.starts_with(&prefix))
-        .filter(|(_, record)| record.session == session)
-        .all(|(id, _)| current.contains(id) || scan.confirmed_replacements.contains(id))
+    let mut stmt =
+        db.prepare_cached("SELECT id FROM usage_records WHERE service='antigravity' AND session=?1")?;
+    let mut rows = stmt.query([session])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        if !scan.records.contains_key(&id) && !scan.replaced_ids.contains(&id) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn directory_entries<'a>(
@@ -309,7 +400,27 @@ struct TranscriptRow {
     cache_write_tokens: Option<u64>,
     model: Option<String>,
     model_name: Option<String>,
-    content: Option<String>,
+    #[serde(default, rename = "content", deserialize_with = "model_setting")]
+    model_setting: Option<String>,
+}
+
+// 只把设置变更中的模型名留到按步骤去重之后，丢弃消息正文。
+fn model_setting<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let content = Option::<String>::deserialize(deserializer)?;
+    Ok(content
+        .as_deref()
+        .and_then(|s| s.split_once("changed setting `Model Selection` from "))
+        .and_then(|(_, tail)| tail.split_once(" to "))
+        .map(|(_, name)| {
+            name.split(['\n', '`'])
+                .next()
+                .unwrap_or("")
+                .split(". ")
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('.')
+                .to_owned()
+        }))
 }
 
 fn known_model(value: &str) -> Option<String> {
@@ -345,18 +456,18 @@ fn orchestrator_planner(id: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn complete_record(record: &mut Arc<UsageRecord>, old: &UsageRecord) {
+fn complete_record(record: &mut UsageRecord, old: &UsageRecord) {
     if should_keep_model(&record.model, &old.model) {
-        Arc::make_mut(record).model.clone_from(&old.model);
+        record.model.clone_from(&old.model);
     }
     if record.project.is_empty() && !old.project.is_empty() {
-        Arc::make_mut(record).project.clone_from(&old.project);
+        record.project.clone_from(&old.project);
     }
     if record.estimated_duration.is_none() && old.estimated_duration.is_some() {
-        Arc::make_mut(record).estimated_duration = old.estimated_duration;
+        record.estimated_duration = old.estimated_duration;
     }
     if record.estimated_first_token.is_none() && old.estimated_first_token.is_some() {
-        Arc::make_mut(record).estimated_first_token = old.estimated_first_token;
+        record.estimated_first_token = old.estimated_first_token;
     }
 }
 
@@ -397,6 +508,7 @@ fn read_session(
                             continue;
                         }
                         Err(_) => {
+                            scan.read_failed = true;
                             scan.warnings.push(read_error.into());
                             break;
                         }
@@ -409,7 +521,10 @@ fn read_session(
                     }
                 }
             }
-            Err(_) => scan.warnings.push(read_error.into()),
+            Err(_) => {
+                scan.read_failed = true;
+                scan.warnings.push(read_error.into());
+            }
         }
     }
     let native = if stamps[1].is_some() {
@@ -419,6 +534,7 @@ fn read_session(
                 native
             }
             Err(_) => {
+                scan.read_failed = true;
                 scan.warnings.push("Antigravity：部分 SQLite 无法读取或格式不支持；保留可读取的日志，模型与历史覆盖可能不完整。".into());
                 NativeSession::default()
             }
@@ -432,22 +548,8 @@ fn read_session(
     let mut has_jsonl_only_steps = false;
     for (step, row) in rows {
         if row.kind == "USER_INPUT" {
-            if let Some(content) = row.content.as_deref() {
-                if let Some((_, tail)) =
-                    content.split_once("changed setting `Model Selection` from ")
-                {
-                    if let Some((_, name)) = tail.split_once(" to ") {
-                        selected_model = known_model(
-                            name.split(['\n', '`'])
-                                .next()
-                                .unwrap_or("")
-                                .split(". ")
-                                .next()
-                                .unwrap_or("")
-                                .trim_end_matches('.'),
-                        );
-                    }
-                }
+            if let Some(name) = row.model_setting {
+                selected_model = known_model(&name);
             }
             continue;
         }
@@ -519,23 +621,22 @@ fn read_session(
     }
     // A JSONL-only step may describe the same generation as an unlinked SQLite row.
     if has_jsonl_only_steps && records.keys().any(|id| id.starts_with("g:")) {
-        scan.ambiguous_sessions.insert(session.to_owned());
+        scan.ambiguous = true;
     }
     let prefix = format!("antigravity:v2:{session}:");
     for (key, mut record) in records {
         record.id = format!("{prefix}{key}");
         record.session = session.into();
         record.project = native.project.clone();
-        scan.records.push(Arc::new(record));
+        scan.records.insert(record.id.clone(), record);
     }
-    scan.replaced_ids = native
-        .linked_generations
-        .into_iter()
-        .map(|index| format!("{prefix}g:{index}"))
-        .collect();
-    scan.confirmed_replacements = native.completed_generations.into_iter()
-        .map(|index| format!("{prefix}g:{index}")).collect();
-    let missing = scan.records.iter().filter(|r| !r.tokens.complete()).count();
+    // 只有已完成且有可用记录的步骤才能取代独立生成，包含由 JSONL 补全的步骤。
+    for (generation, step) in native.completed_steps {
+        if scan.records.contains_key(&format!("{prefix}s:{step}")) {
+            scan.replaced_ids.insert(format!("{prefix}g:{generation}"));
+        }
+    }
+    let missing = scan.records.values().filter(|r| !r.tokens.complete()).count();
     if missing > 0 {
         scan.warnings.push(format!(
             "Antigravity：{missing} 条记录缺少部分 Token，汇总仅包含已知计数，费用未知。"
@@ -627,8 +728,7 @@ struct Workspace {
 #[derive(Default)]
 struct NativeSession {
     records: BTreeMap<String, UsageRecord>,
-    linked_generations: BTreeSet<u64>,
-    completed_generations: BTreeSet<u64>,
+    completed_steps: BTreeMap<u64, u64>,
     project: String,
     invalid: usize,
 }
@@ -659,6 +759,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
     let mut conn = open_snapshot_db(path, idle)?;
     let tx = conn.transaction()?;
     let mut result = NativeSession::default();
+    let mut linked_generations = BTreeSet::new();
     let mut steps: BTreeMap<u64, (u64, Option<f64>)> = BTreeMap::new();
     let has_steps: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='steps')",
@@ -685,7 +786,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
                 continue;
             };
             if let Some(reference) = metadata.generation {
-                result.linked_generations.insert(reference.index);
+                linked_generations.insert(reference.index);
                 if status == 3 {
                     steps.insert(
                         reference.index,
@@ -716,7 +817,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
             result.invalid += 1;
             continue;
         };
-        if result.linked_generations.contains(&index) && !steps.contains_key(&index) {
+        if linked_generations.contains(&index) && !steps.contains_key(&index) {
             continue;
         }
         let step = steps.get(&index);
@@ -752,9 +853,6 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
             .map(|(a, b)| a + b)
             .filter(|v| *v > 0.0);
         let key = step.map_or_else(|| format!("g:{index}"), |(step, _)| format!("s:{step}"));
-        if step.is_some() {
-            result.completed_generations.insert(index);
-        }
         let base = response.model.trim();
         let tier = std::str::from_utf8(&response.model_id)
             .ok()
@@ -785,6 +883,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
             },
         );
     }
+    result.completed_steps = steps.into_iter().map(|(index, (step, _))| (index, step)).collect();
     let has_project: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='trajectory_metadata_blob')", [], |row| row.get(0))?;
     if has_project {
         let mut projects = BTreeSet::new();

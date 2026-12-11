@@ -1,14 +1,18 @@
 // Log formats and deduplication adapted from nanvon/cc-bar (MIT).
 // Copyright (c) 2026 nanvon. See Resources/ThirdPartyNotices/cc-bar-LICENSE.txt.
-use crate::{parse_timestamp, project::main_project_path, write_json_atomic, SWIFT_EPOCH_OFFSET};
-use serde::{de::{MapAccess, Visitor}, ser::SerializeMap, Deserialize, Deserializer, Serialize, Serializer};
+use crate::{
+    parse_timestamp, project::main_project_path,
+    usage_db::{db_error, get_record, put_record},
+    ModelPricing,
+};
+use rusqlite::{params, Connection};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::Arc,
     time::SystemTime,
 };
 
@@ -89,14 +93,13 @@ impl UsageRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageScan {
-    pub records: Arc<Vec<Arc<UsageRecord>>>,
+    pub changed: bool,
     #[serde(default)]
     pub codex_thread_parents: BTreeMap<String, String>,
     #[serde(default)]
     pub local_codex_threads: BTreeSet<String>,
     pub project_roots: BTreeMap<String, String>,
     pub warnings: Vec<String>,
-    pub history_error: Option<String>,
     pub file_count: usize,
 }
 
@@ -108,132 +111,104 @@ pub struct AntigravityImportResult {
     pub warnings: Vec<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UsageHistory {
-    version: u32,
-    records: HistoryRecords,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    codex_fork_replays: BTreeMap<String, Vec<f64>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    antigravity_import_times: BTreeMap<String, SystemTime>,
-    #[serde(default)]
-    project_roots: BTreeMap<String, String>,
-    // 未接入服务的旧记录及其他元数据保持原值，不参与展示。
-    #[serde(flatten)]
-    extra: BTreeMap<String, Value>,
-}
+type Prices = BTreeMap<String, ModelPricing>;
 
-#[derive(Clone, Default)]
-struct HistoryRecords {
-    supported: BTreeMap<String, Arc<UsageRecord>>,
-    other: BTreeMap<String, Value>,
-}
-
-impl<'de> Deserialize<'de> for HistoryRecords {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct RecordsVisitor;
-        impl<'de> Visitor<'de> for RecordsVisitor {
-            type Value = HistoryRecords;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a map of usage records")
-            }
-
-            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let mut records = HistoryRecords::default();
-                while let Some((id, value)) = map.next_entry::<String, Value>()? {
-                    let service = value.get("service").and_then(Value::as_str);
-                    if service == Some("codex") || (service == Some("antigravity") && id.starts_with("antigravity:v2:")) {
-                        let mut record: UsageRecord = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
-                        record.date += SWIFT_EPOCH_OFFSET;
-                        records.supported.insert(id, Arc::new(record));
-                    } else {
-                        records.other.insert(id, value);
-                    }
-                }
-                Ok(records)
-            }
-        }
-        deserializer.deserialize_map(RecordsVisitor)
-    }
-}
-
-impl Serialize for HistoryRecords {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.supported.len() + self.other.len()))?;
-        for (id, record) in &self.supported {
-            let mut value = serde_json::to_value(record).map_err(serde::ser::Error::custom)?;
-            value["date"] = Value::from(record.date - SWIFT_EPOCH_OFFSET);
-            map.serialize_entry(id, &value)?;
-        }
-        for (id, value) in &self.other {
-            map.serialize_entry(id, value)?;
-        }
-        map.end()
-    }
-}
-
-impl Default for UsageHistory {
-    fn default() -> Self {
-        Self {
-            version: 1,
-            records: HistoryRecords::default(),
-            codex_fork_replays: BTreeMap::new(),
-            antigravity_import_times: BTreeMap::new(),
-            project_roots: BTreeMap::new(),
-            extra: BTreeMap::new(),
+pub(super) fn load_sources<T: DeserializeOwned>(
+    db: &Connection,
+    service: &str,
+) -> rusqlite::Result<BTreeMap<String, T>> {
+    let mut statement = db.prepare_cached("SELECT path, state FROM scan_sources WHERE service=?1")?;
+    let mut rows = statement.query([service])?;
+    let mut sources = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        // 断点可由源日志重建。解析上下文升级后，无法复用的文件从头扫描。
+        if let Ok(state) = serde_json::from_str(row.get_ref(1)?.as_str()?) {
+            sources.insert(row.get(0)?, state);
         }
     }
+    Ok(sources)
 }
 
-impl UsageHistory {
-    fn load(path: &Path) -> Result<Self, String> {
-        let file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(_) => return Err("已保存历史无法读取，原文件已保留；当前仅显示现存日志。".into()),
-        };
-        let history: Self = serde_json::from_reader(BufReader::new(file))
-            .map_err(|_| "已保存历史无法读取，原文件已保留；当前仅显示现存日志。")?;
-        if history.version != 1 {
-            return Err("历史版本暂不兼容，原文件已保留；当前仅显示现存日志。".into());
-        }
-        if history.records.supported.values().any(|record| !record.tokens.valid_history()) {
-            return Err("已保存历史包含无效用量，原文件已保留。".into());
-        }
-        Ok(history)
+pub(super) fn encode_state(state: &impl Serialize) -> rusqlite::Result<String> {
+    serde_json::to_string(state).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+pub(super) fn save_source(db: &Connection, service: &str, path: &str, json: &str) -> rusqlite::Result<()> {
+    db.prepare_cached("INSERT OR REPLACE INTO scan_sources(service,path,state) VALUES(?1,?2,?3)")?
+        .execute([service, path, json])?;
+    Ok(())
+}
+
+pub(super) fn remove_sources<'a>(
+    db: &mut Connection,
+    service: &str,
+    paths: impl ExactSizeIterator<Item = &'a String>,
+) -> rusqlite::Result<()> {
+    if paths.len() == 0 {
+        return Ok(());
     }
+    let tx = db.transaction()?;
+    for path in paths {
+        tx.prepare_cached("DELETE FROM scan_sources WHERE service=?1 AND path=?2")?
+            .execute([service, path])?;
+    }
+    tx.commit()
 }
 
 struct CodexLogRecord {
-    usage: Arc<UsageRecord>,
+    usage: UsageRecord,
     model_from_event: bool,
     request: Option<(String, Option<String>)>,
 }
 
-struct CachedFile {
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Stamp {
     size: u64,
-    modified: SystemTime,
+    pub(super) modified: SystemTime,
     identifier: Option<file_id::FileId>,
-    records: Vec<CodexLogRecord>,
+}
+
+impl Stamp {
+    pub(super) fn read(path: &Path) -> io::Result<Self> {
+        let metadata = fs::metadata(path)?;
+        if !metadata.is_file() {
+            return Err(io::Error::other("not regular file"));
+        }
+        Ok(Self {
+            size: metadata.len(),
+            modified: metadata.modified()?,
+            identifier: file_id::get_file_id(path).ok(),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileState {
+    stamp: Stamp,
     invalid_lines: usize,
-    complete_through: Option<f64>,
     continuation: Option<(String, String)>,
     thread_parent: Option<(String, String)>,
     offset: u64,
-    complete_record_count: usize,
     complete_invalid_lines: usize,
     context: ParseContext,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fork_inputs: Vec<(PathBuf, Stamp)>,
 }
 
-#[derive(Clone)]
+struct ParsedFile {
+    state: FileState,
+    complete_through: Option<f64>,
+    records: Vec<CodexLogRecord>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct ParseContext {
     session: String,
     local_thread: Option<String>,
     continuation: Option<(String, String)>,
     thread_parent: Option<(String, String)>,
-    legacy_fork: Option<(String, f64)>,
+    legacy_fork: Option<(String, u64)>,
+    #[serde(with = "clock_bits")]
     latest_event: Option<f64>,
     emitter: String,
     project: String,
@@ -246,153 +221,115 @@ struct ParseContext {
     line_number: usize,
 }
 
+#[derive(Default)]
+struct CodexBatch {
+    records: Vec<CodexLogRecord>,
+    cursors: Vec<(String, String)>,
+}
+
+impl CodexBatch {
+    fn commit(&mut self, db: &mut Connection, prices: &Prices) -> rusqlite::Result<bool> {
+        if self.cursors.is_empty() {
+            return Ok(false);
+        }
+        let tx = db.transaction()?;
+        let mut changed = false;
+        for record in self.records.drain(..) {
+            changed |= merge_record(&tx, prices, record)?;
+        }
+        for (path, state) in self.cursors.drain(..) {
+            save_source(&tx, "codex", &path, &state)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+}
+
 pub struct LocalUsageReader {
     codex_home: PathBuf,
-    history_path: PathBuf,
-    cache: HashMap<PathBuf, CachedFile>,
-    history: UsageHistory,
-    ordered: Arc<Vec<Arc<UsageRecord>>>,
-    history_dirty: bool,
-    history_loaded: bool,
     antigravity: crate::antigravity_usage::AntigravityUsageReader,
+    changed: bool,
 }
 
 impl LocalUsageReader {
-    pub fn new(codex_home: PathBuf, gemini_home: PathBuf, history_path: PathBuf) -> Self {
-        Self::with_t3_home(codex_home, gemini_home, history_path, None)
-    }
-
-    pub fn with_t3_home(
-        codex_home: PathBuf,
-        gemini_home: PathBuf,
-        history_path: PathBuf,
-        t3_home: Option<PathBuf>,
-    ) -> Self {
+    pub fn with_t3_home(codex_home: PathBuf, gemini_home: PathBuf, t3_home: Option<PathBuf>) -> Self {
         Self {
             codex_home,
-            history_path,
-            cache: HashMap::new(),
-            history: UsageHistory::default(),
-            ordered: Arc::default(),
-            history_dirty: false,
-            history_loaded: false,
             antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home, t3_home),
+            changed: false,
         }
     }
-    pub fn clear_history(&mut self, service: &str) -> Result<(), String> {
-        if !["codex", "antigravity"].contains(&service) {
-            return Err("请选择要清除历史的服务。".into());
-        }
-        let mut history = UsageHistory::load(&self.history_path)?;
-        if service == "codex" {
-            history.codex_fork_replays.clear();
-            if self.history_loaded {
-                history.antigravity_import_times.clone_from(&self.history.antigravity_import_times);
+
+    pub fn clear_history(&mut self, db: &mut Connection, service: &str) -> Result<(), String> {
+        let clear_state = match service {
+            "codex" => "DELETE FROM codex_fork_replays",
+            "antigravity" => {
+                "DELETE FROM antigravity_import_times;
+                 DELETE FROM legacy_metadata WHERE key='antigravityModified'"
             }
-        } else {
-            history.antigravity_import_times.clear();
-            if self.history_loaded {
-                history.codex_fork_replays.clone_from(&self.history.codex_fork_replays);
-            }
-        }
-        history.records.supported.retain(|_, record| record.service != service);
-        history.records.other
-            .retain(|_, value| value.get("service").and_then(Value::as_str) != Some(service));
-        // Include the other service's in-memory observations in the same atomic write.
-        for (id, record) in &self.history.records.supported {
-            if record.service != service {
-                history.records.supported.insert(id.clone(), record.clone());
-            }
-        }
-        let projects: BTreeSet<_> = history.records.other.values()
-            .filter_map(|value| value.get("project").and_then(Value::as_str))
-            .chain(history.records.supported.values().map(|record| record.project.as_str()))
-            .collect();
-        history
-            .project_roots
-            .retain(|project, _| projects.contains(project.as_str()));
-        if history.records.supported.is_empty() && history.records.other.is_empty() {
-            match fs::remove_file(&self.history_path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => return Err("无法清除已保存历史。".into()),
-            }
-            history = UsageHistory::default();
-        } else {
-            write_json_atomic(&self.history_path, &history)?;
-        }
-        self.history_dirty = false;
-        self.history = history;
-        self.ordered = Arc::default();
-        self.history_loaded = true;
-        if service == "codex" { self.cache.clear(); }
-        else { self.antigravity.clear_cache(); }
+            _ => return Err("请选择要清除历史的服务。".into()),
+        };
+        let tx = db.transaction().map_err(db_error)?;
+        let deleted = tx
+            .execute("DELETE FROM usage_records WHERE service=?1", [service])
+            .map_err(db_error)?;
+        tx.execute("DELETE FROM legacy_records WHERE service=?1", [service])
+            .map_err(db_error)?;
+        tx.execute("DELETE FROM scan_sources WHERE service=?1", [service])
+            .map_err(db_error)?;
+        tx.execute_batch(clear_state).map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM project_roots WHERE project NOT IN (
+                SELECT project FROM usage_records UNION SELECT project FROM legacy_records WHERE project IS NOT NULL
+            )", [],
+        ).map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        self.changed |= deleted != 0;
         Ok(())
     }
 
-    pub fn import_antigravity(&mut self, root: &Path) -> Result<AntigravityImportResult, String> {
-        if !self.history_loaded {
-            self.history = UsageHistory::load(&self.history_path)?;
-            self.history_loaded = true;
+    pub fn invalidate_service(&mut self, db: &mut Connection, service: &str) -> Result<(), String> {
+        if !matches!(service, "codex" | "antigravity") {
+            return Err("请选择要重新扫描的服务。".into());
         }
-        let scan = crate::antigravity_usage::AntigravityUsageReader::read_instance(root)?;
-        let mut result = AntigravityImportResult { warnings: scan.warnings, ..Default::default() };
-        if scan.records.is_empty() {
-            return Ok(result);
-        }
-        let mut known = self.antigravity.known_sessions()?;
-        known.extend(self.history.records.supported.values()
-            .filter(|record| record.service == "antigravity").map(|record| record.session.clone()));
-        let mut imported = scan.source_times;
-        imported.retain(|session, _| {
-            if known.contains(session) {
-                result.skipped_sessions.push(session.clone());
-                return false;
-            }
-            if scan.ambiguous_sessions.contains(session) {
-                result.warnings.push(format!(
-                    "Antigravity：会话 {session} 的生成索引与步骤无法对应，已跳过整个会话。"
-                ));
-                return false;
-            }
-            true
-        });
-        if imported.is_empty() {
-            return Ok(result);
-        }
-        let mut history = self.history.clone();
-        for record in scan.records.into_iter().filter(|record| imported.contains_key(&record.session)) {
-            history.records.supported.insert(record.id.clone(), record);
-            result.imported_records += 1;
-        }
-        history.antigravity_import_times.extend(imported);
-        write_json_atomic(&self.history_path, &history)?;
-        self.history = history;
-        self.history_dirty = false;
-        Ok(result)
+        db.execute("DELETE FROM scan_sources WHERE service=?1", [service])
+            .map_err(db_error)?;
+        Ok(())
     }
-    pub fn scan(&mut self, rescan: bool) -> UsageScan {
+
+    pub fn import_antigravity(
+        &mut self,
+        db: &mut Connection,
+        prices: &Prices,
+        root: &Path,
+    ) -> Result<AntigravityImportResult, String> {
+        let imported = self.antigravity.import(db, prices, root)?;
+        self.changed |= imported.imported_records != 0;
+        Ok(imported)
+    }
+
+    pub fn scan(&mut self, db: &mut Connection, prices: &Prices, rescan: bool) -> Result<UsageScan, String> {
         if rescan {
-            self.cache.clear();
+            db.execute("DELETE FROM scan_sources", []).map_err(db_error)?;
         }
         let mut result = UsageScan::default();
-        let reload = !self.history_loaded;
-        if reload {
-            match UsageHistory::load(&self.history_path) {
-                Ok(history) => {
-                    self.history = history;
-                    self.history_loaded = true;
-                    self.history_dirty = false;
-                }
-                Err(error) => {
-                    result.history_error = Some(error);
-                    self.history.records.supported.clear();
-                }
-            }
-        }
-        let mut records = std::mem::take(&mut self.history.records.supported);
-        let mut records_changed = false;
-        let mut codex_changed = reload || rescan;
+        let scan = self
+            .scan_codex(db, prices, &mut result)
+            .and_then(|_| self.antigravity.scan(db, prices, &mut result))
+            .and_then(|_| update_projects(db, &mut result));
+        // 前面批次可能已经提交，重试成功时仍要通知界面。
+        self.changed |= result.changed;
+        scan.map_err(db_error)?;
+        result.changed = std::mem::take(&mut self.changed);
+        Ok(result)
+    }
+
+    fn scan_codex(
+        &self,
+        db: &mut Connection,
+        prices: &Prices,
+        result: &mut UsageScan,
+    ) -> rusqlite::Result<()> {
         let mut files = Vec::new();
         let mut failures = 0;
         for name in ["sessions", "archived_sessions"] {
@@ -403,126 +340,126 @@ impl LocalUsageReader {
                 Err(_) => failures += 1,
             }
         }
-        // 父会话优先，fork 重放不把已发生用量挪到未来。
         files.sort_by(|a, b| a.file_name().cmp(&b.file_name()).then_with(|| a.cmp(b)));
-        let alive: BTreeSet<_> = files.iter().collect();
-        let mut invalid = 0;
-        let mut continuations = BTreeMap::new();
         let sessions = self.codex_home.join("sessions");
-        for file in &files {
-            match self.read_file(file, &records) {
-                Ok(saved) => {
-                    if let Some(saved) = saved {
-                        codex_changed = true;
-                        self.cache.insert(file.clone(), saved);
-                    }
-                    if file.starts_with(&sessions) {
-                        if let Some(thread) = &self.cache[file].context.local_thread {
-                            result.local_codex_threads.insert(thread.clone());
+        let mut previous = load_sources::<FileState>(db, "codex")?;
+        let mut sources = BTreeMap::<String, Vec<(PathBuf, FileState)>>::new();
+        let mut changed_sessions = BTreeSet::new();
+        let mut unreadable = BTreeSet::new();
+        let mut continuations = BTreeMap::new();
+        let mut invalid = 0;
+        let mut batch = CodexBatch::default();
+        for path in files {
+            let key = path.to_string_lossy();
+            let old = previous.remove(key.as_ref());
+            let read = read_file(&path, old.as_ref(), &changed_sessions);
+            let state = match read {
+                Ok(Some(file)) => {
+                    let state = file.state;
+                    changed_sessions.insert(state.context.session.clone());
+                    if state.context.legacy_fork.is_none() {
+                        batch.records.extend(file.records);
+                        batch.cursors.push((key.into_owned(), encode_state(&state)?));
+                        // 文件和断点一起提交。空日志较多时也限制单批的断点数量。
+                        if batch.records.len() >= 1_000 || batch.cursors.len() >= 128 {
+                            result.changed |= batch.commit(db, prices)?;
                         }
                     }
                     result.file_count += 1;
+                    state
                 }
-                Err(_) => failures += 1,
+                Ok(None) => {
+                    result.file_count += 1;
+                    old.unwrap()
+                }
+                Err(_) => {
+                    failures += 1;
+                    let Some(mut state) = old else { continue };
+                    unreadable.insert(path.clone());
+                    state.context.local_thread = None;
+                    state
+                }
+            };
+            if path.starts_with(&sessions) {
+                if let Some(thread) = &state.context.local_thread {
+                    result.local_codex_threads.insert(thread.clone());
+                }
             }
-        }
-        let cached = self.cache.len();
-        self.cache.retain(|file, _| alive.contains(file));
-        codex_changed |= self.cache.len() != cached;
-        self.history_dirty |= codex_changed && update_legacy_fork_replays(
-            &self.cache, &self.codex_home.join("archived_sessions"), &mut self.history.codex_fork_replays,
-        );
-        for (id, dates) in &self.history.codex_fork_replays {
-            if records.get(id).is_some_and(|old| dates.contains(&old.date)) {
-                records.remove(id);
-                records_changed = true;
-            }
-        }
-        for saved in files.iter().filter_map(|file| self.cache.get(file)) {
-            invalid += saved.invalid_lines;
-            if let Some((segment, thread)) = &saved.continuation {
+            invalid += state.invalid_lines;
+            if let Some((segment, thread)) = &state.continuation {
                 continuations.insert(segment.clone(), thread.clone());
             }
-            if let Some((child, parent)) = &saved.thread_parent {
+            if let Some((child, parent)) = &state.thread_parent {
                 result.codex_thread_parents.insert(child.clone(), parent.clone());
             }
-            if !codex_changed { continue; }
-            for record in &saved.records {
-                let replayed = self.history.codex_fork_replays.get(&record.usage.id)
-                    .is_some_and(|dates| dates.contains(&record.usage.date));
-                if !replayed {
-                    records_changed |= merge_record(&mut records, record);
-                }
+            sources
+                .entry(state.context.session.clone())
+                .or_default()
+                .push((path, state));
+        }
+        result.changed |= batch.commit(db, prices)?;
+        remove_sources(db, "codex", previous.keys())?;
+        let archive = self.codex_home.join("archived_sessions");
+        for children in sources.values() {
+            let parents: BTreeSet<_> = children
+                .iter()
+                .filter_map(|(_, state)| state.context.legacy_fork.as_ref().map(|(id, _)| id))
+                .collect();
+            if parents.is_empty() {
+                continue;
             }
-        }
-        if codex_changed && !continuations.is_empty() {
-            for record in records.values_mut().filter(|record| record.service == "codex") {
-                if let Some(thread) = continuations.get(&record.session) {
-                    if record.session != *thread {
-                        Arc::make_mut(record).session.clone_from(thread);
-                        records_changed = true;
-                    }
-                }
-            }
-        }
-        let antigravity = self.antigravity.scan(rescan, &self.history.antigravity_import_times, &records);
-        for (session, modified) in antigravity.source_times {
-            if let Some(previous) = self.history.antigravity_import_times.get_mut(&session) {
-                *previous = modified;
-                self.history_dirty = true;
-            }
-        }
-        result.file_count += antigravity.file_count;
-        result.warnings.extend(antigravity.warnings);
-        for id in antigravity.replaced_ids {
-            records_changed |= records.remove(&id).is_some();
-        }
-        for mut record in antigravity.records {
-            if let Some(old) = records.get(&record.id) {
-                if Arc::ptr_eq(old, &record) { continue; }
-                crate::antigravity_usage::complete_record(&mut record, old);
-                if old == &record { continue; }
-            }
-            records.insert(record.id.clone(), record);
-            records_changed = true;
-        }
-        let mut projects = BTreeSet::new();
-        for record in records.values() {
-            projects.insert(record.project.as_str());
-        }
-        for project in projects {
-            if let Some(root) = main_project_path(project)
-                .or_else(|| self.history.project_roots.get(project).cloned())
+            let family: Vec<_> = children
+                .iter()
+                .chain(parents.into_iter().filter_map(|id| sources.get(id)).flatten())
+                .collect();
+            let inputs: Vec<_> = family
+                .iter()
+                .map(|(p, state)| (p.clone(), state.stamp.clone()))
+                .collect();
+            if children
+                .iter()
+                .all(|(_, state)| state.context.legacy_fork.is_none() || state.fork_inputs == inputs)
             {
-                result.project_roots.insert(project.to_owned(), root);
+                continue;
             }
-        }
-        self.history_dirty |= records_changed;
-        if records_changed || reload || self.ordered.len() != records.len() {
-            let mut ordered: Vec<_> = records.values().map(Arc::clone).collect();
-            ordered.sort_unstable_by(|a, b| a.date.total_cmp(&b.date).then_with(|| a.id.cmp(&b.id)));
-            if *self.ordered != ordered {
-                self.ordered = Arc::new(ordered);
-            }
-        }
-        result.records = Arc::clone(&self.ordered);
-        self.history.records.supported = records;
-        if self.history_loaded {
-            for (project, root) in &result.project_roots {
-                if self.history.project_roots.get(project) != Some(root) {
-                    self.history.project_roots.insert(project.clone(), root.clone());
-                    self.history_dirty = true;
+            let mut files = Vec::with_capacity(family.len());
+            let mut readable_children = 0;
+            for (index, (path, state)) in family.iter().enumerate() {
+                if unreadable.contains(path) {
+                    continue;
                 }
-            }
-            if self.history_dirty {
-                match write_json_atomic(&self.history_path, &self.history) {
-                    Ok(()) => self.history_dirty = false,
+                match parse_file(path, state.stamp.clone(), None) {
+                    Ok(file) => {
+                        readable_children += usize::from(index < children.len());
+                        files.push((path.as_path(), file));
+                    }
                     Err(_) => {
-                        result.history_error =
-                            Some("历史保存失败，新增用量暂仅保留在内存；下次刷新会重试。".into())
+                        unreadable.insert(path.clone());
+                        failures += 1;
                     }
                 }
             }
+            if files.len() != family.len() || files.iter().any(|(_, file)| file.state.invalid_lines > 0) {
+                // 证据不全时只沿用已确认的重放记录，保留断点供恢复后重新核对。
+                let tx = db.transaction()?;
+                for (_, child) in files.into_iter().take(readable_children) {
+                    for record in child.records {
+                        result.changed |= merge_record(&tx, prices, record)?;
+                    }
+                }
+                tx.commit()?;
+                continue;
+            }
+            result.changed |= reconcile_fork(db, prices, files, children.len(), &archive, inputs)?;
+        }
+        if !continuations.is_empty() {
+            let tx = db.transaction()?;
+            for (segment, thread) in continuations {
+                result.changed |= tx.prepare_cached(
+                    "UPDATE usage_records SET session=?1 WHERE service='codex' AND session=?2 AND session<>?1",
+                )?.execute([thread, segment])? > 0;
+            }
+            tx.commit()?;
         }
         if failures > 0 {
             result
@@ -534,44 +471,61 @@ impl LocalUsageReader {
                 .warnings
                 .push(format!("Codex：{invalid} 条记录格式无效，已跳过"));
         }
-        result
-    }
-    pub fn invalidate_service(&mut self, service: &str) -> Result<(), String> {
-        match service {
-            "codex" => self.cache.clear(),
-            "antigravity" => self.antigravity.clear_cache(),
-            _ => return Err("请选择要重新扫描的服务。".into()),
-        }
         Ok(())
     }
-    fn read_file(&mut self, path: &Path, history: &BTreeMap<String, Arc<UsageRecord>>) -> io::Result<Option<CachedFile>> {
-        let metadata = fs::metadata(path)?;
-        if !metadata.is_file() {
-            return Err(io::Error::other("not regular file"));
-        }
-        let modified = metadata.modified()?;
-        let identifier = file_id::get_file_id(path).ok();
-        let previous = self.cache.get_mut(path);
-        if previous.as_ref().is_some_and(|p| {
-            p.identifier == identifier && p.size == metadata.len() && p.modified == modified
-        }) {
-            return Ok(None);
-        }
-        let appended = path.extension().is_some_and(|ext| ext == "jsonl")
-            && identifier.is_some()
-            && previous.as_ref().is_some_and(|p| {
-                p.identifier == identifier && metadata.len() > p.size && modified >= p.modified
-            });
-        parse_file(
-            path,
-            metadata.len(),
-            modified,
-            identifier,
-            if appended { previous } else { None },
-            history,
-        )
-        .map(Some)
+}
+
+fn read_file(
+    path: &Path,
+    old: Option<&FileState>,
+    changed: &BTreeSet<String>,
+) -> io::Result<Option<ParsedFile>> {
+    let stamp = Stamp::read(path)?;
+    let previous = old.filter(|state| !changed.contains(&state.context.session));
+    if previous.is_some_and(|state| state.stamp == stamp) {
+        return Ok(None);
     }
+    let appended = previous.filter(|state| {
+        path.extension().is_some_and(|ext| ext == "jsonl")
+            && stamp.identifier.is_some()
+            && state.stamp.identifier == stamp.identifier
+            && stamp.size > state.stamp.size
+            && stamp.modified >= state.stamp.modified
+    });
+    parse_file(path, stamp, appended).map(Some)
+}
+
+fn update_projects(db: &mut Connection, result: &mut UsageScan) -> rusqlite::Result<()> {
+    let projects = db
+        .prepare(
+            "SELECT u.project, p.root FROM (SELECT DISTINCT project FROM usage_records) u
+             LEFT JOIN project_roots p ON p.project=u.project",
+        )?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut updates = Vec::new();
+    for (project, saved) in projects {
+        if let Some(root) = main_project_path(&project) {
+            if saved.as_ref() != Some(&root) {
+                updates.push((project.clone(), root.clone()));
+            }
+            result.project_roots.insert(project, root);
+        } else if let Some(root) = saved {
+            result.project_roots.insert(project, root);
+        }
+    }
+    if !updates.is_empty() {
+        let tx = db.transaction()?;
+        for (project, root) in updates {
+            tx.prepare_cached("INSERT OR REPLACE INTO project_roots(project,root) VALUES(?1,?2)")?
+                .execute([project, root])?;
+        }
+        tx.commit()?;
+        result.changed = true;
+    }
+    Ok(())
 }
 
 fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usize) {
@@ -609,83 +563,82 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usiz
     }
 }
 
-fn update_legacy_fork_replays(
-    cache: &HashMap<PathBuf, CachedFile>,
+// 只有旧版 fork 需要逐副本核对原始请求和前缀。父源或任一子副本变化时才重新核对。
+fn reconcile_fork(
+    db: &mut Connection,
+    prices: &Prices,
+    files: Vec<(&Path, ParsedFile)>,
+    child_count: usize,
     archive: &Path,
-    known: &mut BTreeMap<String, Vec<f64>>,
-) -> bool {
-    let mut parents = HashMap::<&str, Vec<(&Path, &CachedFile)>>::new();
-    for file in cache.values() {
-        if let Some((id, _)) = &file.context.legacy_fork {
-            parents.entry(id).or_default();
-        }
-    }
-    if parents.is_empty() {
-        return false;
-    }
-    for (path, file) in cache {
-        if let Some(sources) = parents.get_mut(file.context.session.as_str()) {
-            sources.push((path, file));
-        }
-    }
+    inputs: Vec<(PathBuf, Stamp)>,
+) -> rusqlite::Result<bool> {
+    let (children, parents) = files.split_at(child_count);
     let mut observations = BTreeMap::new();
-    for child in cache.values() {
-        let Some((id, fork_time)) = &child.context.legacy_fork else {
+    for (_, child) in children {
+        let Some((id, fork_time)) = &child.state.context.legacy_fork else {
             continue;
         };
-        let sources = &parents[id.as_str()];
-        // 历史汇总没有原响应 ID。父源已移除时只沿用先前确认的结果。
-        if sources.is_empty() || child.invalid_lines != 0 {
-            continue;
-        }
-        // 普通 / 压缩副本只采信每份父日志都能确认的前缀。
-        let prefix = sources
+        let prefix = parents
             .iter()
+            .filter(|(_, parent)| parent.state.context.session == *id)
             .map(|(path, parent)| {
-                replay_prefix(child, *fork_time, parent, path.starts_with(archive))
+                replay_prefix(
+                    child,
+                    f64::from_bits(*fork_time),
+                    parent,
+                    path.starts_with(archive),
+                )
             })
-            .min()
-            .unwrap_or(0);
-        let child_key = format!("codex:{}:", child.context.session);
-        for (index, r) in child.records.iter().enumerate() {
-            let row = &r.usage;
+            .min();
+        // 父源已移除时沿用先前确认的重放记录。
+        let Some(prefix) = prefix else { continue };
+        let child_key = format!("codex:{}:", child.state.context.session);
+        for (index, entry) in child.records.iter().enumerate() {
+            let row = &entry.usage;
             if row.id.starts_with(&child_key) {
-                let key = (row.id.as_str(), row.date.to_bits());
-                // 同一行在任一子文件副本中属于自身用量时保留。
-                *observations.entry(key).or_insert(true) &= index < prefix;
+                *observations.entry((&row.id, row.date.to_bits())).or_insert(true) &= index < prefix;
             }
         }
     }
+    let tx = db.transaction()?;
     let mut changed = false;
     for ((id, stamp), replayed) in observations {
         let date = f64::from_bits(stamp);
         if replayed {
-            let dates = known.entry(id.to_owned()).or_default();
-            if !dates.contains(&date) {
-                dates.push(date);
-                changed = true;
-            }
-        } else if let Some(dates) = known.get_mut(id) {
-            if let Some(index) = dates.iter().position(|value| *value == date) {
-                dates.swap_remove(index);
-                if dates.is_empty() {
-                    known.remove(id);
-                }
-                changed = true;
-            }
+            tx.prepare_cached("INSERT OR IGNORE INTO codex_fork_replays(id,date) VALUES(?1,?2)")?
+                .execute(params![id, date])?;
+            changed |= tx
+                .prepare_cached("DELETE FROM usage_records WHERE id=?1 AND date=?2")?
+                .execute(params![id, date])?
+                != 0;
+        } else {
+            tx.prepare_cached("DELETE FROM codex_fork_replays WHERE id=?1 AND date=?2")?
+                .execute(params![id, date])?;
         }
     }
-    changed
+    for (path, mut child) in files.into_iter().take(child_count) {
+        for record in child.records {
+            changed |= merge_record(&tx, prices, record)?;
+        }
+        if child.state.context.legacy_fork.is_some() {
+            child.state.fork_inputs.clone_from(&inputs);
+            save_source(
+                &tx,
+                "codex",
+                &path.to_string_lossy(),
+                &encode_state(&child.state)?,
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(changed)
 }
 
-fn replay_prefix(child: &CachedFile, fork_time: f64, parent: &CachedFile, archived: bool) -> usize {
+fn replay_prefix(child: &ParsedFile, fork_time: f64, parent: &ParsedFile, archived: bool) -> usize {
     fn signature(id: &str) -> Option<&str> {
         id.splitn(3, ':')
             .nth(2)
             .filter(|key| key.starts_with('{') || key.starts_with("usage:"))
-    }
-    if parent.invalid_lines != 0 {
-        return 0;
     }
     let matching_prefix = |allow_rewritten_time| {
         child
@@ -705,7 +658,7 @@ fn replay_prefix(child: &CachedFile, fork_time: f64, parent: &CachedFile, archiv
                     return false;
                 }
                 if let Some((response, owner)) = &entry.request {
-                    if owner.as_deref() == Some(child.context.session.as_str()) {
+                    if owner.as_deref() == Some(child.state.context.session.as_str()) {
                         return false;
                     }
                     if let Some((parent_response, parent_owner)) = &original.request {
@@ -741,42 +694,51 @@ fn replay_prefix(child: &CachedFile, fork_time: f64, parent: &CachedFile, archiv
     matching_prefix(false)
 }
 
-fn merge_record(records: &mut BTreeMap<String, Arc<UsageRecord>>, parsed: &CodexLogRecord) -> bool {
-    let record = &parsed.usage;
-    if let Some(old) = records.get_mut(&record.id) {
-        if Arc::ptr_eq(old, record) || record.date > old.date {
-            return false;
+fn merge_record(db: &Connection, prices: &Prices, parsed: CodexLogRecord) -> rusqlite::Result<bool> {
+    let record = parsed.usage;
+    if db
+        .prepare_cached("SELECT 1 FROM codex_fork_replays WHERE id=?1 AND date=?2")?
+        .exists(params![record.id, record.date])?
+    {
+        return Ok(false);
+    }
+    if let Some(mut old) = get_record(db, &record.id)? {
+        if record.date > old.date {
+            return Ok(false);
         }
         if record.date == old.date {
             if !old.tokens.same_counts(&record.tokens) {
-                return false;
+                return Ok(false);
             }
             let mut changed = false;
             if parsed.model_from_event && old.model != record.model {
-                Arc::make_mut(old).model.clone_from(&record.model);
+                old.model = record.model;
                 changed = true;
             }
             if old.estimated_duration.is_none() && record.estimated_duration.is_some() {
-                Arc::make_mut(old).estimated_duration = record.estimated_duration;
+                old.estimated_duration = record.estimated_duration;
                 changed = true;
             }
             if old.estimated_first_token.is_none() && record.estimated_first_token.is_some() {
-                Arc::make_mut(old).estimated_first_token = record.estimated_first_token;
+                old.estimated_first_token = record.estimated_first_token;
                 changed = true;
             }
             if old.service_tier_reported.is_none() && record.service_tier_reported.is_some() {
-                Arc::make_mut(old).service_tier_reported = record.service_tier_reported;
+                old.service_tier_reported = record.service_tier_reported;
                 changed = true;
             }
             if old.tokens.cache_write_reported.is_none() && record.tokens.cache_write_reported.is_some() {
-                Arc::make_mut(old).tokens.cache_write_reported = record.tokens.cache_write_reported;
+                old.tokens.cache_write_reported = record.tokens.cache_write_reported;
                 changed = true;
             }
-            return changed;
+            if changed {
+                put_record(db, &old, prices)?;
+            }
+            return Ok(changed);
         }
     }
-    records.insert(record.id.clone(), record.clone());
-    true
+    put_record(db, &record, prices)?;
+    Ok(true)
 }
 
 pub(crate) fn is_uuid(value: &str) -> bool {
@@ -792,12 +754,9 @@ pub(crate) fn is_uuid(value: &str) -> bool {
 
 fn parse_file(
     path: &Path,
-    size: u64,
-    modified: SystemTime,
-    identifier: Option<file_id::FileId>,
-    previous: Option<&mut CachedFile>,
-    history: &BTreeMap<String, Arc<UsageRecord>>,
-) -> io::Result<CachedFile> {
+    stamp: Stamp,
+    previous: Option<&FileState>,
+) -> io::Result<ParsedFile> {
     let compressed = path.extension().is_some_and(|ext| ext == "zst");
     let filename = path.file_name().unwrap_or_default().to_string_lossy();
     let filename = filename.strip_suffix(".zst").unwrap_or(&filename);
@@ -807,7 +766,7 @@ fn parse_file(
         .unwrap_or(filename);
     let valid_uuid = is_uuid(filename_id);
     let session = if valid_uuid { filename_id } else { filename }.to_owned();
-    let mut context = previous.as_ref()
+    let mut context = previous
         .map(|p| p.context.clone())
         .unwrap_or_else(|| ParseContext {
             emitter: session.clone(),
@@ -827,15 +786,15 @@ fn parse_file(
             line_number: 0,
         });
     let mut records = Vec::new();
-    let mut invalid = previous.as_ref().map_or(0, |p| p.complete_invalid_lines);
-    let mut offset = previous.as_ref().map_or(0, |p| p.offset);
+    let mut invalid = previous.map_or(0, |p| p.complete_invalid_lines);
+    let mut offset = previous.map_or(0, |p| p.offset);
     let mut file = File::open(path)?;
     let input: Box<dyn Read> = if compressed {
         // 默认读取全部拼接帧；解码器的 EOF 校验保留截断/损坏错误。
         Box::new(zstd::stream::read::Decoder::new(file)?)
     } else {
         file.seek(SeekFrom::Start(offset))?;
-        Box::new(file.take(size.saturating_sub(offset)))
+        Box::new(file.take(stamp.size.saturating_sub(offset)))
     };
     let mut reader = BufReader::with_capacity(256 * 1024, input);
     let mut line = Vec::new();
@@ -863,7 +822,6 @@ fn parse_file(
         }
     }
     let checkpoint = context.clone();
-    let complete_record_count = previous.as_ref().map_or(0, |p| p.complete_record_count) + records.len();
     let complete_invalid_lines = invalid;
     // 无换行但完整的 JSON 参与展示；续读回到末行起点恢复上下文。
     let complete_tail = pending.is_empty() || serde_json::from_slice::<Value>(&pending).is_ok();
@@ -877,31 +835,19 @@ fn parse_file(
             &mut invalid,
         );
     }
-    for parsed in &mut records {
-        if let Some(saved) = history.get(&parsed.usage.id).filter(|saved| *saved == &parsed.usage) {
-            parsed.usage = Arc::clone(saved);
-        }
-    }
-    // 读完再转移旧前缀，I/O 失败时保留上次完整的缓存和断点。
-    if let Some(previous) = previous {
-        let mut prefix = std::mem::take(&mut previous.records);
-        prefix.truncate(previous.complete_record_count);
-        prefix.append(&mut records);
-        records = prefix;
-    }
-    Ok(CachedFile {
-        size,
-        modified,
-        identifier,
-        records,
-        invalid_lines: invalid,
+    Ok(ParsedFile {
+        state: FileState {
+            stamp,
+            invalid_lines: invalid,
+            continuation: context.continuation,
+            thread_parent: context.thread_parent,
+            offset,
+            complete_invalid_lines,
+            context: checkpoint,
+            fork_inputs: Vec::new(),
+        },
         complete_through: context.latest_event.filter(|_| complete_tail),
-        continuation: context.continuation,
-        thread_parent: context.thread_parent,
-        offset,
-        complete_record_count,
-        complete_invalid_lines,
-        context: checkpoint,
+        records,
     })
 }
 
@@ -965,7 +911,7 @@ impl ParseContext {
                         .and_then(Value::as_str)
                         .filter(|parent| is_uuid(parent) && *parent != self.session)
                         .zip(date)
-                        .map(|(parent, date)| (parent.to_owned(), date));
+                        .map(|(parent, date)| (parent.to_owned(), date.to_bits()));
                 }
                 let prefix = filename
                     .get(..filename.len().saturating_sub(37))
@@ -1107,7 +1053,7 @@ impl ParseContext {
             };
             (
                 format!("usage:{response_id}"),
-                response.date,
+                f64::from_bits(response.date_bits),
                 response.tokens,
                 response.model,
                 None,
@@ -1148,7 +1094,7 @@ impl ParseContext {
             estimated_first_token: timing.and_then(|value| value.1),
         };
         records.push(CodexLogRecord {
-            usage: Arc::new(usage),
+            usage,
             model_from_event,
             request,
         });
@@ -1217,9 +1163,20 @@ fn token_counts(values: &Map<String, Value>) -> Option<UsageTokens> {
     })
 }
 
-#[derive(Clone)]
+// 断点中的时钟要和直接解析的时间逐位一致，避免跨扫描的计时阈值和重放判断漂移。
+mod clock_bits {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.map(f64::to_bits).serialize(serializer)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+        Ok(Option::<u64>::deserialize(deserializer)?.map(f64::from_bits))
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct ResponseUsage {
-    date: f64,
+    date_bits: u64,
     tokens: UsageTokens,
     response_id: Option<String>,
     owner: Option<String>,
@@ -1233,7 +1190,7 @@ impl ResponseUsage {
             payload.get("session_id").is_none_or(|session| session.as_str() == Some(*id))
         });
         Some(Self {
-            date,
+            date_bits: date.to_bits(),
             tokens: token_counts(payload.get("usage")?.as_object()?)?,
             response_id: text("response_id").map(str::to_owned),
             owner: owner.map(str::to_owned),
@@ -1244,14 +1201,20 @@ impl ResponseUsage {
 
 // Timing boundaries adapted from farion1231/cc-switch (MIT).
 // Copyright (c) 2025 Jason Young. See Resources/ThirdPartyNotices/cc-switch-LICENSE.txt.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct RequestTimer {
+    #[serde(with = "clock_bits")]
     boundary: Option<f64>,
+    #[serde(with = "clock_bits")]
     last_token_count: Option<f64>,
+    #[serde(with = "clock_bits")]
     start: Option<f64>,
+    #[serde(with = "clock_bits")]
     last_output: Option<f64>,
+    #[serde(with = "clock_bits")]
     tool_output_after_model: Option<f64>,
     usage_record: Option<ResponseUsage>,
+    #[serde(with = "clock_bits")]
     first_output: Option<f64>,
     starts_with_tool_call: bool,
 }
@@ -1288,7 +1251,7 @@ impl RequestTimer {
                     && record.cached == tokens.cached
                     && record.output == tokens.output
                 {
-                    Some(response.date)
+                    Some(f64::from_bits(response.date_bits))
                 } else if self
                     .tool_output_after_model
                     .is_some_and(|tool| date.is_none_or(|stamp| stamp - tool <= 0.1))
