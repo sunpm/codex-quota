@@ -277,6 +277,7 @@ th svg { display: inline; vertical-align: middle; }
 .quota-pace::after { content: ''; position: absolute; top: 2px; height: 16px; left: clamp(0px, var(--pace), calc(100% - 2px)); width: 2px; border-radius: inherit; background: var(--foreground); box-shadow: 0 0 0 1px var(--card); }
 .quota-pace-label { position: absolute; top: 19px; left: clamp(4em, var(--pace), calc(100% - 4em)); transform: translateX(-50%); color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-pace:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.quota-pace-tooltip { max-width: var(--reka-tooltip-content-available-width); font-variant-numeric: tabular-nums; }
 .quota-time-row { margin-top: auto; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 8px; font-variant-numeric: tabular-nums; font-size: 12px; flex-wrap: wrap; }
 .deadline-countdown { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .deadline-countdown .deadline-number { font-weight: 600; }
@@ -289,16 +290,17 @@ th svg { display: inline; vertical-align: middle; }
 .quota-chart { min-width: 0; }
 .quota-chart-heading { display: flex; align-items: center; min-height: 26px; gap: 4px 8px; flex-wrap: wrap; }
 .quota-chart-heading > :first-child { margin-right: auto; color: var(--foreground); font-weight: 550; }
-.account-line, .account-line > div, .account-line summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.account-line { justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
-.quota-windows-grid + .account-line { border-top: 1px solid var(--border); margin-top: 15px; padding-top: 12px; }
-.account-line summary { width: fit-content; cursor: pointer; border-radius: 4px; }
-.account-line summary::-webkit-details-marker { display: none; }
-.account-line strong { color: var(--foreground); font-size: 13px; }
-.account-line details[open] { width: 100%; border-top: 1px solid var(--border); padding-top: 10px; }
-.account-line details[open] summary svg:last-child { transform: rotate(180deg); }
-.account-line details[open] summary .deadline-countdown { display: none; }
-.account-line p { margin-top: 8px; }
+.quota-account { color: var(--muted); font-size: 12px; }
+.quota-windows-grid + .quota-account { border-top: 1px solid var(--border); margin-top: 15px; padding-top: 12px; }
+.quota-account strong { color: var(--foreground); font-size: 13px; }
+.account-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.account-line > div, .credit-toggle, .credit-toggle-label { display: flex; align-items: center; gap: 8px; }
+.account-line > div { flex-wrap: wrap; }
+.credit-toggle { flex-flow: row-reverse wrap; row-gap: 2px; border-radius: 4px; }
+.credit-toggle:only-child { margin-inline-start: auto; }
+.credit-toggle-label { flex: none; white-space: nowrap; }
+.credit-list { border-top: 1px solid var(--border); margin-top: 12px; }
+.credit-list p { margin-top: 8px; }
 @container (width < 770px) {
   .quota-label-row strong { font-size: 25px; }
   .quota-windows-grid { gap: 18px; }
