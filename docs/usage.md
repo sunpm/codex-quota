@@ -11,6 +11,8 @@ description: 第一次打开 Codex Quota，查看本机用量，连接额度来�
 
 界面默认跟随系统语言。需要切换时，在「设置 → 通用 → 语言」（Settings → General → Language）选择简体中文或 English，即时生效。
 
+在设置中，将鼠标悬停在选项旁的问号上，或用 Tab 键聚焦问号，即可查看说明。按 Esc 键可收起说明。
+
 ### Antigravity 额度
 
 在「设置 → 监测与通知」开启「Antigravity 额度监测」，再选择你使用的 IDE、独立桌面 App 或 CLI。首次成功读取后，「额度」页会出现对应的卡片。[选择并连接额度来源](quota/#antigravity-额度)
