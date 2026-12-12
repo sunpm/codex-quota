@@ -5,9 +5,10 @@ import { computed, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { ChevronRight } from '@lucide/vue'
+import { detailColumnLabels, detailColumnOrder, isIdentityColumn, type DetailColumnId } from '@/lib/detail-columns'
 import type { RecordOrder } from '@/lib/usage-query'
-import type { AppSnapshot, UsageRecord } from '@/types'
-import { basename, billingTierLabel, costLabel, dateText, exactMoney, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens } from '@/lib/usage'
+import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
+import { basename, billingTierLabel, dateText, exactMoney, knownTokens, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens, tokenCount } from '@/lib/usage'
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import TablePagination from './TablePagination.vue'
@@ -23,38 +24,69 @@ function openRecord(record: UsageRecord, event: MouseEvent) {
   recordButton = (event.currentTarget as HTMLTableRowElement).querySelector('.record-link')
   selectedId.value = record.id
 }
-interface Column {
-  id: string; label: string; width: number; min: number; numeric?: boolean; optional?: boolean
+interface ColumnData {
+  width: number; min: number; numeric?: boolean
   value: (record: UsageRecord) => string; title?: (record: UsageRecord) => string
   sortValue?: (record: UsageRecord) => number | null
+}
+interface Column extends ColumnData {
+  id: 'time' | DetailColumnId; label: string
+}
+function tokenColumn(kind: SessionTokenKind): ColumnData {
+  const count = (record: UsageRecord) => reportedTokenCount(record, kind)
+  return {
+    width: kind === 'output' ? 80 : 90, min: kind === 'output' ? 64 : 75, numeric: true, sortValue: count,
+    value: r => count(r) === null ? '—' : shortTokens(r.tokens[kind]),
+    title: r => count(r)?.toLocaleString(locale.value) ?? t(kind === 'cacheWrite' ? '日志未报告' : '来源未报告'),
+  }
 }
 const timeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }))
-const allColumns = computed<Column[]>(() => [
-  { id: 'time', label: t('时间'), width: 120, min: 100, sortValue: r => r.date, value: (r: UsageRecord) => timeFormat.value.format(r.date * 1000).replace(', ', ' '), title: (r: UsageRecord) => dateText(r.date, true) },
-  { id: 'model', label: t('模型'), width: 140, min: 100, value: (r: UsageRecord) => modelName(r.model) },
-  { id: 'cost', label: locale.value === 'en' ? 'Est. cost' : costLabel(), width: 105, min: 100, numeric: true, sortValue: r => r.cost === null ? null : Number(r.cost), value: (r: UsageRecord) => money(r.cost), title: (r: UsageRecord) => exactMoney(r.cost) },
-  ...(props.showIdentity ? props.state.settings.privacyMode ? [
-    { id: 'session', label: t('对话'), width: 168, min: 120, value: (r: UsageRecord) => privateSession(r.service, r.session) },
-    { id: 'project', label: t('项目'), width: 116, min: 100, value: (r: UsageRecord) => privateProject(r, props.state.usage.projectRoots) },
-  ] : [
-    { id: 'session', label: t('对话'), width: 168, min: 120, value: (r: UsageRecord) => (r.service === 'codex' ? props.state.usage.sessionTitles[r.session] : undefined) || `${basename(props.state.usage.projectRoots[r.project] ?? r.project)} · ${r.session.slice(0, 12)}`, title: (r: UsageRecord) => `${(r.service === 'codex' ? props.state.usage.sessionTitles[r.session] : undefined) || r.session}\n${r.session}` },
-    { id: 'project', label: t('项目'), width: 116, min: 100, value: (r: UsageRecord) => basename(props.state.usage.projectRoots[r.project] ?? r.project), title: (r: UsageRecord) => r.project },
-  ] : []),
-  { id: 'input', label: t('新增输入'), width: 90, min: 75, numeric: true, sortValue: r => reportedTokenCount(r, 'input'), value: (r: UsageRecord) => r.tokens.inputReported === false ? '—' : shortTokens(r.tokens.input), title: (r: UsageRecord) => r.tokens.inputReported === false ? t('来源未报告') : r.tokens.input.toLocaleString(locale.value) },
-  { id: 'output', label: t('输出'), width: 80, min: 64, numeric: true, sortValue: r => reportedTokenCount(r, 'output'), value: (r: UsageRecord) => r.tokens.outputReported === false ? '—' : shortTokens(r.tokens.output), title: (r: UsageRecord) => r.tokens.outputReported === false ? t('来源未报告') : r.tokens.output.toLocaleString(locale.value) },
-  { id: 'cached', label: t('缓存命中'), width: 90, min: 75, numeric: true, sortValue: r => reportedTokenCount(r, 'cached'), value: (r: UsageRecord) => r.tokens.cachedReported === false ? '—' : shortTokens(r.tokens.cached), title: (r: UsageRecord) => r.tokens.cachedReported === false ? t('来源未报告') : r.tokens.cached.toLocaleString(locale.value) },
-  { id: 'cacheWrite', label: t('缓存写入'), width: 90, min: 75, numeric: true, optional: true, sortValue: r => (r.tokens.cacheWriteReported || r.tokens.cacheWrite > 0) ? r.tokens.cacheWrite : null, value: (r: UsageRecord) => (r.tokens.cacheWriteReported || r.tokens.cacheWrite > 0) ? shortTokens(r.tokens.cacheWrite) : '—', title: (r: UsageRecord) => (r.tokens.cacheWriteReported || r.tokens.cacheWrite > 0) ? r.tokens.cacheWrite.toLocaleString(locale.value) : t('日志未报告') },
-  { id: 'service', label: t('服务'), width: 96, min: 90, value: (r: UsageRecord) => serviceName(r.service) },
-  { id: 'speed', label: t('速度'), width: 100, min: 85, numeric: true, optional: true, sortValue: outputSpeed, value: r => {
-    const speed = outputSpeed(r)
-    return speed === null ? '—' : `≈${speed.toFixed(1)} t/s`
-  } },
-  { id: 'firstToken', label: t('首字'), width: 80, min: 64, numeric: true, optional: true, sortValue: r => r.estimatedFirstToken ?? null, value: (r: UsageRecord) => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
-  { id: 'billingTier', label: t('计费档位'), width: 150, min: 100, optional: true, value: (r: UsageRecord) => r.service === 'antigravity' ? '—' : billingTierLabel(r) },
-])
-const columns = computed(() => allColumns.value.filter(column => !column.optional || props.state.settings.detailColumns.includes(column.id)))
+const allColumns = computed<Column[]>(() => {
+  const { privacyMode } = props.state.settings
+  const { sessionTitles, projectRoots } = props.state.usage
+  const definitions: Record<DetailColumnId, ColumnData> = {
+    model: { width: 140, min: 100, value: r => modelName(r.model) },
+    tokens: {
+      width: 94, min: 78, numeric: true, sortValue: tokenCount, value: r => shortTokens(tokenCount(r)),
+      title: r => `${knownTokens(r) ? t('总 Tokens') : t('已知用量')} · ${tokenCount(r).toLocaleString(locale.value)}`,
+    },
+    cost: { width: 105, min: 100, numeric: true, sortValue: r => r.cost === null ? null : Number(r.cost), value: r => money(r.cost), title: r => exactMoney(r.cost) },
+    input: tokenColumn('input'),
+    output: tokenColumn('output'),
+    cached: tokenColumn('cached'),
+    cacheWrite: tokenColumn('cacheWrite'),
+    speed: { width: 100, min: 85, numeric: true, sortValue: outputSpeed, value: r => {
+      const speed = outputSpeed(r)
+      return speed === null ? '—' : `≈${speed.toFixed(1)} t/s`
+    } },
+    firstToken: { width: 80, min: 64, numeric: true, sortValue: r => r.estimatedFirstToken ?? null, value: r => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
+    session: {
+      width: 168, min: 120,
+      value: privacyMode ? r => privateSession(r.service, r.session)
+        : r => (r.service === 'codex' ? sessionTitles[r.session] : undefined) || `${basename(projectRoots[r.project] ?? r.project)} · ${r.session.slice(0, 12)}`,
+      title: privacyMode ? undefined : r => `${(r.service === 'codex' ? sessionTitles[r.session] : undefined) || r.session}\n${r.session}`,
+    },
+    project: {
+      width: 116, min: 100,
+      value: privacyMode ? r => privateProject(r, projectRoots) : r => basename(projectRoots[r.project] ?? r.project),
+      title: privacyMode ? undefined : r => r.project,
+    },
+    service: { width: 96, min: 90, value: r => serviceName(r.service) },
+    billingTier: { width: 150, min: 100, value: r => r.service === 'antigravity' ? '—' : billingTierLabel(r) },
+  }
+  return [
+    { id: 'time', label: t('时间'), width: 120, min: 100, sortValue: r => r.date, value: r => timeFormat.value.format(r.date * 1000).replace(', ', ' '), title: r => dateText(r.date, true) },
+    ...detailColumnOrder.value.map(id => ({
+      id, ...definitions[id],
+      label: id === 'tokens' ? 'Tokens' : id === 'cost' && locale.value === 'en' ? 'Est. cost' : t(detailColumnLabels[id]),
+    })),
+  ]
+})
+const columns = computed(() => allColumns.value.filter(({ id }) =>
+  id === 'time' || (props.state.settings.detailColumns.includes(id) && (props.showIdentity || !isIdentityColumn(id))),
+))
 const widths = useLocalStorage<Record<string, number>>('usage.detail.widths.v1', {}, {
   serializer: {
     read(raw) {
@@ -108,9 +140,9 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
 </script>
 <template>
   <div class="record-table-content">
-    <div v-if="!showIdentity" class="detail-toolbar"><slot name="toolbar" /><div class="heading-actions"><span class="muted">{{ t('可选列') }}</span><DetailColumnsMenu :selected="state.settings.detailColumns" /></div></div>
+    <div v-if="!showIdentity" class="detail-toolbar"><slot name="toolbar" /><div class="heading-actions"><DetailColumnsMenu :selected="state.settings.detailColumns" nested /></div></div>
     <div ref="tableScroll" class="table-scroll">
-      <table class="detail-table" :style="{ width: `${tableWidth}px`, minWidth: widths.model === undefined ? '100%' : undefined }">
+      <table class="detail-table" :style="{ width: `${tableWidth}px`, minWidth: widths.time === undefined ? '100%' : undefined }">
         <colgroup>
           <col v-for="column in columns" :key="column.id" :style="{ width: column.id === 'model' && widths.model === undefined ? undefined : `${widths[column.id] ?? column.width}px` }" />
         </colgroup>

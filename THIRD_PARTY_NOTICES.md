@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | [Tauri](https://github.com/tauri-apps/tauri) 与官方插件 | 桌面窗口、托盘、通知、自启动、窗口状态、更新 | MIT OR Apache-2.0 |
 | [Vue](https://github.com/vuejs/core) | 界面与响应式状态 | MIT |
+| [VueUse](https://github.com/vueuse/vueuse) | 界面偏好、交互与拖拽组件 UseSortable | MIT |
+| [SortableJS](https://github.com/SortableJS/Sortable) | 记录表列顺序拖拽 | MIT |
 | [NumberFlow for Vue](https://github.com/barvian/number-flow) | 用量、额度与倒计时数字动画 | MIT，Copyright (c) 2024 Maxwell Barvian |
 | [@pmun/utils](https://github.com/sunpm/sunpm-utils) | 类型判断、本地日期运算、分组排序、金额尾零与草稿拷贝 | MIT |
 | [Day.js](https://github.com/iamkun/dayjs) | @pmun/utils 的日期处理依赖 | MIT |
@@ -116,7 +118,7 @@ Copyright (c) 2026 nanvon。采用 MIT License；完整声明保存在 `Resource
 
 用量明细的紧凑数字、时间、模型排版和今日指标配置参考 cc-switch `9941a6455ef9405cf9d3620057fddd283223a607` 的 `src/components/usage/format.ts`、`RequestLogTable.tsx`、`usageTable.ts` 与 `UsageDisplaySection.tsx`；请求计时边界改编自 `src-tauri/src/services/session_usage_codex.rs` 的 `RequestTimer`，并核对 [issue #7832](https://github.com/farion1231/cc-switch/issues/7832) 与 [PR #7635](https://github.com/farion1231/cc-switch/pull/7635)（2026-10-30）。保留本项目 SwiftUI、日志去重与计费实现；会话速度和首字仅显示带近似标识的估算，缓存写入保留缺失与零值区别。沿用 cc-switch 的 MIT 声明及随包许可，未引入其代理、数据库或前端依赖。
 
-用量表格分页和就地列设置参考 cc-switch `7dec90e9821d546a7df48dce7adcf5a9abf1cc5d` 的 `src/components/usage/TablePagination.tsx`、`RequestLogColumnsMenu.tsx`（2026-11-13）。本项目使用既有 Vue、VueUse 与 shadcn-vue 控件实现分页、排序与共享列偏好，沿用自己的日志和计费口径，未复制 React 组件或引入依赖。Copyright (c) 2025 Jason Young，MIT License；来源说明与许可随包保存在 `Resources/ThirdPartyNotices/usage-tables-NOTICE.txt`、`cc-switch-LICENSE.txt`。
+用量表格分页和列设置参考 cc-switch 的 [TablePagination.tsx](https://github.com/farion1231/cc-switch/blob/7dec90e9821d546a7df48dce7adcf5a9abf1cc5d/src/components/usage/TablePagination.tsx)、[RequestLogColumnsMenu.tsx](https://github.com/farion1231/cc-switch/blob/80ffe91ae0a0d3c9a61dc60fcb34fcdf2c4e0f3e/src/components/usage/RequestLogColumnsMenu.tsx) 和 [requestLogColumns.ts](https://github.com/farion1231/cc-switch/blob/80ffe91ae0a0d3c9a61dc60fcb34fcdf2c4e0f3e/src/components/usage/requestLogColumns.ts)。Copyright (c) 2025 Jason Young，MIT License。来源说明与许可随包保存在 `Resources/ThirdPartyNotices/usage-tables-NOTICE.txt`、`cc-switch-LICENSE.txt`。
 
 会话标题来源与只读查询参考 cc-switch `7dec90e9821d546a7df48dce7adcf5a9abf1cc5d` 的 `src-tauri/src/session_manager/providers/codex.rs`、`codex_state_db.rs`，并核对 [Codex 元数据膨胀问题 #29007](https://github.com/openai/codex/issues/29007)（2026-11-13）。只提取标题索引及数据库中的独立标题，不选择首条消息正文；字段组织与费用拆分参考同版本 `RequestDetailPanel.tsx`，计价仍来自本项目现有 Decimal 实现。Copyright (c) 2025 Jason Young，MIT License；随包来源见 `usage-tables-NOTICE.txt`，许可见 `cc-switch-LICENSE.txt`。rusqlite 0.41 的 MIT 许可与打包 SQLite 许可由现有脚本重新生成到依赖声明。
 

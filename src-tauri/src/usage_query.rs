@@ -266,6 +266,7 @@ impl Filter {
 impl Sort {
     fn record(self) -> &'static str {
         match self {
+            Self::Tokens => "input + output + cached + cache_write",
             Self::Cost => "cost COLLATE decimal",
             Self::Input => "CASE WHEN input_reported IS NOT 0 THEN input END",
             Self::Output => "CASE WHEN output_reported IS NOT 0 THEN output END",

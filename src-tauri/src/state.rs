@@ -68,6 +68,22 @@ pub struct Settings {
 }
 
 impl Settings {
+    const DETAIL_COLUMNS: &[(&str, bool)] = &[
+        ("model", true),
+        ("tokens", true),
+        ("cost", true),
+        ("input", true),
+        ("output", true),
+        ("cached", true),
+        ("cacheWrite", false),
+        ("speed", true),
+        ("firstToken", true),
+        ("session", true),
+        ("project", true),
+        ("service", true),
+        ("billingTier", false),
+    ];
+
     pub fn from_preferences(p: &BTreeMap<String, Value>) -> Self {
         let flag = |key: &str, default| p.get(key).and_then(Value::as_bool).unwrap_or(default);
         let threshold = |key: &str| {
@@ -141,16 +157,11 @@ impl Settings {
                 .filter(|(bit, _)| today & bit != 0)
                 .map(|(_, name)| name.into())
                 .collect(),
-            detail_columns: [
-                ("speed", true),
-                ("firstToken", true),
-                ("cacheWrite", false),
-                ("billingTier", false),
-            ]
-            .into_iter()
-            .filter(|(name, default)| flag(&format!("usage.columns.{name}"), *default))
-            .map(|(name, _)| name.into())
-            .collect(),
+            detail_columns: Self::DETAIL_COLUMNS
+                .iter()
+                .filter(|(name, default)| flag(&format!("usage.columns.{name}"), *default))
+                .map(|(name, _)| (*name).into())
+                .collect(),
         }
     }
 
@@ -181,7 +192,7 @@ impl Settings {
             .iter()
             .any(|v| !["tokens", "cost", "records", "hitRate"].contains(&v.as_str()))
             || self.detail_columns.iter().any(|v| {
-                !["speed", "firstToken", "cacheWrite", "billingTier"].contains(&v.as_str())
+                !Self::DETAIL_COLUMNS.iter().any(|(name, _)| v == name)
             })
         {
             return Err("用量显示设置无效。".into());
@@ -243,11 +254,14 @@ impl Settings {
             .map(|(bit, _)| bit)
             .sum();
         p.insert("usage.sidebarToday.v1".into(), json!(bits));
-        for key in ["speed", "firstToken", "cacheWrite", "billingTier"] {
-            p.insert(
-                format!("usage.columns.{key}"),
-                json!(self.detail_columns.iter().any(|v| v == key)),
-            );
+        for &(key, default) in Self::DETAIL_COLUMNS {
+            let visible = self.detail_columns.iter().any(|v| v == key);
+            let preference = format!("usage.columns.{key}");
+            if visible == default {
+                p.remove(&preference);
+            } else {
+                p.insert(preference, json!(visible));
+            }
         }
     }
 }
