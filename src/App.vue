@@ -10,7 +10,7 @@ import { localizePreview } from './lib/preview'
 import type { Page, SettingsSection, UsageService, UsageSummary } from './types'
 import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult, usageRevision, windowVisible } from './lib/app'
 import { availableResetCredits, countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
-import { chartReturn, quotaService, restoreChartOverview, usageService, useUsageFilters } from './lib/usage-filters'
+import { chartReturn, restoreChartOverview, selectedService, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TrayPopover from './components/TrayPopover.vue'
@@ -18,6 +18,7 @@ import UpdateResultDialog from './components/UpdateResultDialog.vue'
 import InstalledReleaseNotesDialog from './components/InstalledReleaseNotesDialog.vue'
 import NotificationGuide from './components/NotificationGuide.vue'
 import SlidingSelection from './components/SlidingSelection.vue'
+import ServiceFilter from './components/ServiceFilter.vue'
 import appIcon from '../src-tauri/icons/128x128.png'
 
 const UsagePanel = defineAsyncComponent(() => import('./components/UsagePanel.vue'))
@@ -68,7 +69,7 @@ const calendarKey = computed(() => {
 const usageDataTime = ref(startedAt)
 watch(usageRevision, () => { usageDataTime.value = snapshot.value.usage.scannedAt ?? startedAt })
 const usageClock = computed(() => {
-  const live = liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.filters.period === 'today'
+  const live = liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.dateRange.period === 'today'
   const boundary = live ? Math.floor(now.value / 60) * 60 : Number(calendarKey.value.split('|')[0])
   return { now: Math.max(usageDataTime.value, boundary), calendar: calendarKey.value }
 })
@@ -76,7 +77,7 @@ const todayResult = shallowRef<UsageSummary>()
 const todayAvailable = computed(() => snapshot.value.usage.scannedAt !== null && (!isDesktop || !!todayResult.value))
 const showToday = computed(() => !isPopover && windowVisible.value && snapshot.value.settings.todayMetrics.length > 0 && snapshot.value.usage.scannedAt !== null)
 if (isDesktop && !isPopover) {
-  watch([showToday, usageRevision, usageService, calendarKey], async ([show, , service, calendar], previous, onCleanup) => {
+  watch([showToday, usageRevision, selectedService, calendarKey], async ([show, , service, calendar], previous, onCleanup) => {
     if (service !== previous[2] || calendar !== previous[3]) todayResult.value = undefined
     if (!show) return
     let current = true
@@ -93,7 +94,7 @@ const today = computed(() => {
   const until = usageClock.value.now
   const from = startOfDay(new Date(until * 1000)).getTime() / 1000
   return summarize(snapshot.value.usage.records.filter(record =>
-    (usageService.value === 'all' || record.service === usageService.value) && record.date >= from && record.date <= until))
+    (selectedService.value === 'all' || record.service === selectedService.value) && record.date >= from && record.date <= until))
 })
 const todayItems = computed(() => [
   { key: 'tokens', label: t('Token'), value: shortTokens(today.value.tokens), title: today.value.tokens.toLocaleString(locale.value) },
@@ -143,13 +144,14 @@ function restoreScroll() {
   if (hiddenScroll) pageContent.value?.scrollTo(0, hiddenScroll)
   hiddenScroll = 0
 }
-function navigate(value: Page) {
+function navigate(value: Page, returnToChart = false) {
   settingsExpanded.value = value === 'settings'
   if (page.value === value) return
   hiddenScroll = 0
   const returningToQuota = value === 'quota' && chartReturn.value?.page === 'quota'
   if (page.value === 'quota' && value === 'details') quotaChartScroll = pageContent.value?.scrollTop ?? 0
-  if (value === 'overview' || returningToQuota) restoreChartOverview()
+  if (returnToChart) restoreChartOverview()
+  else if (value === 'overview' || returningToQuota) chartReturn.value = null
   if (value === 'quota' && !returningToQuota) {
     quotaChartScroll = 0
     void execute('refresh_quota')
@@ -189,7 +191,7 @@ onMounted(async () => {
   if (isDesktop && !isPopover) {
     menuListeners.push(await listen<Page>('navigate', event => navigate(event.payload)))
     menuListeners.push(await getCurrentWindow().listen<UsageService>('open-quota', event => {
-      quotaService.value = event.payload
+      selectedService.value = event.payload
       quotaChartScroll = 0
       navigate('quota')
       pageContent.value?.scrollTo(0, 0)
@@ -244,13 +246,14 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
           </div>
         </div>
       </nav>
-      <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(usageService)">{{ t('今日 · {service}', { service: usageService === 'all' ? t('全部') : serviceName(usageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
+      <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(selectedService)">{{ t('今日 · {service}', { service: selectedService === 'all' ? t('全部') : serviceName(selectedService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
     <main class="main-panel">
       <header class="page-header">
         <h1>{{ title }}</h1>
+        <ServiceFilter v-if="page !== 'settings'" v-model="selectedService" />
         <div id="page-tools" />
-        <Button v-if="isUsage" variant="outline" size="sm" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="refreshUsage">
-          <RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" />{{ usageRefreshLabel }}
+        <Button v-if="isUsage" variant="outline" size="sm" class="usage-refresh" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="refreshUsage">
+          <RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" /><span>{{ usageRefreshLabel }}</span>
         </Button>
       </header>
       <div v-if="!isDesktop && !isPreview" class="notice browser-notice">{{ t('浏览器无法访问本机用量。请启动桌面应用。') }} <a href="?preview">{{ t('查看离线预览') }}</a></div>

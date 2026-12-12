@@ -12,7 +12,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/componen
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { isUnknownModel, modelName } from '@/lib/usage'
-import { usageService } from '@/lib/usage-filters'
+import { selectedService } from '@/lib/usage-filters'
 
 const props = defineProps<{ open: boolean; state: AppSnapshot; target?: Pick<ModelPricing, 'service' | 'model'> }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; saved: []; restoreFocus: [] }>()
@@ -70,7 +70,7 @@ const filtered = computed(() => {
 watch(() => props.open, open => {
   search.value = ''; scope.value = 'all'; editing.value = null; error.value = null; updated.value = false; returnTarget.value = null
   if (!open) return
-  service.value = (props.target?.service ?? usageService.value) === 'antigravity' ? 'antigravity' : 'codex'
+  service.value = (props.target?.service ?? selectedService.value) === 'antigravity' ? 'antigravity' : 'codex'
   const target = props.target
   if (target) void edit(props.state.prices.find(price => price.service === target.service && price.model.toLowerCase() === target.model.toLowerCase()))
 }, { immediate: true })

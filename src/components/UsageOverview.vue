@@ -9,7 +9,7 @@ import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
 import { categoryTokens, compareSummaries, dateText, dayKey, metricShare, modelName, money, percent, serviceName, shiftDay, shortTokens, summarize, summaryAmount, summaryMoney, tokenCategories, type Summary } from '@/lib/usage'
-import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric, usageService } from '@/lib/usage-filters'
+import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric, selectedService } from '@/lib/usage-filters'
 import { cachedUsage, type OverviewData } from '@/lib/usage-query'
 import type { SessionCosts, UsageRecord, UsageSummary as SummaryTotals } from '@/types'
 import Chart from './Chart.vue'
@@ -36,7 +36,7 @@ const services = [
   { kind: 'antigravity', label: 'Antigravity', color: '#448d86' },
 ] as const
 const legend = computed(() => stackBy.value === 'service'
-  ? services.filter(service => usageService.value === 'all' || service.kind === usageService.value)
+  ? services.filter(service => selectedService.value === 'all' || service.kind === selectedService.value)
   : tokenCategories())
 
 const buckets = computed(() => {
@@ -100,7 +100,7 @@ watch(buckets, async (items, _, onCleanup) => {
   let current = true
   onCleanup(() => { current = false })
   await cachedUsage<UsageCosts>('usage_cost_buckets', {
-    service: usageService.value === 'all' ? null : usageService.value,
+    service: selectedService.value === 'all' ? null : selectedService.value,
     model: props.model === 'all' ? null : props.model,
     from: props.range.from,
     ends: items.map(item => item.to),

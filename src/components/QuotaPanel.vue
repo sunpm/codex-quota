@@ -8,14 +8,13 @@ import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AppSnapshot, ChartTimeHover, QuotaSeries } from '@/types'
 import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, nextCreditExpiry, quotaLabel, startOfDay } from '@/lib/usage'
-import { openChartRecords, quotaService } from '@/lib/usage-filters'
+import { openChartRecords, selectedService } from '@/lib/usage-filters'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
 import AnnouncementPanel from './AnnouncementPanel.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import DeadlineCountdown from './DeadlineCountdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
-import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{ state: AppSnapshot; now: number }>()
 const emit = defineEmits<{ navigate: [page: 'details'] }>()
@@ -26,10 +25,9 @@ async function refresh() {
   await execute('refresh_codex')
   refreshPending.value = false
 }
-const services = [{ id: 'codex', name: 'Codex' }, { id: 'antigravity', name: 'Antigravity' }] as const
 const period = defineModel<number>('period', { required: true })
-const showCodex = computed(() => quotaService.value === 'all' || quotaService.value === 'codex')
-const showAntigravity = computed(() => quotaService.value === 'antigravity' || (quotaService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
+const showCodex = computed(() => selectedService.value === 'all' || selectedService.value === 'codex')
+const showAntigravity = computed(() => selectedService.value === 'antigravity' || (selectedService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
 const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
 const expiry = computed(() => {
   const next = nextCreditExpiry(availableCredits.value, props.now)
@@ -126,20 +124,6 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
 
 <template>
   <div class="quota-page">
-    <Teleport defer to="#page-tools">
-      <SlidingSelection v-slot="{ highlight }" :selection="quotaService" class="segmented service-filter" role="group" :aria-label="t('服务筛选')">
-        <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="quotaService === 'all'">
-          <input v-if="!highlight" v-model="quotaService" class="sr-only" type="radio" name="quota-service" value="all" :aria-label="t('全部服务')" />{{ t('全部') }}
-        </component>
-        <component :is="highlight ? 'span' : 'label'" v-for="service in services" :key="service.id" class="segment-option service-option" :data-selected="quotaService === service.id" :title="service.name">
-          <input v-if="!highlight" v-model="quotaService" class="sr-only" type="radio" name="quota-service" :value="service.id" :aria-label="service.name" />
-          <span v-if="service.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
-          <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />
-          {{ service.name }}
-        </component>
-      </SlidingSelection>
-    </Teleport>
-
     <template v-if="showCodex">
       <div v-if="!state.settings.monitoringEnabled" class="notice">{{ t('Codex 监测已关闭，可在设置中开启。') }}</div>
       <div v-if="state.quota.error" class="notice warning" role="status">{{ quotaErrorText(state.quota.error, state.quota.retrySeconds) }}<span v-if="state.quota.lastSuccess !== null"> {{ t('上次读数已过期。') }}</span></div>
@@ -248,20 +232,20 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
     <AntigravityPanel v-if="showAntigravity" :state="state" :now="now" />
 
     <AnnouncementPanel
-      v-if="quotaService === 'all'"
+      v-if="selectedService === 'all'"
       service="all"
       :codex-feed="state.announcements"
       :antigravity-feed="state.antigravityAnnouncements"
       :now="now"
     />
     <AnnouncementPanel
-      v-else-if="quotaService === 'codex'"
+      v-else-if="selectedService === 'codex'"
       service="Codex"
       :feed="state.announcements"
       :now="now"
     />
     <AnnouncementPanel
-      v-else-if="quotaService === 'antigravity' && (state.settings.antigravityEnabled || state.antigravityAnnouncements.events.length)"
+      v-else-if="selectedService === 'antigravity' && (state.settings.antigravityEnabled || state.antigravityAnnouncements.events.length)"
       service="Antigravity"
       :feed="state.antigravityAnnouncements"
       :now="now"

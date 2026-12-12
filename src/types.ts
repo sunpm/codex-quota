@@ -21,7 +21,7 @@ export interface TraySummary {
 export interface ModelUsage { count: number; unpriced: number }
 
 export type UsageService = 'codex' | 'antigravity'
-export type QuotaService = UsageService | 'all'
+export type ServiceFilter = UsageService | 'all'
 export interface ChartTimeHover { timestamp: number; tolerance: number }
 export interface NotificationStatus {
   permission: 'system' | 'granted' | 'denied' | 'prompt'

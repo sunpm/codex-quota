@@ -4,7 +4,7 @@ import { backendText, quotaErrorText, locale, t, type LanguagePreference } from 
 import { useEventListener } from '@vueuse/core'
 import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelTop, Settings2, Table2, Wallet } from '@lucide/vue'
 import type { AppSnapshot, Settings, SettingsSection, UsageService } from '@/types'
-import { usageService } from '@/lib/usage-filters'
+import { selectedService } from '@/lib/usage-filters'
 import { privateSession } from '@/lib/privacy'
 import { dateText, serviceName } from '@/lib/usage'
 import { actionError, cancelUpdate, changeSettings, checkForUpdates, execute, isPreview, notificationGuideOpen, notificationStatus, openExternal, readNotificationStatus, requestNotificationsIfNeeded, systemCommand } from '@/lib/app'
@@ -49,7 +49,7 @@ function saveThresholds() {
 }
 const pricingOpen = ref(false)
 const clearOpen = ref(false)
-const historyService = ref<UsageService>(usageService.value === 'antigravity' ? 'antigravity' : 'codex')
+const historyService = ref<UsageService>(selectedService.value === 'antigravity' ? 'antigravity' : 'codex')
 type ImportResult = { importedRecords: number; skippedSessions: string[]; warnings: string[] }
 const importResult = ref<ImportResult | null>(null)
 const importing = ref(false)

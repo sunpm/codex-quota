@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered,
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
-import { chartReturn, openChartRecords, overviewGroupBy, parseUsageDateTime, syncOverviewToDetails, usageRanges, usageService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
+import { chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { useUsageQuery, type UsagePage, type UsageSession, type OverviewData, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
 import { isDesktop, isPreview, systemCommand, usageRevision } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
@@ -19,27 +19,24 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import UsageActivity from './UsageActivity.vue'
 import UsageOverview from './UsageOverview.vue'
+import UsageDateRangeMenu from './UsageDateRangeMenu.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{ state: AppSnapshot; page: Page; clock: { now: number; calendar: string } }>()
-const emit = defineEmits<{ navigate: [page: Page]; ready: [] }>()
-const { view, period, metric, sort, direction, model, search, start, end } = useUsageFilters(() => props.page)
+const emit = defineEmits<{ navigate: [page: Page, returnToChart?: boolean]; ready: [] }>()
+const { view, period, metric, sort, direction, model, search, customRange } = useUsageFilters(() => props.page)
 const groupBy = overviewGroupBy
-const services = [{ id: 'codex', name: 'Codex' }, { id: 'antigravity', name: 'Antigravity' }] as const
 const overview = computed(() => props.page === 'overview')
+const chartReturnLabel = computed(() => chartReturn.value?.page === 'quota' ? t('返回额度趋势') : t('返回图表'))
 const now = computed(() => props.clock.now)
 const sourceRecords = computed(() => props.state.usage.records)
 const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
 const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
-watch([() => props.page, grouping, usageService], () => { detailKey.value = null })
+watch([() => props.page, grouping, selectedService], () => { detailKey.value = null })
 watch(grouping, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
-const customRange = computed(() => {
-  const from = parseUsageDateTime(start.value), to = parseUsageDateTime(end.value)
-  return from !== null && to !== null && from < to ? { from, to } : null
-})
 const range = computed(() => {
   const today = startOfDay(new Date(now.value * 1000))
   // The charts and the native cost query share the same exclusive upper bound.
@@ -47,7 +44,6 @@ const range = computed(() => {
   if (period.value === 'all') return { from: 0, to: cutoff, days: 0 }
   if (period.value === '24h') return { from: now.value - 86400, to: now.value, days: 0 }
   if (period.value === 'custom') {
-    if (!customRange.value) return null
     return { from: customRange.value.from, to: Math.min(customRange.value.to, cutoff), days: 0 }
   }
   let from = today, to = shiftDay(today, 1)
@@ -56,24 +52,8 @@ const range = computed(() => {
   const days = Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000)
   return { from: from.getTime() / 1000, to: Math.min(to.getTime() / 1000, cutoff), days }
 })
-const rangeText = computed(() => {
-  if (!range.value || period.value === 'all') return ''
-  const start = new Date(range.value.from * 1000)
-  if (period.value === 'custom' || period.value === '24h') {
-    const end = new Date(range.value.to * 1000)
-    const precise = period.value === 'custom'
-    const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
-    if (precise && (start.getSeconds() || end.getSeconds() || start.getMilliseconds() || end.getMilliseconds())) options.second = '2-digit'
-    if (precise && (start.getMilliseconds() || end.getMilliseconds())) options.fractionalSecondDigits = 3
-    const format = new Intl.DateTimeFormat(locale.value, options)
-    return `${format.format(start)} — ${format.format(end)}`
-  }
-  const first = start.toLocaleDateString(locale.value)
-  const last = shiftDay(start, Math.max(0, range.value.days - 1)).toLocaleDateString(locale.value)
-  return first === last ? first : `${first} — ${last}`
-})
-const availableRecords = computed(() => sourceRecords.value.filter(record => (usageService.value === 'all' || record.service === usageService.value) && record.date <= now.value))
-const canQuery = computed(() => props.state.usage.scannedAt !== null && range.value !== null)
+const availableRecords = computed(() => sourceRecords.value.filter(record => (selectedService.value === 'all' || record.service === selectedService.value) && record.date <= now.value))
+const canQuery = computed(() => props.state.usage.scannedAt !== null)
 const models = computed(() => {
   const names = new Set(nativePage.value?.models)
   for (const record of availableRecords.value) names.add(record.model)
@@ -82,30 +62,29 @@ const models = computed(() => {
 })
 const inModel = (record: UsageRecord) => model.value === 'all' || record.model === model.value
 const records = computed(() => {
-  if (!range.value) return []
   const { from, to } = range.value
   return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
 })
 const total = computed(() => nativePage.value?.total ?? summarize(records.value))
 const annualRecords = computed(() => model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
 const previousRange = computed(() => {
-  if (!range.value || period.value === 'all' || range.value.to <= range.value.from) return null
-  const duration = period.value === 'custom' ? customRange.value!.to - customRange.value!.from : 86400
+  if (period.value === 'all' || range.value.to <= range.value.from) return null
+  const duration = period.value === 'custom' ? customRange.value.to - customRange.value.from : 86400
   const from = range.value.days ? shiftDay(new Date(range.value.from * 1000), -range.value.days).getTime() / 1000 : range.value.from - duration
   const to = range.value.days ? shiftDay(new Date(range.value.to * 1000), -range.value.days).getTime() / 1000 : range.value.to - duration
   return { from, to }
 })
-const byHour = computed(() => period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value !== null && customRange.value.to - customRange.value.from <= 86400)
+const byHour = computed(() => period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value.to - customRange.value.from <= 86400)
 const recordView = computed(() => props.page === 'details' && view.value === 'record')
 const { page: tablePage, pageSize } = useTablePage('usage.summary.pageSize.v1')
 const recordOrder = ref<RecordOrder>()
-const filter = computed<UsageFilter | null>(() => range.value && ({
-  service: usageService.value, model: model.value, from: range.value.from, to: range.value.to, now: now.value,
+const filter = computed<UsageFilter>(() => ({
+  service: selectedService.value, model: model.value, from: range.value.from, to: range.value.to, now: now.value,
   search: overview.value ? '' : search.value.trim().toLowerCase(),
   unknownModel: t('未知模型'), unknownProject: t('未知项目'),
 }))
 const nativePage = useUsageQuery<UsagePage>('get_usage_page', () => {
-  if (!filter.value || !canQuery.value) return null
+  if (!canQuery.value) return null
   const order = recordView.value ? recordOrder.value : {
     page: tablePage.value, pageSize: pageSize.value, sort: sort.value, descending: direction.value === 'desc',
   }
@@ -117,7 +96,7 @@ const projectRoots = computed(() => tableState.value.usage.projectRoots)
 const sessionTitles = computed(() => tableState.value.usage.sessionTitles)
 const starts = computed(() => {
   const times: number[] = []
-  if (!range.value || !overview.value) return times
+  if (!overview.value) return times
   const { from, to } = range.value
   const first = new Date(from * 1000)
   if (byHour.value) {
@@ -132,7 +111,7 @@ const starts = computed(() => {
   return times
 })
 const nativeOverview = useUsageQuery<OverviewData>('get_usage_overview', () => {
-  if (!overview.value || !filter.value || !canQuery.value) return null
+  if (!overview.value || !canQuery.value) return null
   const today = startOfDay(new Date(now.value * 1000))
   return {
     filter: filter.value, starts: starts.value,
@@ -143,8 +122,8 @@ const nativeOverview = useUsageQuery<OverviewData>('get_usage_overview', () => {
 const hasUsageResult = computed(() => canQuery.value && (!isDesktop || !!nativePage.value))
 const pending = computed(() => isDesktop && canQuery.value && (!nativePage.value || (overview.value && !nativeOverview.value)))
 watch(pending, busy => { if (!busy) emit('ready') }, { flush: 'post' })
-watch([grouping, () => props.page, period, customRange, model, usageService, search], () => { nativePage.value = undefined })
-watch([period, customRange, model, usageService, usageRevision, () => props.clock.calendar], () => {
+watch([grouping, () => props.page, period, customRange, model, selectedService, search], () => { nativePage.value = undefined })
+watch([period, customRange, model, selectedService, usageRevision, () => props.clock.calendar], () => {
   if (overview.value) {
     nativeOverview.value = undefined
     nativePage.value = undefined
@@ -191,8 +170,8 @@ const groups = computed(() => {
 const groupCount = computed(() => nativePage.value?.groupCount ?? groups.value.length)
 const pageRows = computed(() => isDesktop ? groups.value : groups.value.slice((tablePage.value - 1) * pageSize.value, tablePage.value * pageSize.value))
 watch(groupCount, count => { tablePage.value = Math.min(tablePage.value, Math.max(1, Math.ceil(count / pageSize.value))) })
-watch([() => props.page, grouping, usageService, period, model, search, start, end, sort, direction], () => { tablePage.value = 1 })
-watch([tablePage, pageSize, grouping, usageService, period, model, search, start, end, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
+watch([() => props.page, grouping, selectedService, period, model, search, customRange, sort, direction], () => { tablePage.value = 1 })
+watch([tablePage, pageSize, grouping, selectedService, period, model, search, customRange, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
 function selectSort(key: UsageSort) {
   direction.value = sort.value === key && direction.value === 'desc' ? 'asc' : 'desc'
   sort.value = key
@@ -205,7 +184,7 @@ const matchingRecords = computed(() => {
   if (!query) return records.value
   return records.value.filter(record => `${record.service === 'codex' ? sessionTitles.value[record.session] ?? '' : ''} ${record.service} ${serviceName(record.service)} ${record.session} ${record.id} ${record.project} ${projectRoots.value[record.project] ?? ''} ${record.model} ${modelName(record.model)}`.toLowerCase().includes(query))
 })
-const recordFilterKey = computed(() => JSON.stringify([usageService.value, period.value, model.value, start.value, end.value, search.value]))
+const recordFilterKey = computed(() => JSON.stringify([selectedService.value, period.value, model.value, customRange.value, search.value]))
 const summaryTotal = computed(() => {
   if (isDesktop) return total.value
   if (recordView.value) return summarize(matchingRecords.value)
@@ -230,12 +209,12 @@ const summaryRows = computed(() => pageRows.value.map(group => ({
     { metric: 'hitRate', value: group.total.hitRate },
   ],
 })))
-const session = useUsageQuery<UsageSession>('get_usage_session', () => detailKey.value && grouping.value === 'session' && filter.value
+const session = useUsageQuery<UsageSession>('get_usage_session', () => detailKey.value && grouping.value === 'session'
   ? { key: detailKey.value, filter: filter.value } : null)
-watch([detailKey, period, customRange, model, usageService, usageRevision], () => { session.value = undefined })
+watch([detailKey, period, customRange, model, selectedService, usageRevision], () => { session.value = undefined })
 const detail = computed(() => {
   const group = detailKey.value && groups.value.find(group => group.key === detailKey.value)
-  if (!group || !filter.value) return null
+  if (!group) return null
   const { name } = displayGroup(group)
   if (grouping.value !== 'session') return { name, records: group.records, state: tableState.value }
   if (!isDesktop) return { name, records: group.records, scope: records.value, state: props.state }
@@ -269,48 +248,28 @@ function openTimeRecords(from: number, to: number) {
 
 <template>
   <div class="usage-page" :aria-busy="pending" :class="{ 'table-page': page !== 'overview' }">
-    <div class="usage-filters">
-      <div class="filter-bar">
-        <SlidingSelection v-slot="{ highlight }" :selection="usageService" class="segmented service-filter" role="group" :aria-label="t('服务筛选')">
-          <component :is="highlight ? 'span' : 'label'" class="segment-option" :data-selected="usageService === 'all'"><input v-if="!highlight" v-model="usageService" class="sr-only" type="radio" name="usage-service" value="all" :aria-label="t('全部服务')" />{{ t('全部') }}</component>
-          <component :is="highlight ? 'span' : 'label'" v-for="service in services" :key="service.id" class="segment-option service-option" :data-selected="usageService === service.id" :title="service.name">
-            <input v-if="!highlight" v-model="usageService" class="sr-only" type="radio" name="usage-service" :value="service.id" :aria-label="service.name" />
-            <span v-if="service.id === 'codex'" class="service-icon codex-icon" aria-hidden="true" />
-            <img v-else class="service-icon" :src="antigravityIcon" alt="" aria-hidden="true" />
-            <span class="service-word">{{ service.name }}</span>
-          </component>
-        </SlidingSelection>
-        <SlidingSelection v-slot="{ highlight }" :selection="period" class="segmented" role="group" :aria-label="t('时间范围')">
-          <component :is="highlight ? 'span' : 'label'" v-for="item in usageRanges" :key="item.value" class="segment-option" :data-selected="period === item.value"><input v-if="!highlight" v-model="period" class="sr-only" type="radio" name="date-range" :value="item.value" />{{ t(item.label) }}</component>
-        </SlidingSelection>
-        <div class="filter-spacer" />
+    <Teleport defer to="#page-tools">
+      <div class="usage-header-tools">
+        <UsageDateRangeMenu v-model="period" v-model:custom-range="customRange" :range />
         <label class="sr-only" for="model-filter">{{ t('模型') }}</label>
-        <NativeSelect id="model-filter" :model-value="model" @change="model = ($event.target as HTMLSelectElement).value"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption v-for="item in models" :key="item" :value="item">{{ modelName(item) }}</NativeSelectOption></NativeSelect>
-      </div>
-      <template v-if="period === 'custom'">
-        <div class="date-range"><label>{{ t('开始') }} <input v-model="start" type="datetime-local" step="any" :max="end" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label><span>—</span><label>{{ t('结束') }} <input v-model="end" type="datetime-local" step="any" :min="start" required :aria-invalid="!customRange" :aria-describedby="!customRange ? 'usage-range-error' : undefined" /></label></div>
-        <p v-if="!customRange" id="usage-range-error" class="date-range-error" role="alert">{{ t('请输入完整的开始、结束时间，且结束时间须晚于开始时间。') }}</p>
-      </template>
-      <Teleport defer to="#page-tools">
-        <div class="source-line">
-          <div class="source-label">
-            <span class="scope-text" :title="state.settings.privacyMode ? rangeText : [state.usage.source, rangeText].filter(Boolean).join(' · ')">{{ t('本机日志') }}<span v-if="rangeText"> · {{ rangeText }}</span></span>
-            <TooltipProvider :delay-duration="200"><TooltipRoot>
-              <TooltipTrigger as-child><Button variant="ghost" size="icon-xs" class="source-info-trigger" :aria-label="t('统计范围说明')"><CircleHelp :size="12" /></Button></TooltipTrigger>
-              <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
-            </TooltipRoot></TooltipProvider>
-          </div>
-          <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" @click="emit('navigate', chartReturn.page)"><ChevronLeft :size="13" />{{ chartReturn.page === 'quota' ? t('返回额度趋势') : t('返回图表') }}</Button>
+        <NativeSelect id="model-filter" :model-value="model" :title="model === 'all' ? t('全部模型') : modelName(model)" @change="model = ($event.target as HTMLSelectElement).value"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption v-for="item in models" :key="item" :value="item">{{ modelName(item) }}</NativeSelectOption></NativeSelect>
+        <div class="source-label">
+          <span class="scope-text" :title="state.settings.privacyMode ? undefined : state.usage.source">{{ t('本机日志') }}</span>
+          <TooltipProvider :delay-duration="200"><TooltipRoot>
+            <TooltipTrigger as-child><Button variant="ghost" size="icon-xs" class="source-info-trigger" :aria-label="t('统计范围说明')"><CircleHelp :size="12" /></Button></TooltipTrigger>
+            <TooltipPortal><TooltipContent class="source-info-tooltip" side="bottom" align="start" :side-offset="6">{{ t('包含本机已采集历史，可能来自多个账号；不代表当前账号或其他设备的全部用量。时间按本地时区计算，包含开始、不包含结束。') }}</TooltipContent></TooltipPortal>
+          </TooltipRoot></TooltipProvider>
         </div>
-      </Teleport>
-    </div>
+        <Button v-if="page === 'details' && chartReturn" variant="ghost" size="sm" class="usage-chart-back" :title="chartReturnLabel" @click="emit('navigate', chartReturn.page, true)"><ChevronLeft :size="13" /><span>{{ chartReturnLabel }}</span></Button>
+      </div>
+    </Teleport>
     <div v-if="hasUsageResult && summaryTotal.incomplete" class="notice warning">{{ t('部分记录缺少 Token 计数，汇总仅包含已知用量。') }}</div>
     <template v-if="overview">
-      <section v-if="range && !pending && (!hasUsageResult || !total.count)" class="surface no-usage">
+      <section v-if="!pending && (!hasUsageResult || !total.count)" class="surface no-usage">
         <Database :size="22" />
         <h2>{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('此时间范围没有用量记录') }}</h2>
       </section>
-      <template v-else-if="range && total.count">
+      <template v-else-if="total.count">
         <UsageOverview v-if="!isDesktop || nativeOverview" :native="nativeOverview" :starts :records :total :previous :range :by-hour="byHour" :period :model :now :animations="state.settings.animations" @select="openTimeRecords" />
       </template>
     </template>
@@ -324,7 +283,7 @@ function openTimeRecords(from: number, to: number) {
       <div><dt>{{ t('对话数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.sessions.toLocaleString(locale) : '—' }}</dd></div>
       <div><dt>{{ t('记录数') }}</dt><dd>{{ hasUsageResult ? summaryTotal.count.toLocaleString(locale) : '—' }}</dd></div>
     </dl>
-    <section v-show="range && (!overview || (!pending && hasUsageResult && total.count))" class="surface table-surface" :class="{ 'overview-table': overview }">
+    <section v-show="!overview || (!pending && hasUsageResult && total.count)" class="surface table-surface" :class="{ 'overview-table': overview }">
       <div class="section-heading">
         <template v-if="page === 'overview'">
           <div class="summary-table-heading">
@@ -388,6 +347,6 @@ function openTimeRecords(from: number, to: number) {
       </template>
     </section>
     <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now @select="openTimeRecords" />
-    <UsageDetailDialog v-if="detail && detailKey && filter" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
+    <UsageDetailDialog v-if="detail && detailKey" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
   </div>
 </template>

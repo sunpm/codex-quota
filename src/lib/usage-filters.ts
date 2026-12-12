@@ -1,23 +1,24 @@
 import { computed, ref, watch } from 'vue'
 import { toRefs, useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
-import type { Metric, Page, QuotaService, UsageService } from '@/types'
+import type { Metric, Page, ServiceFilter } from '@/types'
 import type { SortDirection } from './table'
 import { dateTimeKey, shiftDay, startOfDay } from './usage'
 
 export const usageRanges = [{ value: 'today', label: '今天' }, { value: 'yesterday', label: '昨天' }, { value: '24h', label: '最近 24 小时' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }, { value: 'all', label: '全部' }, { value: 'custom', label: '自定义' }] as const
 
 export type UsageSort = Metric | 'last' | 'count' | 'hitRate'
+interface UsageDateRange {
+  period: typeof usageRanges[number]['value']
+  customRange: { from: number; to: number }
+}
 interface UsageFilters {
   view: 'record' | 'session' | 'project'
-  period: typeof usageRanges[number]['value']
   metric: Metric
   sort: UsageSort
   direction: SortDirection
   model: string
   search: string
-  start: string
-  end: string
 }
 type DetailPreferences = Pick<UsageFilters, 'view' | 'metric' | 'sort' | 'direction'>
 
@@ -39,19 +40,13 @@ function readDetailPreferences(raw: string, defaults: DetailPreferences): Detail
   }
 }
 
-function defaultFilters(): UsageFilters {
-  const today = startOfDay(new Date())
-  return { view: 'session', period: 'today', metric: 'tokens', sort: 'tokens', direction: 'desc', model: 'all', search: '', start: dateTimeKey(shiftDay(today, -6)), end: dateTimeKey(shiftDay(today, 1)) }
-}
-
-const initialDefaults = defaultFilters()
-const defaultPreferences: DetailPreferences = {
-  view: initialDefaults.view,
-  metric: initialDefaults.metric,
-  sort: initialDefaults.sort,
-  direction: initialDefaults.direction,
-}
-// 仅持久化明细的视图和排序偏好，日期范围和筛选条件在每次启动时重置。
+const today = startOfDay(new Date())
+const dateRange = ref<UsageDateRange>({
+  period: 'today',
+  customRange: { from: shiftDay(today, -6).getTime() / 1000, to: shiftDay(today, 1).getTime() / 1000 },
+})
+const defaultPreferences: DetailPreferences = { view: 'session', metric: 'tokens', sort: 'tokens', direction: 'desc' }
+const initialDefaults: UsageFilters = { ...defaultPreferences, model: 'all', search: '' }
 const detailPreferences = useLocalStorage('usage.filters.sessions.v1', { ...defaultPreferences }, {
   writeDefaults: false,
   serializer: { read: (raw: string) => readDetailPreferences(raw, defaultPreferences), write: JSON.stringify },
@@ -61,15 +56,19 @@ watch([() => details.value.view, () => details.value.metric, () => details.value
   detailPreferences.value = { view, metric, sort, direction }
 })
 const overview = ref<UsageFilters>({ ...initialDefaults })
-type ServiceFilter = UsageService | 'all'
-export const usageService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
-  serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },
+function readServiceFilter(value: string): ServiceFilter {
+  return value === 'codex' || value === 'antigravity' ? value : 'all'
+}
+export const selectedService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
+  serializer: { read: readServiceFilter, write: value => value },
 })
-export const quotaService = useLocalStorage<QuotaService>('quota.service.v1', 'all', {
-  serializer: { read: value => value === 'codex' || value === 'antigravity' ? value : 'all', write: value => value },
-})
-// Apply the service reset before restoring the saved chart model.
-watch(usageService, () => { details.value.model = 'all'; overview.value.model = 'all' }, { flush: 'sync' })
+// 旧版默认打开额度页，两边各选了具体服务时沿用额度页的选择。
+const legacyQuotaService = localStorage.getItem('quota.service.v1')
+if (legacyQuotaService !== null) {
+  const service = readServiceFilter(legacyQuotaService)
+  if (service !== 'all') selectedService.value = service
+  localStorage.removeItem('quota.service.v1')
+}
 export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
 export const overviewTrendGroup = ref<'service' | 'category'>('service')
 export const overviewHitRate = ref(true)
@@ -77,8 +76,14 @@ export const overviewTrendMetric = ref<Metric>('tokens')
 export const chartReturn = ref<{
   page: 'overview' | 'quota'
   service: ServiceFilter
+  dateRange: UsageDateRange
   filters: UsageFilters
 } | null>(null)
+
+watch(selectedService, () => {
+  details.value.model = 'all'
+  overview.value.model = 'all'
+}, { flush: 'sync' })
 
 export function syncOverviewToDetails(view: UsageFilters['view'] = 'session') {
   chartReturn.value = null
@@ -86,19 +91,18 @@ export function syncOverviewToDetails(view: UsageFilters['view'] = 'session') {
 }
 
 export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' = 'overview') {
-  chartReturn.value = { page: source, service: usageService.value, filters: { ...overview.value } }
-  if (source === 'quota') usageService.value = 'codex'
-  details.value = {
-    ...overview.value,
-    view: 'record', period: 'custom', model: source === 'overview' ? overview.value.model : 'all', search: '',
-    start: dateTimeKey(new Date(from * 1000), true), end: dateTimeKey(new Date(to * 1000), true),
-  }
+  chartReturn.value = { page: source, service: selectedService.value, dateRange: dateRange.value, filters: { ...overview.value } }
+  if (source === 'quota') selectedService.value = 'codex'
+  dateRange.value = { period: 'custom', customRange: { from, to } }
+  details.value = { ...overview.value, view: 'record', model: source === 'overview' ? overview.value.model : 'all', search: '' }
 }
 
 export function restoreChartOverview() {
-  if (!chartReturn.value) return
-  usageService.value = chartReturn.value.service
-  overview.value = { ...chartReturn.value.filters }
+  const origin = chartReturn.value
+  if (!origin) return
+  selectedService.value = origin.service
+  dateRange.value = origin.dateRange
+  overview.value = origin.filters
   chartReturn.value = null
 }
 
@@ -110,5 +114,5 @@ export function useUsageFilters(page: () => Page) {
       else overview.value = value
     },
   })
-  return toRefs(current)
+  return { ...toRefs(current), ...toRefs(dateRange) }
 }
