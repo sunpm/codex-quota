@@ -11,23 +11,26 @@ const emit = defineEmits<{ select: [from: number, to: number] }>()
 const hover = ref('')
 const focus = ref('')
 const today = computed(() => startOfDay(new Date(props.now * 1000)))
-const weeks = computed(() => {
-  const first = shiftDay(today.value, -370)
-  const offset = (first.getDay() + 6) % 7
-  const byDay = groupBy(props.records.filter(row => row.date >= first.getTime() / 1000), row => dayKey(new Date(row.date * 1000)))
+const first = computed(() => shiftDay(today.value, -370))
+const days = computed(() => {
+  const byDay = groupBy(props.records.filter(row => row.date >= first.value.getTime() / 1000), row => dayKey(new Date(row.date * 1000)))
   const dates = new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'short', day: 'numeric' })
-  const days = Array.from({ length: 371 }, (_, index) => {
-    const date = shiftDay(first, index)
+  return Array.from({ length: 371 }, (_, index) => {
+    const date = shiftDay(first.value, index)
     const key = dayKey(date)
     const total = props.activity?.[index] ?? summarize(byDay[key] ?? [])
     const value = total.count ? `${total.tokens.toLocaleString(locale.value)} Tokens · ${summaryMoney(total)}` : t('无记录')
     return { key, date, tokens: total.tokens, label: `${dates.format(date)} · ${value}` }
   })
-  const peak = Math.max(1, ...days.map(day => day.tokens))
-  const count = Math.ceil((days.length + offset) / 7)
+})
+const hoverLabel = computed(() => hover.value && days.value.find(day => day.key === hover.value)?.label)
+const weeks = computed(() => {
+  const offset = (first.value.getDay() + 6) % 7
+  const peak = Math.max(1, ...days.value.map(day => day.tokens))
+  const count = Math.ceil((days.value.length + offset) / 7)
   return Array.from({ length: count }, (_, index) => {
     const start = index * 7 - offset
-    const cells = days.slice(Math.max(0, start), start + 7)
+    const cells = days.value.slice(Math.max(0, start), start + 7)
     const month = cells.find(day => day.date.getDate() === 1)
     return {
       month: month && index < count - 1 ? month.date.toLocaleDateString(locale.value, { month: 'short' }) : '',
@@ -50,7 +53,7 @@ function move(event: KeyboardEvent) {
   <section class="surface annual">
     <header>
       <h2><CalendarDays />{{ t('Token 活动') }}</h2>
-      <span>{{ hover || t('过去一年') }}</span>
+      <span>{{ hoverLabel || t('过去一年') }}</span>
       <div class="scale">{{ t('低') }}<i v-for="i in 5" :key="i" :data-level="i - 1" />{{ t('高') }}</div>
     </header>
     <div class="calendar" @mouseleave="hover = ''" @keydown="move" @focusout="hover = ''">
@@ -59,7 +62,7 @@ function move(event: KeyboardEvent) {
         <span>{{ week.month }}</span>
         <button v-for="day in week.days" :key="day.key" :data-level="day.level" :aria-label="day.label"
           :style="{ gridRow: (day.date.getDay() + 6) % 7 + 2 }" :tabindex="day.key === focusedDay ? 0 : -1"
-          @focus="focus = day.key; hover = day.label" @mouseenter="hover = day.label"
+          @focus="focus = day.key; hover = day.key" @mouseenter="hover = day.key"
           @click="emit('select', day.date.getTime() / 1000, shiftDay(day.date, 1).getTime() / 1000)" />
       </div>
     </div>
