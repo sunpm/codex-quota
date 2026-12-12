@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.39.1](https://github.com/sunpm/codex-quota/releases/tag/v0.39.1)
+
+<!-- Release notes generated using configuration in .github/release.yml at aa4014e92c53a812ac84b3386dc5b71dbb095631 -->
+
+### What's Changed
+#### 更新内容
+* fix(tray): 放大悬浮面板的每日热力图 by @sunpm in https://github.com/sunpm/codex-quota/pull/100
+* fix(usage): 修复刷新和切换筛选时的用量页白屏 by @sunpm in https://github.com/sunpm/codex-quota/pull/101
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.39.0...v0.39.1
+
 ## [0.39.0](https://github.com/sunpm/codex-quota/releases/tag/v0.39.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at 1042cf86d4776e6a4712eb67fab1e0b36ebc50d1 -->
