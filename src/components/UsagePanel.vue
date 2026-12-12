@@ -13,6 +13,7 @@ import { privateProject, privateSession } from '@/lib/privacy'
 import { compareTableNumbers, useTablePage } from '@/lib/table'
 import TablePagination from './TablePagination.vue'
 import TableSortButton from './TableSortButton.vue'
+import TableHeaderHelp from './TableHeaderHelp.vue'
 import UsageRecordTable from './UsageRecordTable.vue'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import { Button } from '@/components/ui/button'
@@ -319,7 +320,11 @@ function openTimeRecords(from: number, to: number) {
           <th class="number cost-column" :aria-sort="sortState('cost')"><TableSortButton :label="locale === 'en' ? 'Est. cost' : costColumnLabel(summaryTotal)" :active="sort === 'cost'" :direction="direction" @click="selectSort('cost')" /></th>
           <th class="number count-column" :aria-sort="sortState('count')"><TableSortButton :label="locale === 'en' ? 'Count' : t('记录数')" :active="sort === 'count'" :direction="direction" @click="selectSort('count')" /></th>
           <th v-for="shareMetric in shareMetrics" :key="shareMetric" class="number share-column">{{ shareMetric === 'tokens' ? t('Tokens 占比') : t('费用占比') }}</th>
-          <th class="number cache-column" :aria-sort="sortState('hitRate')"><TableSortButton :label="locale === 'en' ? 'Hit rate' : t('缓存命中率')" :active="sort === 'hitRate'" :direction="direction" @click="selectSort('hitRate')" /></th>
+          <th class="number cache-column" :aria-sort="sortState('hitRate')">
+            <TableHeaderHelp metric="hitRate">
+              <TableSortButton title="" :label="locale === 'en' ? 'Hit rate' : t('缓存命中率')" :active="sort === 'hitRate'" :direction="direction" @click="selectSort('hitRate')" />
+            </TableHeaderHelp>
+          </th>
           <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ state.settings.privacyMode ? t('服务') : t('目录') }}</template></th>
         </tr></thead>
         <tbody><tr v-for="group in summaryRows" :key="group.key" :class="{ chosen: detailKey === group.key }" @click="detailKey = group.key">

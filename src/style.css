@@ -233,10 +233,11 @@ th svg { display: inline; vertical-align: middle; }
 .table-sort span { overflow: hidden; text-overflow: ellipsis; }
 .table-sort:hover { color: var(--foreground); }
 .table-sort svg { flex-shrink: 0; }
+.table-help .table-sort { min-width: 0; white-space: nowrap; }
 .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-table { table-layout: fixed; min-width: 648px; }
 .usage-table.project-table .name-column { width: 165px; }
-.usage-table .cache-column { width: 104px; }
+.usage-table .cache-column { width: 124px; }
 .usage-table td.number { overflow: hidden; text-overflow: ellipsis; }
 .pricing-table .number { width: 1%; }
 .secondary-column > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -428,6 +429,7 @@ th svg { display: inline; vertical-align: middle; }
 .overview-table .table-scroll { max-height: 420px; }
 .table-surface :is(th, td) { padding: 8px 12px; }
 .table-surface th { background: color-mix(in srgb, var(--secondary) 55%, var(--card)); font-size: 11.5px; height: 33px; border-top: 1px solid var(--border); }
+.table-surface th:has(.table-help) { padding-block: 6px; }
 .table-surface td { height: 39px; }
 .table-surface .table-sort { white-space: nowrap; }
 .table-surface :is([aria-sort=ascending], [aria-sort=descending]) .table-sort { font-weight: 600; color: var(--foreground); }
@@ -489,7 +491,7 @@ th svg { display: inline; vertical-align: middle; }
   .usage-table .count-column { width: 65px; }
   .usage-table .tokens-column { width: 90px; }
   .usage-table .share-column { width: 83px; }
-  .usage-table .cache-column { width: 88px; }
+  .usage-table .cache-column { width: 104px; }
   .usage-table .cost-column { width: 91px; }
   .table-surface :is(th, td) { padding-inline: 6px; }
   .table-surface th { font-size: 11px; }
@@ -499,7 +501,7 @@ th svg { display: inline; vertical-align: middle; }
   .table-surface .table-link .service-icon { flex-basis: 14px; height: 14px; }
   .table-surface .table-sort { gap: 2px; }
   .usage-table:lang(en) .cost-column { width: 85px; }
-  .usage-table:lang(en) .cache-column { width: 78px; }
+  .usage-table:lang(en) .cache-column { width: 90px; }
   .table-surface .share-cell { padding-inline: 3px; }
   .table-surface .usage-share-value { padding-inline-end: 3px; }
 }

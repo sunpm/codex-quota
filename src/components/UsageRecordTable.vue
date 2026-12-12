@@ -5,7 +5,6 @@ import { computed, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { ChevronRight } from '@lucide/vue'
-import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { detailColumnLabels, detailColumnOrder, isIdentityColumn, type DetailColumnId } from '@/lib/detail-columns'
 import type { RecordOrder } from '@/lib/usage-query'
 import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
@@ -13,6 +12,7 @@ import { basename, billingTierLabel, dateText, exactMoney, knownTokens, modelNam
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import TablePagination from './TablePagination.vue'
+import TableHeaderHelp from './TableHeaderHelp.vue'
 import TableSortButton from './TableSortButton.vue'
 import UsageRecordDialog from './UsageRecordDialog.vue'
 
@@ -47,6 +47,7 @@ const timeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
 const allColumns = computed<Column[]>(() => {
   const { privacyMode } = props.state.settings
   const { sessionTitles, projectRoots } = props.state.usage
+  const firstTokenWidth = locale.value === 'en' ? 124 : 88
   const definitions: Record<DetailColumnId, ColumnData> = {
     model: { width: 140, min: 100, value: r => modelName(r.model) },
     tokens: {
@@ -58,11 +59,11 @@ const allColumns = computed<Column[]>(() => {
     output: tokenColumn('output'),
     cached: tokenColumn('cached'),
     cacheWrite: tokenColumn('cacheWrite'),
-    speed: { width: 100, min: 85, numeric: true, sortValue: outputSpeed, value: r => {
+    speed: { width: 100, min: locale.value === 'en' ? 100 : 88, numeric: true, sortValue: outputSpeed, value: r => {
       const speed = outputSpeed(r)
       return speed === null ? '—' : `≈${speed.toFixed(1)} t/s`
     } },
-    firstToken: { width: 80, min: 64, numeric: true, sortValue: r => r.estimatedFirstToken ?? null, value: r => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
+    firstToken: { width: firstTokenWidth, min: firstTokenWidth, numeric: true, sortValue: r => r.estimatedFirstToken ?? null, value: r => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
     session: {
       width: 168, min: 120,
       value: privacyMode ? r => privateSession(r.service, r.session)
@@ -149,17 +150,9 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
         </colgroup>
         <thead><tr>
           <th v-for="column in columns" :key="column.id" :class="{ number: column.numeric }" :aria-sort="column.sortValue ? sort === column.id ? direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined">
-            <TooltipProvider v-if="column.id === 'speed'" :delay-duration="200"><TooltipRoot>
-              <TooltipTrigger as-child>
-                <TableSortButton title="" :label="column.label" :active="sort === column.id" :direction @click="selectSort(column)" />
-              </TooltipTrigger>
-              <TooltipPortal>
-                <TooltipContent class="source-info-tooltip" side="top" :side-offset="6" :collision-padding="8">
-                  <div>{{ t('输出 Tokens ÷（总耗时 − 首字等待时间）') }}</div>
-                  <div>{{ t('无输出、计时不全或生成不足 1 秒时显示 —') }}</div>
-                </TooltipContent>
-              </TooltipPortal>
-            </TooltipRoot></TooltipProvider>
+            <TableHeaderHelp v-if="column.id === 'speed' || column.id === 'firstToken'" :metric="column.id">
+              <TableSortButton title="" :label="column.label" :active="sort === column.id" :direction @click="selectSort(column)" />
+            </TableHeaderHelp>
             <TableSortButton v-else-if="column.sortValue" :label="column.label" :active="sort === column.id" :direction @click="selectSort(column)" />
             <template v-else>{{ column.label }}</template>
             <span class="column-resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('调整{column}列宽', { column: column.label })"
