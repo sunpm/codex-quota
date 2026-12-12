@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.39.2](https://github.com/sunpm/codex-quota/releases/tag/v0.39.2)
+
+<!-- Release notes generated using configuration in .github/release.yml at 58945dd27cd63723596fdd858e50d4314dc9d502 -->
+
+### What's Changed
+#### 更新内容
+* fix(usage): 按首字后耗时估算输出速度，支持短回复 by @sunpm in https://github.com/sunpm/codex-quota/pull/102
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.39.1...v0.39.2
+
 ## [0.39.1](https://github.com/sunpm/codex-quota/releases/tag/v0.39.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at aa4014e92c53a812ac84b3386dc5b71dbb095631 -->
