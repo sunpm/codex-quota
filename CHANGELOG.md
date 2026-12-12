@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.39.0](https://github.com/sunpm/codex-quota/releases/tag/v0.39.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 1042cf86d4776e6a4712eb67fab1e0b36ebc50d1 -->
+
+### What's Changed
+#### 更新内容
+* feat(usage): 统一额度与用量的服务筛选，改进时间范围选择 by @sunpm in https://github.com/sunpm/codex-quota/pull/98
+* feat(usage): 前置用量和费用，支持自定义明细列 by @sunpm in https://github.com/sunpm/codex-quota/pull/99
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.38.1...v0.39.0
+
 ## [0.38.1](https://github.com/sunpm/codex-quota/releases/tag/v0.38.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at fae5b8ee87a9f22d7b4517d7a6cd850ec1ec896f -->
