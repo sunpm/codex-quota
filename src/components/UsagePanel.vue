@@ -315,12 +315,12 @@ function openTimeRecords(from: number, to: number) {
       <template v-else><div v-show="!pending" ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
         <thead><tr>
           <th class="name-column">{{ grouping === 'session' ? t('对话') : grouping === 'project' ? t('项目') : t('模型') }}</th>
-          <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ state.settings.privacyMode ? t('服务') : t('目录') }}</template></th>
-          <th class="number count-column" :aria-sort="sortState('count')"><TableSortButton :label="locale === 'en' ? 'Count' : t('记录数')" :active="sort === 'count'" :direction="direction" @click="selectSort('count')" /></th>
           <th class="number tokens-column" :aria-sort="sortState('tokens')"><TableSortButton label="Tokens" :active="sort === 'tokens'" :direction="direction" @click="selectSort('tokens')" /></th>
           <th class="number cost-column" :aria-sort="sortState('cost')"><TableSortButton :label="locale === 'en' ? 'Est. cost' : costColumnLabel(summaryTotal)" :active="sort === 'cost'" :direction="direction" @click="selectSort('cost')" /></th>
+          <th class="number count-column" :aria-sort="sortState('count')"><TableSortButton :label="locale === 'en' ? 'Count' : t('记录数')" :active="sort === 'count'" :direction="direction" @click="selectSort('count')" /></th>
           <th v-for="shareMetric in shareMetrics" :key="shareMetric" class="number share-column">{{ shareMetric === 'tokens' ? t('Tokens 占比') : t('费用占比') }}</th>
           <th class="number cache-column" :aria-sort="sortState('hitRate')"><TableSortButton :label="locale === 'en' ? 'Hit rate' : t('缓存命中率')" :active="sort === 'hitRate'" :direction="direction" @click="selectSort('hitRate')" /></th>
+          <th v-if="grouping !== 'model'" class="secondary-column" :class="{ 'time-column': grouping === 'session' }" :aria-sort="grouping === 'session' ? sortState('last') : undefined"><TableSortButton v-if="grouping === 'session'" :label="t('最近用量')" :active="sort === 'last'" :direction="direction" @click="selectSort('last')" /><template v-else>{{ state.settings.privacyMode ? t('服务') : t('目录') }}</template></th>
         </tr></thead>
         <tbody><tr v-for="group in summaryRows" :key="group.key" :class="{ chosen: detailKey === group.key }" @click="detailKey = group.key">
           <td>
@@ -331,16 +331,16 @@ function openTimeRecords(from: number, to: number) {
               <ChevronRight :size="13" />
             </button>
           </td>
-          <td v-if="grouping !== 'model'" class="muted secondary-column"><span :title="grouping === 'session' ? dateText(group.last, true) : group.subtitle">{{ grouping === 'session' ? dateText(group.last) : group.subtitle }}</span></td>
-          <td class="number" :title="group.total.count.toLocaleString(locale)">{{ group.total.count.toLocaleString(locale) }}</td>
           <td class="number" :title="group.total.tokens.toLocaleString(locale)">{{ group.total.tokens.toLocaleString(locale) }}</td>
           <td class="number" :title="group.total.unpriced ? `${costTooltip(group.total)} · ${pricingCoverage(group.total)}` : costTooltip(group.total)"><span :class="{ 'unpriced-text': group.total.count && !group.total.priced }">{{ summaryMoney(group.total) }}</span></td>
+          <td class="number" :title="group.total.count.toLocaleString(locale)">{{ group.total.count.toLocaleString(locale) }}</td>
           <td v-for="share in group.shares" :key="share.metric" class="number muted share-cell" :data-metric="share.metric">
             <div class="usage-share">
               <span class="usage-share-value">{{ percent(share.value) }}</span>
               <span v-if="share.value !== null" class="usage-share-track" aria-hidden="true"><span :style="{ width: `${share.value * 100}%` }" /></span>
             </div>
           </td>
+          <td v-if="grouping !== 'model'" class="muted secondary-column"><span :title="grouping === 'session' ? dateText(group.last, true) : group.subtitle">{{ grouping === 'session' ? dateText(group.last) : group.subtitle }}</span></td>
         </tr></tbody>
       </table><div v-if="!groups.length" class="empty-state">{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : search ? t('没有匹配的记录') : t('此时间范围没有用量记录') }}</div></div>
       <TablePagination v-show="!pending" v-model:page="tablePage" v-model:page-size="pageSize" :total="groupCount" />

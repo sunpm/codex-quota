@@ -1,3 +1,4 @@
+import type { DetailColumnId } from './lib/detail-columns'
 import type { Language, LanguagePreference } from './lib/i18n'
 
 export type Page = 'overview' | 'details' | 'quota' | 'settings'
@@ -51,7 +52,7 @@ export interface Settings {
   refreshInterval: number
   automaticUpdates: boolean
   todayMetrics: string[]
-  detailColumns: string[]
+  detailColumns: DetailColumnId[]
 }
 export interface UsageTokens { input: number; output: number; cached: number; cacheWrite: number; cacheWriteLong: number; cacheWriteReported?: boolean | null; inputReported?: boolean | null; outputReported?: boolean | null; cachedReported?: boolean | null }
 export interface UsageRecord {

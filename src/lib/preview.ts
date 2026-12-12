@@ -1,4 +1,5 @@
 import type { Message } from './i18n'
+import { defaultDetailColumns } from './detail-columns'
 import type { AppSnapshot, CostBreakdown, SessionCosts, TraySummary, UsageRecord, UsageService, UsageTokens } from '@/types'
 import { startOfDay, summarize } from './usage'
 import officialPrices from '../../crates/quota-core/src/official-pricing.json'
@@ -79,7 +80,7 @@ export function previewSessionCosts(records: UsageRecord[]): SessionCosts {
 }
 export function emptySnapshot(): AppSnapshot {
   return {
-    settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, privacyMode: false, hideDockOnClose: true, cmdQClosesWindow: false, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: ['speed', 'firstToken'] },
+    settings: { language: 'system', monitoringEnabled: true, antigravityEnabled: false, antigravitySource: 'cli', antigravityAnnouncementNotifications: false, antigravityShowTray: true, recoveryNotifications: true, lowQuotaNotifications: false, lowQuotaThresholds: { fiveHour: 20, weekly: 20, other: 20 }, resetCreditReminders: false, resetCreditReminderMinutes: [1440], quotaResetReminders: false, quotaResetReminderMinutes: [120], announcementNotifications: false, showTray: true, privacyMode: false, hideDockOnClose: true, cmdQClosesWindow: false, launchAtLogin: false, animations: true, refreshInterval: 60, automaticUpdates: true, todayMetrics: ['tokens'], detailColumns: [...defaultDetailColumns] },
     quota: { planType: null, windows: [], individualLimit: null, credits: null, resetCredits: null, history: {}, error: null, lastSuccess: null, refreshing: false },
     announcements: { events: [], error: null, sourceStatus: null, refreshing: false, lastSuccess: null },
     antigravity: { groups: [], error: null, lastSuccess: null, refreshing: false, requiresAction: false },
