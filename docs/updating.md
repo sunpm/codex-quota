@@ -64,7 +64,11 @@ Mac 双架构构建前用 `rustup target add aarch64-apple-darwin x86_64-apple-d
 
 本项目的 `Release` workflow 固定完整提交 SHA 调用 [tauri-release-workflows](https://github.com/sunpm/tauri-release-workflows) 的 `tauri-release.yml`。共享仓库维护平台编排、CHANGELOG 提取、完整更新清单与 Release 发布；本项目保留版本准备命令、构建脚本、产品配置、安装提示和签名密钥，Releases 与更新地址仍属于本项目。
 
-当前使用共享流程默认的三平台矩阵：Apple Silicon Mac、Intel Mac、Windows x64，均调用 `node scripts/build.mjs --target <目标>`。前端检查与 Rust 编译由统一构建入口完成，不再编译旧 Swift 应用或执行其测试。共享流程通过 `RELEASE_NOTES_FILE` 传入同一份变更说明，仅构建步骤获得调用方显式传入的签名私钥。
+三个目标并行运行 `node scripts/build.mjs --target <目标>`。两个 Mac 任务各使用一台 Apple Silicon runner（`macos-15`），分别原生编译 Apple Silicon 包、交叉编译 Intel 包。Windows x64 使用 `windows-latest`。共享流程通过 `RELEASE_NOTES_FILE` 传入同一份变更说明，仅构建步骤获得调用方显式传入的签名私钥。
+
+各目标通过 [rust-cache](https://github.com/Swatinem/rust-cache) 分别缓存 Rust 发行依赖。[GitHub 不同标签不能互读缓存](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)，因此 `main` 的 `Check` 在缓存缺失时用 `tauri build --no-bundle` 完成前端和桌面编译，成功后保存依赖。缓存命中、其他分支和 PR 都沿用前端构建与 `cargo check`。在 `main` 手动打包也可生成缓存。
+
+标签发布直接读取已有缓存，未命中时正常编译，不等待并行的 `Check`。升级共享流程时，保持两边的 Rust 工具链、缓存 action 版本、`src-tauri` 路径和 `release-<目标>` 共享键一致。
 
 共享流程升级时审阅变更，再更新 `.github/workflows/release.yml` 的完整 SHA；其内部 action 通过 `$/` 引用同一提交，不跟随共享仓库的 `main`。通用发布逻辑在共享仓库修改，不在本项目恢复重复脚本；其他项目接入参数和产物清单约定见共享仓库 README。
 
