@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 import { usePreferredDark } from '@vueuse/core'
 import { groupBy as groupRecords } from '@pmun/utils'
 import { ChartColumn, ChartLine } from '@lucide/vue'
@@ -9,9 +9,9 @@ import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
 import { categoryTokens, compareSummaries, dateText, dayKey, metricShare, modelName, money, percent, serviceName, shiftDay, shortTokens, summarize, summaryAmount, summaryMoney, tokenCategories, type Summary } from '@/lib/usage'
-import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric, selectedService } from '@/lib/usage-filters'
-import { cachedUsage, type OverviewData } from '@/lib/usage-query'
-import type { SessionCosts, UsageRecord, UsageSummary as SummaryTotals } from '@/types'
+import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric } from '@/lib/usage-filters'
+import type { OverviewData, UsageCosts } from '@/lib/usage-query'
+import type { ServiceFilter, UsageRecord, UsageSummary as SummaryTotals } from '@/types'
 import Chart from './Chart.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageSummary from './UsageSummary.vue'
@@ -19,6 +19,8 @@ import UsageSummary from './UsageSummary.vue'
 const props = defineProps<{
   records: UsageRecord[]
   native?: OverviewData
+  costs?: UsageCosts | null
+  service: ServiceFilter
   starts: number[]
   total: Summary
   previous: { from: number; to: number; total: SummaryTotals } | null
@@ -36,7 +38,7 @@ const services = [
   { kind: 'antigravity', label: 'Antigravity', color: '#448d86' },
 ] as const
 const legend = computed(() => stackBy.value === 'service'
-  ? services.filter(service => selectedService.value === 'all' || service.kind === selectedService.value)
+  ? services.filter(service => props.service === 'all' || service.kind === props.service)
   : tokenCategories())
 
 const buckets = computed(() => {
@@ -56,7 +58,7 @@ const buckets = computed(() => {
     const end = props.byHour ? start + 3600 : shiftDay(date, 1).getTime() / 1000
     return [{
       key, from: Math.max(start, props.range.from), to: Math.min(end, props.range.to),
-      previewCosts: isPreview ? previewSessionCosts(records) : undefined,
+      costs: isPreview ? previewSessionCosts(records) : props.costs?.buckets[index],
       total: bucket?.total ?? summarize(records),
       models: bucket?.models ?? (props.model === 'all' ? Object.values(groupRecords(records, record => `${record.service}:${record.model}`)).map(items => ({
         name: items[0]!.model, service: items[0]!.service, total: summarize(items),
@@ -86,37 +88,14 @@ const rankedModels = computed(() => {
     }))
 })
 
-interface UsageCosts { total: SessionCosts; buckets: SessionCosts[] }
-const costs = shallowRef<UsageCosts>()
-const costError = ref(false)
-watch(buckets, async (items, _, onCleanup) => {
-  costs.value = undefined
-  costError.value = false
-  if (!props.total.priced) return
-  if (isPreview) {
-    costs.value = { total: previewSessionCosts(props.records), buckets: items.map(item => item.previewCosts!) }
-    return
-  }
-  let current = true
-  onCleanup(() => { current = false })
-  await cachedUsage<UsageCosts>('usage_cost_buckets', {
-    service: selectedService.value === 'all' ? null : selectedService.value,
-    model: props.model === 'all' ? null : props.model,
-    from: props.range.from,
-    ends: items.map(item => item.to),
-  }).then(
-    value => { if (current) costs.value = value },
-    () => { if (current) costError.value = true },
-  )
-}, { immediate: true })
-
-const values = computed(() => buckets.value.map((bucket, index) => legend.value.map(({ kind }) => {
+const totalCosts = computed(() => isPreview && props.total.priced ? previewSessionCosts(props.records) : props.costs?.total)
+const values = computed(() => buckets.value.map(bucket => legend.value.map(({ kind }) => {
   if (kind === 'codex' || kind === 'antigravity') {
     const summary = bucket[kind]
     return trendMetric.value === 'tokens' ? summary.tokens : summaryAmount(summary)
   }
   if (trendMetric.value === 'tokens') return categoryTokens(bucket.total, kind)
-  const amount = costs.value?.buckets[index]?.[kind]
+  const amount = bucket.costs?.[kind]
   return amount == null ? null : Number(amount)
 })))
 const hasRate = computed(() => buckets.value.some(bucket => bucket.total.hitRate !== null))
@@ -222,7 +201,7 @@ function openTrendRecords(index: number) {
 </script>
 
 <template>
-  <UsageSummary :total :previous :costs="costs?.total" :cost-error="costError" />
+  <UsageSummary :total :previous :costs="totalCosts" :cost-error="costs === null" />
   <section class="surface chart-section">
     <div class="section-heading">
       <h2><ChartColumn />{{ t('用量趋势') }}</h2>
@@ -240,7 +219,7 @@ function openTrendRecords(index: number) {
       </div>
     </div>
     <div v-if="trendMetric === 'cost' && !total.priced" class="empty-state chart-empty">{{ t('此时间范围的记录尚未定价') }}</div>
-    <div v-else-if="needsCosts && !costs" class="empty-state chart-empty">{{ costError ? t('分项费用读取失败') : t('正在读取费用明细…') }}</div>
+    <div v-else-if="needsCosts && costs === null" class="empty-state chart-empty">{{ t('分项费用读取失败') }}</div>
     <template v-else>
       <div class="series-key">
         <span v-for="item in legend" :key="item.kind"><i :style="{ background: item.color }" />{{ item.label }}</span>

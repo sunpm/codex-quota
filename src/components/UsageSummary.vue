@@ -70,7 +70,6 @@ const priorText = computed(() => {
             </div>
           </dl>
         </template>
-        <span v-else-if="total.priced" class="muted">{{ t('正在读取费用明细…') }}</span>
       </div>
       <footer :title="costCardTitle(total)">
         <span>{{ t('API 等价估算') }}</span>

@@ -3,7 +3,7 @@ import { locale, t } from '@/lib/i18n'
 import { computed, ref, watch } from 'vue'
 import { refAutoReset } from '@vueuse/core'
 import { isDesktop } from '@/lib/app'
-import { useUsageQuery, type RecordOrder, type UsageFilter, type UsagePage } from '@/lib/usage-query'
+import { cachedUsage, useUsageQuery, type RecordOrder, type UsageFilter, type UsagePage } from '@/lib/usage-query'
 import { privateSession } from '@/lib/privacy'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, Copy, ExternalLink } from '@lucide/vue'
@@ -20,9 +20,9 @@ const props = defineProps<{ title: string; filter: UsageFilter; groupKey: string
 const emit = defineEmits<{ close: [] }>()
 const order = ref<RecordOrder>()
 const paged = computed(() => isDesktop && !props.sessionScope)
-const page = useUsageQuery<UsagePage>('get_usage_page', () => paged.value && order.value ? {
+const page = useUsageQuery(() => paged.value && order.value ? cachedUsage<UsagePage>('get_usage_page', {
   query: { filter: { ...props.filter, search: '' }, group: 'record', scope: { kind: props.kind, key: props.groupKey }, ...order.value },
-} : null, () => 'dialog')
+}, 'dialog') : null)
 const tableState = computed(() => page.value ? { ...props.state, usage: { ...props.state.usage, ...page.value.metadata } } : props.state)
 const total = computed(() => page.value?.total ?? summarize(props.records))
 const threadView = computed(() => {

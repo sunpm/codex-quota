@@ -1,8 +1,8 @@
 import { shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import type { AppSnapshot, UsageRecord, UsageSummary } from '@/types'
+import type { AppSnapshot, SessionCosts, UsageRecord, UsageSummary } from '@/types'
 import { actionError, isDesktop, usageRevision, windowVisible } from './app'
-import type { Summary } from './usage'
+import { shiftDay, startOfDay, type Summary } from './usage'
 
 export interface UsageFilter {
   service: string; model: string; from: number; to: number; now: number
@@ -34,6 +34,7 @@ export interface OverviewData {
   activity: UsageSummary[]
   hasHistory: boolean
 }
+export interface UsageCosts { total: SessionCosts; buckets: SessionCosts[] }
 
 // 每个页面只保留最后一次查询，包括尚未完成的请求。
 const cache = new Map<string, { key: string; request: Promise<unknown> }>()
@@ -49,14 +50,32 @@ export function cachedUsage<T>(command: string, args: Record<string, unknown>, n
   return request
 }
 
-export function useUsageQuery<T>(command: string, params: () => Record<string, unknown> | null, slot = () => command) {
+export async function queryUsageOverview(filter: UsageFilter, starts: number[], previous: { from: number; to: number } | null) {
+  const today = startOfDay(new Date(filter.now * 1000))
+  const overview = await cachedUsage<OverviewData>('get_usage_overview', {
+    filter, starts, previous: previous && [previous.from, previous.to],
+    days: Array.from({ length: 371 }, (_, index) => shiftDay(today, index - 370).getTime() / 1000),
+  })
+  // 费用和趋势共用原始时间段下标，隐藏空日期前先对齐两份结果。
+  const costs = Object.values(overview.buckets).some(bucket => bucket.total.priced)
+    ? await cachedUsage<UsageCosts>('usage_cost_buckets', {
+        service: filter.service === 'all' ? null : filter.service,
+        model: filter.model === 'all' ? null : filter.model,
+        from: filter.from,
+        ends: starts.map((_, i) => Math.min(starts[i + 1] ?? filter.to, filter.to)),
+      }).catch(() => null)
+    : undefined
+  return { overview, costs, previous: previous && { ...previous, total: overview.previous } }
+}
+
+export function useUsageQuery<T>(request: () => Promise<T> | null) {
   const result = shallowRef<T>()
   if (!isDesktop) return result
-  watch([params, usageRevision], async ([args], _, onCleanup) => {
-    if (!args) { result.value = undefined; return }
+  watch([request, usageRevision], async ([pending], _, onCleanup) => {
+    if (!pending) { result.value = undefined; return }
     let current = true
     onCleanup(() => { current = false })
-    await cachedUsage<T>(command, args, slot()).then(
+    await pending.then(
       value => { if (current) result.value = value },
       error => { if (current) { result.value = undefined; actionError.value = String(error) } },
     )

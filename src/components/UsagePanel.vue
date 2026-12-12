@@ -6,8 +6,8 @@ import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipCon
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
 import { chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
-import { useUsageQuery, type UsagePage, type UsageSession, type OverviewData, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
-import { isDesktop, isPreview, systemCommand, usageRevision } from '@/lib/app'
+import { cachedUsage, queryUsageOverview, useUsageQuery, type UsagePage, type UsageSession, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
+import { isDesktop, isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
 import { privateProject, privateSession } from '@/lib/privacy'
 import { compareTableNumbers, useTablePage } from '@/lib/table'
@@ -55,18 +55,19 @@ const range = computed(() => {
 const availableRecords = computed(() => sourceRecords.value.filter(record => (selectedService.value === 'all' || record.service === selectedService.value) && record.date <= now.value))
 const canQuery = computed(() => props.state.usage.scannedAt !== null)
 const models = computed(() => {
-  const names = new Set(nativePage.value?.models)
+  const names = new Set(nativeResult.value?.service === selectedService.value ? nativeResult.value.page.models : undefined)
   for (const record of availableRecords.value) names.add(record.model)
   if (model.value !== 'all') names.add(model.value)
   return [...names].sort()
 })
 const inModel = (record: UsageRecord) => model.value === 'all' || record.model === model.value
 const records = computed(() => {
+  if (isDesktop) return sourceRecords.value
   const { from, to } = range.value
   return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
 })
 const total = computed(() => nativePage.value?.total ?? summarize(records.value))
-const annualRecords = computed(() => model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
+const annualRecords = computed(() => isDesktop || model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
 const previousRange = computed(() => {
   if (period.value === 'all' || range.value.to <= range.value.from) return null
   const duration = period.value === 'custom' ? customRange.value.to - customRange.value.from : 86400
@@ -83,17 +84,6 @@ const filter = computed<UsageFilter>(() => ({
   search: overview.value ? '' : search.value.trim().toLowerCase(),
   unknownModel: t('未知模型'), unknownProject: t('未知项目'),
 }))
-const nativePage = useUsageQuery<UsagePage>('get_usage_page', () => {
-  if (!canQuery.value) return null
-  const order = recordView.value ? recordOrder.value : {
-    page: tablePage.value, pageSize: pageSize.value, sort: sort.value, descending: direction.value === 'desc',
-  }
-  return order ? { query: { filter: filter.value, group: grouping.value, ...order } } : null
-}, () => props.page)
-const tableState = computed(() => nativePage.value
-  ? { ...props.state, usage: { ...props.state.usage, ...nativePage.value.metadata } } : props.state)
-const projectRoots = computed(() => tableState.value.usage.projectRoots)
-const sessionTitles = computed(() => tableState.value.usage.sessionTitles)
 const starts = computed(() => {
   const times: number[] = []
   if (!overview.value) return times
@@ -110,29 +100,42 @@ const starts = computed(() => {
   }
   return times
 })
-const nativeOverview = useUsageQuery<OverviewData>('get_usage_overview', () => {
-  if (!overview.value || !canQuery.value) return null
-  const today = startOfDay(new Date(now.value * 1000))
-  return {
-    filter: filter.value, starts: starts.value,
-    previous: previousRange.value && [previousRange.value.from, previousRange.value.to],
-    days: Array.from({ length: 371 }, (_, index) => shiftDay(today, index - 370).getTime() / 1000),
+const filterKey = computed(() => JSON.stringify([selectedService.value, period.value, model.value, customRange.value, search.value]))
+const chartParams = computed(() => ({
+  starts: starts.value, range: range.value, period: period.value, byHour: byHour.value,
+  service: selectedService.value, model: model.value, now: now.value,
+}))
+const nativeResult = useUsageQuery(() => {
+  if (!canQuery.value) return null
+  const order = recordView.value ? recordOrder.value : {
+    page: tablePage.value, pageSize: pageSize.value, sort: sort.value, descending: direction.value === 'desc',
   }
+  if (!order) return null
+  const key = filterKey.value
+  const query = { filter: filter.value, group: grouping.value, ...order }
+  const page = cachedUsage<UsagePage>('get_usage_page', { query }, props.page)
+  // 时间轴、图例和统计结果一起切换，避免把上一份数据画在新坐标上。
+  const chart = overview.value ? chartParams.value : undefined
+  const stats = chart && queryUsageOverview(query.filter, chart.starts, previousRange.value)
+  return Promise.all([page, stats]).then(([page, stats]) => ({ page, stats, chart, key, service: query.filter.service }))
 })
+const nativePage = computed(() => nativeResult.value?.page)
+const nativeOverview = computed(() => nativeResult.value?.stats?.overview)
+const chart = computed(() => nativeResult.value?.chart ?? chartParams.value)
+const tableState = computed(() => nativePage.value
+  ? { ...props.state, usage: { ...props.state.usage, ...nativePage.value.metadata } } : props.state)
+const projectRoots = computed(() => tableState.value.usage.projectRoots)
+const sessionTitles = computed(() => tableState.value.usage.sessionTitles)
 const hasUsageResult = computed(() => canQuery.value && (!isDesktop || !!nativePage.value))
-const pending = computed(() => isDesktop && canQuery.value && (!nativePage.value || (overview.value && !nativeOverview.value)))
+const pending = computed(() => isDesktop && canQuery.value && !nativeResult.value)
+const switching = computed(() => !!nativeResult.value && nativeResult.value.key !== filterKey.value)
 watch(pending, busy => { if (!busy) emit('ready') }, { flush: 'post' })
-watch([grouping, () => props.page, period, customRange, model, selectedService, search], () => { nativePage.value = undefined })
-watch([period, customRange, model, selectedService, usageRevision, () => props.clock.calendar], () => {
-  if (overview.value) {
-    nativeOverview.value = undefined
-    nativePage.value = undefined
-  }
-})
+watch([grouping, () => props.page, search], () => { nativeResult.value = undefined })
 const previous = computed(() => {
+  if (nativeResult.value?.stats) return nativeResult.value.stats.previous
   if (!previousRange.value) return null
   const { from, to } = previousRange.value
-  return { from, to, total: nativeOverview.value?.previous ?? summarize(availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))) }
+  return { from, to, total: summarize(availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))) }
 })
 
 function grouped(kind: string) {
@@ -184,7 +187,6 @@ const matchingRecords = computed(() => {
   if (!query) return records.value
   return records.value.filter(record => `${record.service === 'codex' ? sessionTitles.value[record.session] ?? '' : ''} ${record.service} ${serviceName(record.service)} ${record.session} ${record.id} ${record.project} ${projectRoots.value[record.project] ?? ''} ${record.model} ${modelName(record.model)}`.toLowerCase().includes(query))
 })
-const recordFilterKey = computed(() => JSON.stringify([selectedService.value, period.value, model.value, customRange.value, search.value]))
 const summaryTotal = computed(() => {
   if (isDesktop) return total.value
   if (recordView.value) return summarize(matchingRecords.value)
@@ -209,9 +211,9 @@ const summaryRows = computed(() => pageRows.value.map(group => ({
     { metric: 'hitRate', value: group.total.hitRate },
   ],
 })))
-const session = useUsageQuery<UsageSession>('get_usage_session', () => detailKey.value && grouping.value === 'session'
-  ? { key: detailKey.value, filter: filter.value } : null)
-watch([detailKey, period, customRange, model, selectedService, usageRevision], () => { session.value = undefined })
+const session = useUsageQuery(() => detailKey.value && grouping.value === 'session'
+  ? cachedUsage<UsageSession>('get_usage_session', { key: detailKey.value, filter: filter.value }) : null)
+watch([detailKey, period, customRange, model, selectedService], () => { session.value = undefined })
 const detail = computed(() => {
   const group = detailKey.value && groups.value.find(group => group.key === detailKey.value)
   if (!group) return null
@@ -247,7 +249,7 @@ function openTimeRecords(from: number, to: number) {
 </script>
 
 <template>
-  <div class="usage-page" :aria-busy="pending" :class="{ 'table-page': page !== 'overview' }">
+  <div class="usage-page" :aria-busy="pending || switching" :inert="switching" :class="{ 'table-page': page !== 'overview' }">
     <Teleport defer to="#page-tools">
       <div class="usage-header-tools">
         <UsageDateRangeMenu v-model="period" v-model:custom-range="customRange" :range />
@@ -269,9 +271,7 @@ function openTimeRecords(from: number, to: number) {
         <Database :size="22" />
         <h2>{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('此时间范围没有用量记录') }}</h2>
       </section>
-      <template v-else-if="total.count">
-        <UsageOverview v-if="!isDesktop || nativeOverview" :native="nativeOverview" :starts :records :total :previous :range :by-hour="byHour" :period :model :now :animations="state.settings.animations" @select="openTimeRecords" />
-      </template>
+      <UsageOverview v-else-if="total.count" v-bind="chart" :native="nativeOverview" :costs="nativeResult?.stats?.costs" :records :total :previous :animations="state.settings.animations" @select="openTimeRecords" />
     </template>
     <dl v-else class="surface summary-bar">
       <div><dt>{{ summaryTotal.incomplete ? t('已知用量') : t('总 Tokens') }}</dt><dd>{{ hasUsageResult ? summaryTotal.tokens.toLocaleString(locale) : '—' }}</dd></div>
@@ -311,7 +311,7 @@ function openTimeRecords(from: number, to: number) {
           </div>
         </template>
       </div>
-      <UsageRecordTable v-if="recordView" v-show="!pending" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="recordFilterKey" show-identity />
+      <UsageRecordTable v-if="recordView" v-show="!pending" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="filterKey" show-identity />
       <template v-else><div v-show="!pending" ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
         <thead><tr>
           <th class="name-column">{{ grouping === 'session' ? t('对话') : grouping === 'project' ? t('项目') : t('模型') }}</th>
@@ -346,7 +346,7 @@ function openTimeRecords(from: number, to: number) {
       <TablePagination v-show="!pending" v-model:page="tablePage" v-model:page-size="pageSize" :total="groupCount" />
       </template>
     </section>
-    <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now @select="openTimeRecords" />
+    <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now="chart.now" @select="openTimeRecords" />
     <UsageDetailDialog v-if="detail && detailKey" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
   </div>
 </template>
