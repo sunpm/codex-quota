@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.39.4](https://github.com/sunpm/codex-quota/releases/tag/v0.39.4)
+
+<!-- Release notes generated using configuration in .github/release.yml at 795712175d3384e855888ea723abb282ac9b2a45 -->
+
+### What's Changed
+#### 更新内容
+* feat(settings): 为隐私模式等七项设置添加悬停说明 by @sunpm in https://github.com/sunpm/codex-quota/pull/104
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.39.3...v0.39.4
+
 ## [0.39.3](https://github.com/sunpm/codex-quota/releases/tag/v0.39.3)
 
 <!-- Release notes generated using configuration in .github/release.yml at 79dd346588db5bc46b1e58911ccebf2d748ad809 -->
