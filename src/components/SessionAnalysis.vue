@@ -6,7 +6,7 @@ import type { AppSnapshot, SessionCosts, UsageRecord } from '@/types'
 import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
-import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, outputSpeed, percent, shortTokens, summarize, summaryMoney } from '@/lib/usage'
+import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, percent, shortTokens, speedDuration, summarize, summaryMoney } from '@/lib/usage'
 import SessionBreakdown from './SessionBreakdown.vue'
 import SessionTimeline from './SessionTimeline.vue'
 
@@ -21,14 +21,15 @@ const index = computed(() => {
 const parts = computed(tokenCategories)
 const timing = computed(() => {
   const spans = []
-  let duration = 0, waiting = 0, output = 0, speedDuration = 0
+  let duration = 0, waiting = 0, output = 0, generationTime = 0
   for (const [i, record] of records.value.entries()) {
     const { estimatedDuration: seconds, estimatedFirstToken: first } = record
     if (seconds == null || seconds <= 0) continue
     if (first == null || first > seconds) continue
-    if (outputSpeed(record) !== null) {
+    const generation = speedDuration(record)
+    if (generation !== null) {
       output += record.tokens.output
-      speedDuration += seconds
+      generationTime += generation
     }
     spans.push({ id: record.id, index: i, seconds, first })
     duration += seconds
@@ -36,7 +37,7 @@ const timing = computed(() => {
   }
   const after = duration - waiting
   return {
-    spans, duration, speed: speedDuration ? output / speedDuration : null,
+    spans, duration, speed: generationTime ? output / generationTime : null,
     parts: [
       { label: t('等待首字'), color: '#ed3986', value: waiting, text: '≈' + waiting.toFixed(1) + ' s' },
       { label: t('首字后耗时'), color: '#9354fa', value: after, text: '≈' + after.toFixed(1) + ' s' },

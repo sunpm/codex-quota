@@ -275,8 +275,9 @@ impl Sort {
                 "CASE WHEN cache_write_reported IS 1 OR cache_write > 0 THEN cache_write END"
             }
             Self::Speed => {
-                "CASE WHEN output_reported IS NOT 0 AND output >= 200 AND estimated_duration >= 1
-                            THEN output * 1.0 / estimated_duration END"
+                "CASE WHEN output_reported IS NOT 0 AND output > 0
+                            AND estimated_duration - estimated_first_token >= 1
+                            THEN output * 1.0 / (estimated_duration - estimated_first_token) END"
             }
             Self::FirstToken => "estimated_first_token",
             _ => "date",
