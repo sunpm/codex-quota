@@ -84,9 +84,9 @@ pub struct UsageRecord {
 
 impl UsageRecord {
     pub fn estimated_output_tokens_per_second(&self) -> Option<f64> {
-        self.estimated_duration
-            .filter(|duration| self.tokens.output >= 200 && *duration >= 1.0)
-            .map(|duration| self.tokens.output as f64 / duration)
+        let generation = self.estimated_duration? - self.estimated_first_token?;
+        (self.tokens.output_reported != Some(false) && self.tokens.output > 0 && generation >= 1.0)
+            .then(|| self.tokens.output as f64 / generation)
     }
 }
 

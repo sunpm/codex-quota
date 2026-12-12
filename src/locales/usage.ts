@@ -28,6 +28,8 @@ export default {
   '30 天': '30 days',
   '自定义': 'Custom',
   '速度': 'Speed',
+  '输出 Tokens ÷（总耗时 − 首字等待时间）': 'Output tokens ÷ (total time − time to first token)',
+  '无输出、计时不全或生成不足 1 秒时显示 —': 'A dash means no output, missing timing, or less than 1 second of generation.',
   '首字': 'First token',
   '计费档位': 'Billing tier',
   '明细可选列：{columns}': 'Optional columns: {columns}',

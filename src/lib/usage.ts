@@ -15,10 +15,15 @@ export function reportedTokenCount(record: UsageRecord, kind: CostComponent['kin
   return reported ? record.tokens[kind] : null
 }
 export const tokenCount = (record: UsageRecord) => record.tokens.input + record.tokens.output + record.tokens.cached + record.tokens.cacheWrite
+export function speedDuration(record: UsageRecord) {
+  const { estimatedDuration, estimatedFirstToken } = record
+  if (estimatedDuration == null || estimatedFirstToken == null || !reportedTokenCount(record, 'output')) return null
+  const seconds = estimatedDuration - estimatedFirstToken
+  return seconds >= 1 ? seconds : null
+}
 export function outputSpeed(record: UsageRecord) {
-  const duration = record.estimatedDuration
-  return duration != null && duration >= 1 && (reportedTokenCount(record, 'output') ?? 0) >= 200
-    ? record.tokens.output / duration : null
+  const seconds = speedDuration(record)
+  return seconds === null ? null : record.tokens.output / seconds
 }
 export function cacheHitRate(tokens: Pick<UsageRecord['tokens'], 'input' | 'cached' | 'cacheWrite'>) {
   const incoming = tokens.input + tokens.cached + tokens.cacheWrite
