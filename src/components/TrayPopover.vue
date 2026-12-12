@@ -254,15 +254,17 @@ const activeCost = computed(() => hoveredCostDay.value === null ? null : costBar
 const displayedCost = computed(() => activeCost.value?.summary ?? summary30d.value)
 
 const todayKey = computed(() => dayKey(todayStart.value))
+const heatmapWeeks = 32
 const dailyGrid = computed(() => {
-  const days = summary.value?.days
   const today = todayStart.value
-  const rangeStart = shiftDay(today, -370)
-  // Align rangeStart backward to Monday
+  const daily = activityMode.value === 'daily'
+  const daysUntilSunday = (7 - today.getDay()) % 7
+  const dayCount = daily ? heatmapWeeks * 7 - daysUntilSunday : starts.value.length
+  const days = summary.value?.days.slice(-dayCount)
+  const rangeStart = shiftDay(today, 1 - dayCount)
   const dayOfWeek = (rangeStart.getDay() + 6) % 7
   const alignedStart = shiftDay(rangeStart, -dayOfWeek)
-  const totalDays = Math.round((today.getTime() - alignedStart.getTime()) / 86400000) + 1
-  const weekCount = Math.ceil(totalDays / 7)
+  const weekCount = Math.ceil((dayCount + dayOfWeek) / 7)
   const dayCells: { key: string; label: string; tokens: number; costText: string; inRange: boolean }[] = []
   let maxTokens = 0
   for (let i = 0; i < weekCount * 7; i++) {
@@ -291,7 +293,7 @@ const dailyGrid = computed(() => {
     const weekTokens = cells.reduce((sum, c) => sum + c.tokens, 0)
     const monthSwitch = Array.from({ length: 7 }, (_, offset) => shiftDay(alignedStart, weekIdx * 7 + offset))
       .find(d => d.getDate() === 1)
-    const labelDate = weekIdx === 0 ? weekStart : monthSwitch
+    const labelDate = monthSwitch ?? (weekIdx === 0 ? weekStart : undefined)
     return {
       key: weekStart.toISOString().slice(0, 10),
       weekLabel: `${weekStart.toLocaleDateString(locale.value, { month: 'short', day: 'numeric' })}`,
@@ -302,10 +304,11 @@ const dailyGrid = computed(() => {
   })
 
   // Deduplicate adjacent month labels that would overlap visually
-  let lastLabeledIndex = -5
+  const labelColumns = daily ? 2 : 4
+  let lastLabeledIndex = -labelColumns
   for (let i = 0; i < weeks.length; i++) {
     if (weeks[i]!.monthLabel) {
-      if (i - lastLabeledIndex < 4 || i > weeks.length - 4) weeks[i]!.monthLabel = ''
+      if (i - lastLabeledIndex < labelColumns || i > weeks.length - labelColumns) weeks[i]!.monthLabel = ''
       else lastLabeledIndex = i
     }
   }
