@@ -278,11 +278,7 @@ impl LocalUsageReader {
         tx.execute("DELETE FROM scan_sources WHERE service=?1", [service])
             .map_err(db_error)?;
         tx.execute_batch(clear_state).map_err(db_error)?;
-        tx.execute(
-            "DELETE FROM project_roots WHERE project NOT IN (
-                SELECT project FROM usage_records UNION SELECT project FROM legacy_records WHERE project IS NOT NULL
-            )", [],
-        ).map_err(db_error)?;
+        crate::usage_db::prune_projects(&tx).map_err(db_error)?;
         tx.commit().map_err(db_error)?;
         self.changed |= deleted != 0;
         Ok(())
@@ -731,14 +727,14 @@ fn merge_record(db: &Connection, prices: &Prices, parsed: CodexLogRecord) -> rus
                 old.tokens.cache_write_reported = record.tokens.cache_write_reported;
                 changed = true;
             }
-            if changed {
-                put_record(db, &old, prices)?;
-            }
-            return Ok(changed);
+            return if changed {
+                put_record(db, &old, prices)
+            } else {
+                Ok(false)
+            };
         }
     }
-    put_record(db, &record, prices)?;
-    Ok(true)
+    put_record(db, &record, prices)
 }
 
 pub(crate) fn is_uuid(value: &str) -> bool {

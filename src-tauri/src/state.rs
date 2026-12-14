@@ -368,6 +368,7 @@ pub struct AppSnapshot {
     pub usage: UsageSnapshot,
     pub prices: Vec<DisplayPrice>,
     pub price_date: String,
+    pub google_price_date: String,
     pub updating_prices: bool,
     pub price_update_error: Option<String>,
     pub version: String,
@@ -398,6 +399,21 @@ pub struct SavedAnnouncements {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct PriceRefresh {
+    pub date: String,
+    pub schedule: RefreshSchedule,
+}
+
+impl Default for PriceRefresh {
+    fn default() -> Self {
+        Self {
+            date: quota_core::BUNDLED_PRICE_DATE.into(),
+            schedule: RefreshSchedule::default(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SavedState {
     pub version: u32,
@@ -415,8 +431,9 @@ pub struct SavedState {
     #[serde(default)]
     pub official_pricing: bool,
     pub overrides: BTreeMap<String, ModelPricing>,
-    pub price_date: String,
-    pub price_schedule: RefreshSchedule,
+    pub price_refreshes: BTreeMap<String, PriceRefresh>,
+    #[serde(skip_serializing, rename = "priceSchedule")]
+    legacy_price_schedule: RefreshSchedule,
     pub next_update_check: f64,
 }
 
@@ -434,11 +451,11 @@ impl Default for SavedState {
             announcements: SavedAnnouncements::default(),
             antigravity_schedule: RefreshSchedule::default(),
             antigravity_announcements: SavedAnnouncements::default(),
-            catalog: quota_core::bundled_prices(),
+            catalog: BTreeMap::new(),
             official_pricing: true,
             overrides: BTreeMap::new(),
-            price_date: quota_core::BUNDLED_PRICE_DATE.into(),
-            price_schedule: RefreshSchedule::default(),
+            price_refreshes: BTreeMap::new(),
+            legacy_price_schedule: RefreshSchedule::default(),
             next_update_check: 0.0,
         }
     }
@@ -446,26 +463,42 @@ impl Default for SavedState {
 
 impl SavedState {
     pub fn load(path: &Path) -> Result<Self, String> {
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                let mut saved: Self = serde_json::from_slice(&bytes)
-                    .map_err(|_| "设置文件无法读取；原文件已保留，请修复后重新打开。")?;
-                if saved.version != 1 {
-                    return Err("设置版本不兼容；原文件已保留，请使用兼容版本。".into());
-                }
-                saved.catalog.retain(|_, price| price.is_valid());
-                const GEMINI_4_PRICE_DATE: &str = "2026-12-10";
-                if saved.official_pricing && saved.price_date.as_str() < GEMINI_4_PRICE_DATE {
-                    // Older catalogs include Argon's introductory price and shadow the bundled rates.
-                    saved.catalog.remove("antigravity:gemini-4-argon");
-                    saved.price_date = GEMINI_4_PRICE_DATE.into();
-                }
-                saved.overrides.retain(|_, price| price.is_valid());
-                Ok(saved)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::migrate_legacy(),
-            Err(_) => Err("无法读取设置文件，请检查访问权限。".into()),
+        let mut saved: Self = match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|_| "设置文件无法读取；原文件已保留，请修复后重新打开。")?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::migrate_legacy()?,
+            Err(_) => return Err("无法读取设置文件，请检查访问权限。".into()),
+        };
+        if saved.version != 1 {
+            return Err("设置版本不兼容；原文件已保留，请使用兼容版本。".into());
         }
+        let mut removed = false;
+        for prices in [&mut saved.catalog, &mut saved.overrides] {
+            prices.retain(|_, price| {
+                if price.is_anthropic() {
+                    removed = true;
+                    return false;
+                }
+                price.is_valid()
+            });
+        }
+        if saved.price_refreshes.is_empty() {
+            // The old shared catalog could contain Fast prices in Standard slots.
+            if saved.official_pricing && !saved.catalog.is_empty() {
+                let bundled = quota_core::official_prices();
+                saved.catalog.retain(|key, _| !bundled.contains_key(key));
+            }
+            for (provider, _) in quota_core::OFFICIAL_PRICE_SOURCES {
+                saved.price_refreshes.insert(provider.into(), PriceRefresh {
+                    schedule: saved.legacy_price_schedule.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        if removed {
+            quota_core::write_json_atomic(path, &saved)?;
+        }
+        Ok(saved)
     }
 
     fn migrate_legacy() -> Result<Self, String> {
@@ -537,17 +570,21 @@ impl SavedState {
                 saved.overrides =
                     serde_json::from_value(value).map_err(|_| "旧版自定义定价无法迁移。")?;
             }
-            if let Some(value) = saved
-                .preferences
-                .get("usage.pricing.date")
-                .and_then(Value::as_str)
-            {
-                saved.price_date = value.into();
-            }
         }
-        saved.catalog.retain(|_, price| price.is_valid());
-        saved.overrides.retain(|_, price| price.is_valid());
         Ok(saved)
+    }
+
+    pub fn can_refresh_prices(&self, provider: &str, manual: bool, time: f64) -> bool {
+        self.price_refreshes
+            .get(provider)
+            .is_none_or(|source| source.schedule.can_refresh(manual, time))
+    }
+
+    pub fn price_refresh_failed(&mut self, provider: &str, retry: Option<f64>) {
+        let source = self.price_refreshes.entry(provider.into()).or_default();
+        let time = now();
+        source.schedule.failed(retry, time);
+        source.schedule.next_attempt = source.schedule.next_attempt.max(time + 3_600.0);
     }
 
     pub fn prices(&self) -> BTreeMap<String, ModelPricing> {
@@ -670,10 +707,12 @@ impl Store {
         self.snapshot
             .prices
             .sort_by(|left, right| left.price.model.cmp(&right.price.model));
-        self.snapshot.price_date = if self.saved.official_pricing {
-            self.saved.price_date.clone()
-        } else {
-            quota_core::BUNDLED_PRICE_DATE.into()
+        let date = |provider: &str| {
+            self.saved.price_refreshes.get(provider)
+                .map_or(quota_core::BUNDLED_PRICE_DATE, |source| &source.date)
+                .to_owned()
         };
+        self.snapshot.price_date = date("openai");
+        self.snapshot.google_price_date = date("google");
     }
 }

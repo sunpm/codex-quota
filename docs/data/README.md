@@ -52,7 +52,7 @@ Codex 的新增输入已扣除缓存命中和已报告的缓存写入，推理 T
 
 Antigravity 使用公开文字 Token 的基准单价。模型或主要计数未知、存在缓存写入却无法确认时长时，该条记录保持未定价。
 
-优先匹配完整模型名的自定义价格。没有独立价格时，Gemini 4 的思考档位、Hydrogen 的 `tiered` 和 `Orchestrator` 变体、带版本号的 Gemini Flash `tiered` 变体及 Claude 的 `Thinking` 变体按对应基础模型估算。例如，`Gemini 3.8 Flash (High)` 使用 `gemini-3.8-flash` 的价格。
+优先匹配完整模型名的自定义价格。没有独立价格时，Gemini 4 的思考档位、Hydrogen 的 `tiered` 和 `Orchestrator` 变体及带版本号的 Gemini Flash `tiered` 变体按对应基础模型估算。例如，`Gemini 3.8 Flash (High)` 使用 `gemini-3.8-flash` 的价格。
 
 ### 查看或修改模型价格
 
@@ -62,7 +62,9 @@ Antigravity 使用公开文字 Token 的基准单价。模型或主要计数未�
 
 也可点击一条未定价记录的时间。在详情选择「编辑模型定价…」可直接补齐该记录所需的单价、长上下文单价或档位倍率。编辑器会选中实际用于计价的服务和模型，包括已匹配到基础价格的日期版本。保存后返回同一条记录，适用的对话、项目及已计价条数会同步更新。日志缺少必要 Token、模型、可识别的档位或缓存写入时长时，可在详情查看原因。
 
-「更新官方价格」从三家官方价格页刷新价格快照。自定义价格优先。开启「设置 → 通用 → 软件更新 → 自动检查更新」后，每 24 小时自动刷新一次。失败时沿用上次快照。Google 使用付费 Standard 文字 Token 单价。免费层、Batch、缓存存储和工具费用不计入此估算。[OpenAI 定价](https://developers.openai.com/api/docs/pricing) · [Google 定价](https://ai.google.dev/gemini-api/docs/pricing) · [Anthropic 定价](https://platform.claude.com/docs/en/about-claude/pricing)
+「更新官方价格」分别读取 [OpenAI 定价](https://developers.openai.com/api/docs/pricing) 和 [Google 定价](https://ai.google.dev/gemini-api/docs/pricing)。一方更新失败时沿用该来源的上次价格，另一方的新价格照常生效。自定义价格优先。开启「设置 → 通用 → 软件更新 → 自动检查更新」后，各来源每 24 小时自动刷新一次。
+
+Google 使用付费 Standard 文字 Token 单价。免费层、Batch、缓存存储和工具费用不计入此估算。
 
 ### CSV 字段
 

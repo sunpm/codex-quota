@@ -64,6 +64,10 @@ export async function execute(command: string, args?: Record<string, unknown>) {
     }
     else if (command === 'save_prices') {
       const prices = args?.prices as AppSnapshot['prices']
+      if (prices.some(price => /(?:^|[^a-z0-9])(claude|anthropic)(?:$|[^a-z0-9])/i.test(price.model))) {
+        actionError.value = '不支持此模型。'
+        return
+      }
       snapshot.value = { ...snapshot.value, prices: [...snapshot.value.prices.filter(price => !prices.some(updated => updated.service === price.service && updated.model === price.model)), ...prices] }
     }
     else if (command === 'reset_price') { const original = previewSnapshot().prices.find(price => price.service === args?.service && price.model === args?.model); snapshot.value = { ...snapshot.value, prices: [...snapshot.value.prices.filter(price => price.service !== args?.service || price.model !== args?.model), ...(original ? [original] : [])] } }

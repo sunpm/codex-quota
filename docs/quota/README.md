@@ -30,7 +30,7 @@ description: 连接 Codex 与 Antigravity，读取剩余额度、重置时间、
 | Antigravity 桌面 App | 在独立 App 打开「设置 → 模型」（Models & Usage）。macOS 需在「系统设置 → 隐私与安全性 → 辅助功能」允许 Codex Quota。 | 读取面板显示的剩余比例。需要向服务端刷新时，可在官方面板点击刷新。关闭面板后保留本次运行最后一次读数。 |
 | Antigravity CLI | 安装[官方 CLI](https://github.com/google-antigravity/antigravity-cli)，在终端运行 `agy` 登录。macOS 需正式版 1.1.11 或更新，Windows 需原生 `agy.exe` 1.4.10 或更新。 | 通过 `agy -p /usage --output-format json` 查询，桌面界面可以关闭。可用 `CODEX_QUOTA_AGY` 指定 CLI 路径。 |
 
-按模型或分组查看剩余额度。每格代表 20%，未满一格的部分按实际比例填充。
+按模型或分组查看剩余额度。Antigravity 返回的 Claude 与 GPT 共享额度按一组显示，余量和重置时间由两者共用。每格代表 20%，未满一格的部分按实际比例填充。
 
 IDE 和独立 App 均可直接使用，无需安装 CLI。三个来源各自保留本次运行最后一次成功读数。IDE 快照没有采样时间，只有观察到读数或重置时间变化后才显示变化时间。缺少窗口类型时显示「额度」，缺少剩余比例或重置时间时显示「未知」。
 

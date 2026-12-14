@@ -102,6 +102,7 @@ export interface AppSnapshot {
   usage: { recordCount?: number; firstRecordAt?: number | null; records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]
   priceDate: string
+  googlePriceDate?: string
   updatingPrices: boolean
   priceUpdateError: string | null
   version: string

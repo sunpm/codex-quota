@@ -1,310 +1,4 @@
 {
-  "antigravity:claude-fable-5": {
-    "service": "antigravity",
-    "model": "claude-fable-5",
-    "rates": {
-      "input": "10",
-      "output": "50",
-      "cached": "1",
-      "cacheWrite": "12.50",
-      "cacheWriteLong": "20"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-fable-5-1": {
-    "service": "antigravity",
-    "model": "claude-fable-5-1",
-    "rates": {
-      "input": "10",
-      "output": "50",
-      "cached": "0.25",
-      "cacheWrite": "12.50",
-      "cacheWriteLong": "20"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-haiku-4-5": {
-    "service": "antigravity",
-    "model": "claude-haiku-4-5",
-    "rates": {
-      "input": "1",
-      "output": "5",
-      "cached": "0.10",
-      "cacheWrite": "1.25",
-      "cacheWriteLong": "2"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-haiku-5-5": {
-    "service": "antigravity",
-    "model": "claude-haiku-5-5",
-    "rates": {
-      "input": "0.10",
-      "output": "0.50",
-      "cached": "0.01",
-      "cacheWrite": "0.125",
-      "cacheWriteLong": "0.20"
-    },
-    "contextThreshold": 100000,
-    "longContextRates": {
-      "input": "0.50",
-      "output": "2.50",
-      "cached": "0.05",
-      "cacheWrite": "0.625",
-      "cacheWriteLong": "1"
-    },
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-mythos-5": {
-    "service": "antigravity",
-    "model": "claude-mythos-5",
-    "rates": {
-      "input": "10",
-      "output": "50",
-      "cached": "1",
-      "cacheWrite": "12.50",
-      "cacheWriteLong": "20"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-mythos-5-1": {
-    "service": "antigravity",
-    "model": "claude-mythos-5-1",
-    "rates": {
-      "input": "10",
-      "output": "50",
-      "cached": "0.25",
-      "cacheWrite": "12.50",
-      "cacheWriteLong": "20"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4": {
-    "service": "antigravity",
-    "model": "claude-opus-4",
-    "rates": {
-      "input": "15",
-      "output": "75",
-      "cached": "1.50",
-      "cacheWrite": "18.75",
-      "cacheWriteLong": "30"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4-1": {
-    "service": "antigravity",
-    "model": "claude-opus-4-1",
-    "rates": {
-      "input": "15",
-      "output": "75",
-      "cached": "1.50",
-      "cacheWrite": "18.75",
-      "cacheWriteLong": "30"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4-5": {
-    "service": "antigravity",
-    "model": "claude-opus-4-5",
-    "rates": {
-      "input": "5",
-      "output": "25",
-      "cached": "0.50",
-      "cacheWrite": "6.25",
-      "cacheWriteLong": "10"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4-6": {
-    "service": "antigravity",
-    "model": "claude-opus-4-6",
-    "rates": {
-      "input": "5",
-      "output": "25",
-      "cached": "0.50",
-      "cacheWrite": "6.25",
-      "cacheWriteLong": "10"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4-7": {
-    "service": "antigravity",
-    "model": "claude-opus-4-7",
-    "rates": {
-      "input": "5",
-      "output": "25",
-      "cached": "0.50",
-      "cacheWrite": "6.25",
-      "cacheWriteLong": "10"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-4-8": {
-    "service": "antigravity",
-    "model": "claude-opus-4-8",
-    "rates": {
-      "input": "5",
-      "output": "25",
-      "cached": "0.50",
-      "cacheWrite": "6.25",
-      "cacheWriteLong": "10"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-5": {
-    "service": "antigravity",
-    "model": "claude-opus-5",
-    "rates": {
-      "input": "5",
-      "output": "25",
-      "cached": "0.50",
-      "cacheWrite": "6.25",
-      "cacheWriteLong": "10"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-opus-5-5": {
-    "service": "antigravity",
-    "model": "claude-opus-5-5",
-    "rates": {
-      "input": "4",
-      "output": "20",
-      "cached": "0.20",
-      "cacheWrite": "5",
-      "cacheWriteLong": "8"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-sonnet-4": {
-    "service": "antigravity",
-    "model": "claude-sonnet-4",
-    "rates": {
-      "input": "3",
-      "output": "15",
-      "cached": "0.30",
-      "cacheWrite": "3.75",
-      "cacheWriteLong": "6"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-sonnet-4-5": {
-    "service": "antigravity",
-    "model": "claude-sonnet-4-5",
-    "rates": {
-      "input": "3",
-      "output": "15",
-      "cached": "0.30",
-      "cacheWrite": "3.75",
-      "cacheWriteLong": "6"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-sonnet-4-6": {
-    "service": "antigravity",
-    "model": "claude-sonnet-4-6",
-    "rates": {
-      "input": "3",
-      "output": "15",
-      "cached": "0.30",
-      "cacheWrite": "3.75",
-      "cacheWriteLong": "6"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-sonnet-5": {
-    "service": "antigravity",
-    "model": "claude-sonnet-5",
-    "rates": {
-      "input": "2",
-      "output": "10",
-      "cached": "0.20",
-      "cacheWrite": "2.50",
-      "cacheWriteLong": "4"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:claude-sonnet-5-5": {
-    "service": "antigravity",
-    "model": "claude-sonnet-5-5",
-    "rates": {
-      "input": "2",
-      "output": "10",
-      "cached": "0.10",
-      "cacheWrite": "2.50",
-      "cacheWriteLong": "4"
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:gemini-2.5-flash": {
-    "service": "antigravity",
-    "model": "gemini-2.5-flash",
-    "rates": {
-      "input": "0.30",
-      "output": "2.50",
-      "cached": "0.03",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
   "antigravity:gemini-2.5-flash-lite": {
     "service": "antigravity",
     "model": "gemini-2.5-flash-lite",
@@ -317,27 +11,6 @@
     },
     "contextThreshold": null,
     "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:gemini-2.5-pro": {
-    "service": "antigravity",
-    "model": "gemini-2.5-pro",
-    "rates": {
-      "input": "1.25",
-      "output": "10.00",
-      "cached": "0.125",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": 200000,
-    "longContextRates": {
-      "input": "2.50",
-      "output": "15.00",
-      "cached": "0.25",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
     "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
@@ -578,66 +251,6 @@
     "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
-  "antigravity:gpt-5": {
-    "service": "antigravity",
-    "model": "gpt-5",
-    "rates": {
-      "input": "1.25",
-      "output": "10.00",
-      "cached": "0.125",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:gpt-5-mini": {
-    "service": "antigravity",
-    "model": "gpt-5-mini",
-    "rates": {
-      "input": "0.25",
-      "output": "2.00",
-      "cached": "0.025",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:gpt-5-nano": {
-    "service": "antigravity",
-    "model": "gpt-5-nano",
-    "rates": {
-      "input": "0.05",
-      "output": "0.40",
-      "cached": "0.005",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "antigravity:gpt-5-pro": {
-    "service": "antigravity",
-    "model": "gpt-5-pro",
-    "rates": {
-      "input": "15.00",
-      "output": "120.00",
-      "cached": null,
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
   "antigravity:gpt-5.1": {
     "service": "antigravity",
     "model": "gpt-5.1",
@@ -837,19 +450,19 @@
     "service": "antigravity",
     "model": "gpt-5.6-sol",
     "rates": {
-      "input": "4.00",
-      "output": "20.00",
-      "cached": "0.40",
-      "cacheWrite": "5.00",
-      "cacheWriteLong": "10.00"
+      "input": "5.00",
+      "output": "30.00",
+      "cached": "0.50",
+      "cacheWrite": "6.25",
+      "cacheWriteLong": "12.50"
     },
     "contextThreshold": 272000,
     "longContextRates": {
-      "input": "8.00",
-      "output": "30.00",
-      "cached": "0.80",
-      "cacheWrite": "10.00",
-      "cacheWriteLong": "20.00"
+      "input": "10.00",
+      "output": "45.00",
+      "cached": "1.00",
+      "cacheWrite": "12.50",
+      "cacheWriteLong": "25.00"
     },
     "fastMultiplier": null,
     "ultrafastMultiplier": null
@@ -980,33 +593,66 @@
     "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
-  "antigravity:o3": {
+  "antigravity:gpt-6.2-astra": {
     "service": "antigravity",
-    "model": "o3",
+    "model": "gpt-6.2-astra",
     "rates": {
-      "input": "2.00",
-      "output": "8.00",
-      "cached": "0.50",
-      "cacheWrite": null,
-      "cacheWriteLong": null
+      "input": "8.00",
+      "output": "40.00",
+      "cached": "0.40",
+      "cacheWrite": "10.00",
+      "cacheWriteLong": "20.00"
     },
-    "contextThreshold": null,
-    "longContextRates": null,
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "16.00",
+      "output": "60.00",
+      "cached": "0.80",
+      "cacheWrite": "20.00",
+      "cacheWriteLong": "40.00"
+    },
     "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
-  "antigravity:o3-pro": {
+  "antigravity:gpt-6.2-sol": {
     "service": "antigravity",
-    "model": "o3-pro",
+    "model": "gpt-6.2-sol",
     "rates": {
-      "input": "20.00",
-      "output": "80.00",
-      "cached": null,
-      "cacheWrite": null,
-      "cacheWriteLong": null
+      "input": "2.00",
+      "output": "10.00",
+      "cached": "0.10",
+      "cacheWrite": "2.50",
+      "cacheWriteLong": "5.00"
     },
-    "contextThreshold": null,
-    "longContextRates": null,
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "4.00",
+      "output": "15.00",
+      "cached": "0.20",
+      "cacheWrite": "5.00",
+      "cacheWriteLong": "10.00"
+    },
+    "fastMultiplier": null,
+    "ultrafastMultiplier": null
+  },
+  "antigravity:gpt-6.3-astra": {
+    "service": "antigravity",
+    "model": "gpt-6.3-astra",
+    "rates": {
+      "input": "8.00",
+      "output": "40.00",
+      "cached": "0.40",
+      "cacheWrite": "10.00",
+      "cacheWriteLong": "20.00"
+    },
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "16.00",
+      "output": "60.00",
+      "cached": "0.80",
+      "cacheWrite": "20.00",
+      "cacheWriteLong": "40.00"
+    },
     "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
@@ -1068,66 +714,6 @@
     "contextThreshold": null,
     "longContextRates": null,
     "fastMultiplier": "1.6666666666666666666666666667",
-    "ultrafastMultiplier": null
-  },
-  "codex:gpt-5": {
-    "service": "codex",
-    "model": "gpt-5",
-    "rates": {
-      "input": "1.25",
-      "output": "10.00",
-      "cached": "0.125",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": "2",
-    "ultrafastMultiplier": null
-  },
-  "codex:gpt-5-mini": {
-    "service": "codex",
-    "model": "gpt-5-mini",
-    "rates": {
-      "input": "0.25",
-      "output": "2.00",
-      "cached": "0.025",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": "1.80",
-    "ultrafastMultiplier": null
-  },
-  "codex:gpt-5-nano": {
-    "service": "codex",
-    "model": "gpt-5-nano",
-    "rates": {
-      "input": "0.05",
-      "output": "0.40",
-      "cached": "0.005",
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
-    "ultrafastMultiplier": null
-  },
-  "codex:gpt-5-pro": {
-    "service": "codex",
-    "model": "gpt-5-pro",
-    "rates": {
-      "input": "15.00",
-      "output": "120.00",
-      "cached": null,
-      "cacheWrite": null,
-      "cacheWriteLong": null
-    },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
     "ultrafastMultiplier": null
   },
   "codex:gpt-5.1": {
@@ -1329,19 +915,19 @@
     "service": "codex",
     "model": "gpt-5.6-sol",
     "rates": {
-      "input": "4.00",
-      "output": "20.00",
-      "cached": "0.40",
-      "cacheWrite": "5.00",
-      "cacheWriteLong": "10.00"
+      "input": "5.00",
+      "output": "30.00",
+      "cached": "0.50",
+      "cacheWrite": "6.25",
+      "cacheWriteLong": "12.50"
     },
     "contextThreshold": 272000,
     "longContextRates": {
-      "input": "8.00",
-      "output": "30.00",
-      "cached": "0.80",
-      "cacheWrite": "10.00",
-      "cacheWriteLong": "20.00"
+      "input": "10.00",
+      "output": "45.00",
+      "cached": "1.00",
+      "cacheWrite": "12.50",
+      "cacheWriteLong": "25.00"
     },
     "fastMultiplier": "2",
     "ultrafastMultiplier": null
@@ -1472,34 +1058,67 @@
     "fastMultiplier": "2",
     "ultrafastMultiplier": null
   },
-  "codex:o3": {
+  "codex:gpt-6.2-astra": {
     "service": "codex",
-    "model": "o3",
+    "model": "gpt-6.2-astra",
+    "rates": {
+      "input": "8.00",
+      "output": "40.00",
+      "cached": "0.40",
+      "cacheWrite": "10.00",
+      "cacheWriteLong": "20.00"
+    },
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "16.00",
+      "output": "60.00",
+      "cached": "0.80",
+      "cacheWrite": "20.00",
+      "cacheWriteLong": "40.00"
+    },
+    "fastMultiplier": "2",
+    "ultrafastMultiplier": "3"
+  },
+  "codex:gpt-6.2-sol": {
+    "service": "codex",
+    "model": "gpt-6.2-sol",
     "rates": {
       "input": "2.00",
-      "output": "8.00",
-      "cached": "0.50",
-      "cacheWrite": null,
-      "cacheWriteLong": null
+      "output": "10.00",
+      "cached": "0.10",
+      "cacheWrite": "2.50",
+      "cacheWriteLong": "5.00"
     },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": "1.75",
-    "ultrafastMultiplier": null
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "4.00",
+      "output": "15.00",
+      "cached": "0.20",
+      "cacheWrite": "5.00",
+      "cacheWriteLong": "10.00"
+    },
+    "fastMultiplier": "2",
+    "ultrafastMultiplier": "3"
   },
-  "codex:o3-pro": {
+  "codex:gpt-6.3-astra": {
     "service": "codex",
-    "model": "o3-pro",
+    "model": "gpt-6.3-astra",
     "rates": {
-      "input": "20.00",
-      "output": "80.00",
-      "cached": null,
-      "cacheWrite": null,
-      "cacheWriteLong": null
+      "input": "8.00",
+      "output": "40.00",
+      "cached": "0.40",
+      "cacheWrite": "10.00",
+      "cacheWriteLong": "20.00"
     },
-    "contextThreshold": null,
-    "longContextRates": null,
-    "fastMultiplier": null,
+    "contextThreshold": 272000,
+    "longContextRates": {
+      "input": "16.00",
+      "output": "60.00",
+      "cached": "0.80",
+      "cacheWrite": "20.00",
+      "cacheWriteLong": "40.00"
+    },
+    "fastMultiplier": "2",
     "ultrafastMultiplier": null
   }
 }

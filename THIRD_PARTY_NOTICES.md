@@ -73,7 +73,7 @@ Windows headless 环境变量与单进程 Job 设计参考 [hemsoft-dev/codexbar
 
 项目归属字段参考 [TokenUsageInsights](https://github.com/doggy8088/TokenUsageInsights) 的原生元数据读取；只读 SQLite、时间依据和覆盖缺口参考 [CodexBar 本地用量说明](https://github.com/steipete/CodexBar/blob/main/docs/antigravity.md)。三者均仍在维护，许可证均为 MIT。固定源码版本、改编范围和完整许可见 `Resources/ThirdPartyNotices/antigravity-usage-NOTICE.txt` 与 `TokenUsageInsights-LICENSE.txt`。本项目未引入状态栏脚本、hook、凭据处理、解密或本地服务导出路径。
 
-内置价格于 2026-11-09 更新为 models.dev 的 OpenAI / Google 文字 Token 单价，以及固定源码中的 Anthropic Sonnet / Opus 4.5、4.6、5、5.5 单价；不匹配未确认的模型后缀。新增 `rusqlite`（bundled SQLite）、`prost` 及其依赖的许可通过现有 `scripts/collect-licenses.mjs` 重新生成，随包分发。
+内置价格于 2026-11-09 更新为 models.dev 的 OpenAI / Google 文字 Token 单价；不匹配未确认的模型后缀。新增 `rusqlite`（bundled SQLite）、`prost` 及其依赖的许可通过现有 `scripts/collect-licenses.mjs` 重新生成，随包分发。
 
 ## 界面与服务实现
 
@@ -100,7 +100,7 @@ Copyright (c) 2026 nanvon。采用 MIT License；完整声明保存在 `Resource
 
 `AGENTS.md` 吸收了 cc-bar 中适用于本项目的协作规则，未引入其自动发版约定。
 
-旧版 Claude Code、Cursor 和 Antigravity 接入曾参考 cc-bar 与 [steipete/CodexBar](https://github.com/steipete/CodexBar) 的凭据、额度和用量实现；这些旧接入已移除，当前 Antigravity CLI 接入的范围见上节。为保留历史及当前设计来源，继续附带 CodexBar 的 MIT 声明（Copyright (c) 2026 Peter Steinberger），完整原文位于 `Resources/ThirdPartyNotices/CodexBar-LICENSE.txt`。
+旧版服务接入曾参考 cc-bar 与 [steipete/CodexBar](https://github.com/steipete/CodexBar) 的凭据、额度和用量实现；这些旧接入已移除，当前 Antigravity CLI 接入的范围见上节。为保留历史及当前设计来源，继续附带 CodexBar 的 MIT 声明（Copyright (c) 2026 Peter Steinberger），完整原文位于 `Resources/ThirdPartyNotices/CodexBar-LICENSE.txt`。
 
 额度趋势的悬停交互核对了 CodexBar 的悬停选错日期问题 [#3062](https://github.com/steipete/CodexBar/issues/3062)（2026-10-30）。使用本项目原生 Charts 与实测点吸附逻辑实现，空白时段明确显示“无采样”，未复制上游组件或增加依赖；沿用随包分发的 CodexBar MIT 声明。
 
@@ -122,7 +122,7 @@ Copyright (c) 2026 nanvon。采用 MIT License；完整声明保存在 `Resource
 
 会话标题来源与只读查询参考 cc-switch `7dec90e9821d546a7df48dce7adcf5a9abf1cc5d` 的 `src-tauri/src/session_manager/providers/codex.rs`、`codex_state_db.rs`，并核对 [Codex 元数据膨胀问题 #29007](https://github.com/openai/codex/issues/29007)（2026-11-13）。只提取标题索引及数据库中的独立标题，不选择首条消息正文；字段组织与费用拆分参考同版本 `RequestDetailPanel.tsx`，计价仍来自本项目现有 Decimal 实现。Copyright (c) 2025 Jason Young，MIT License；随包来源见 `usage-tables-NOTICE.txt`，许可见 `cc-switch-LICENSE.txt`。rusqlite 0.41 的 MIT 许可与打包 SQLite 许可由现有脚本重新生成到依赖声明。
 
-本地 Codex 用量统计的日志字段、缓存拆分与重复事件处理参考并改编自 cc-bar 的 `Core/Usage/CodexJSONLScanner.swift` 和 `UsageModels.swift`（参考日期：2026-10-28）。沿用上述 MIT 声明。实现仅保留本项目使用的日志字段与内存文件缓存，未引入其数据库、费用定价或日志监视依赖。旧版参考 `ClaudeJSONLScanner.swift` 的 Claude 解析已移除。
+本地 Codex 用量统计的日志字段、缓存拆分与重复事件处理参考并改编自 cc-bar 的 `Core/Usage/CodexJSONLScanner.swift` 和 `UsageModels.swift`（参考日期：2026-10-28）。沿用上述 MIT 声明。实现仅保留本项目使用的日志字段与内存文件缓存，未引入其数据库、费用定价或日志监视依赖。
 
 普通日志增量读取参考 cc-bar 的 [JSONLLineReader.swift](https://github.com/nanvon/cc-bar/blob/main/Core/Usage/JSONLLineReader.swift) 与 [CodexJSONLScanner.swift](https://github.com/nanvon/cc-bar/blob/main/Core/Usage/CodexJSONLScanner.swift) 的完整行偏移、解析上下文和截断重置设计，同时比较 CodexBar 的 [CostUsageJsonl.swift](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBarCore/Vendored/CostUsage/CostUsageJsonl.swift) 对未完成末行的处理，并核对其大量日志读取问题 [#4620](https://github.com/steipete/CodexBar/issues/4620) 与内存问题 [#3323](https://github.com/steipete/CodexBar/issues/3323)（2026-11-05）。两项目均为仍在维护的 MIT 项目；本项目基于现有 Foundation 解析器实现，仅保存内存续读状态，保留自身去重及计时口径，不引入数据库、文件监视或新的依赖。来源说明与已有两项目许可随包分发，见 `Resources/ThirdPartyNotices/usage-scanning-NOTICE.txt`。
 
@@ -132,11 +132,11 @@ Codex 分段日志的线程归属核对 cc-switch 的 [分段重复会话问题 
 
 Git worktree 的 `.git` / `commondir` 解析改编自 cc-bar `530ef49` 的 `Core/Usage/ProjectWorktreeResolver.swift`（参考日期：2026-10-28），并核对 [Git 仓库布局](https://git-scm.com/docs/gitrepository-layout)。macOS 项目归类的目录访问规则参考 cc-bar `8ae59c6` 的 [ConversationProjectResolver](https://github.com/nanvon/cc-bar/blob/8ae59c6629c21d264e346d0179834ca33acd938a/Core/Usage/ConversationModels.swift#L429-L456) 和 [ProjectWorktreeResolver](https://github.com/nanvon/cc-bar/blob/8ae59c6629c21d264e346d0179834ca33acd938a/Core/Usage/ProjectWorktreeResolver.swift)（参考日期：2026-12-04）。沿用随包分发的 cc-bar MIT 声明。
 
-统计口径与用量处理同时参考 [farion1231/cc-switch](https://github.com/farion1231/cc-switch) 的 `src/components/usage/UsageHero.tsx`、`src-tauri/src/services/session_usage.rs`、`session_usage_codex.rs` 和用量统计文档（参考日期：2026-10-28）。Copyright (c) 2025 Jason Young。采用 MIT License；完整原文保存在 `Resources/ThirdPartyNotices/cc-switch-LICENSE.txt`，随应用分发。未引入其 Tauri、路由代理或数据库。费用计算进一步参考并改编其 `src-tauri/src/proxy/usage/calculator.rs` 的 Decimal 分项公式；模型价格导入参考 `src/lib/modelsDevPricing.ts` 的公开目录结构，并保留缺价状态。旧版 Claude 缓存计费规则已移除。
+统计口径与用量处理同时参考 [farion1231/cc-switch](https://github.com/farion1231/cc-switch) 的 `src/components/usage/UsageHero.tsx`、`src-tauri/src/services/session_usage.rs`、`session_usage_codex.rs` 和用量统计文档（参考日期：2026-10-28）。Copyright (c) 2025 Jason Young。采用 MIT License；完整原文保存在 `Resources/ThirdPartyNotices/cc-switch-LICENSE.txt`，随应用分发。未引入其 Tauri、路由代理或数据库。费用计算进一步参考并改编其 `src-tauri/src/proxy/usage/calculator.rs` 的 Decimal 分项公式；模型价格导入参考 `src/lib/modelsDevPricing.ts` 的公开目录结构，并保留缺价状态。
 
 旧版 Antigravity 本地用量曾参考并改编 cc-switch `6d6b7162f122ac0ce1356a14688c8c4f712db3c8` 的 `src-tauri/src/services/session_usage_agy.rs`、`src-tauri/src/session_manager/providers/agy.rs` 及 `tests/fixtures/sessions/agy.jsonl`（2026-10-28）；旧实现已移除，本轮原生读取的参考范围与来源见“Antigravity 本地用量”。
 
-历史模型价格兼容快照来源：[models.dev](https://models.dev/api.json)，[anomalyco/models.dev](https://github.com/anomalyco/models.dev)，取自 OpenAI、Google 与 Anthropic 公开文字模型条目，当前快照日期 2026-11-09（范围见上节）。Copyright (c) 2025 models.dev。MIT License 原文保存在 `Resources/ThirdPartyNotices/models-dev-LICENSE.txt`，随应用分发。
+历史模型价格兼容快照来源：[models.dev](https://models.dev/api.json)，[anomalyco/models.dev](https://github.com/anomalyco/models.dev)，取自 OpenAI 和 Google 公开文字模型条目，当前快照日期 2026-11-09（范围见上节）。Copyright (c) 2025 models.dev。MIT License 原文保存在 `Resources/ThirdPartyNotices/models-dev-LICENSE.txt`，随应用分发。
 
 旧版软件更新接入参考 cc-bar `530ef49f3b5808e268181a55311e0c83cc40adff` 的 `Core/AppUpdater.swift`、`scripts/build.sh` 与发布流水线（2026-10-29）：使用 Sparkle 下载、验证、安装并重启，保留本项目双架构 DMG 与手动安装确认。嵌套签名流程按该项目改编，相关脚本现仅保存在 Git 历史中。更新说明的原生逐行 Markdown 渲染改编自 `Main/AppUpdateWindow.swift` 的 `UpdateMarkdownView`，沿用随包分发的 cc-bar MIT 许可与版权声明。
 
@@ -148,10 +148,9 @@ Git worktree 的 `.git` / `commondir` 解析改编自 cc-bar `530ef49` 的 `Core
 
 ### 官方价格数据
 
-文字 Token 单价取自 OpenAI、Google 与 Anthropic 官方文档。Gemini 4 Argon、Carbon、Hydrogen、Neon 核验于 2026-12-10，其余单价核验于 2026-11-09。内置 `official-pricing.json` 由本项目解析器生成，models.dev 的历史快照及 MIT 声明保留，用于当前官方页面未列出的旧模型。
+文字 Token 单价取自 OpenAI 和 Google 官方文档，核验于 2026-12-14。内置 `official-pricing.json` 由本项目解析器生成，models.dev 的历史快照及 MIT 声明保留，用于当前官方页面未列出的旧模型。
 
 Antigravity 的 Orchestrator 逐步模型识别、显示名和定价别名参考 [CC Switch](https://github.com/farion1231/cc-switch/tree/c2825a3cba3fc8521dfd5e45bb50772805345022) 的 `session_usage_agy.rs`、`native_models.rs` 和用量手册。来源与 MIT 许可见随包的 `antigravity-usage-NOTICE.txt` 和 `cc-switch-LICENSE.txt`。
 
 - https://developers.openai.com/api/docs/pricing
 - https://ai.google.dev/gemini-api/docs/pricing
-- https://platform.claude.com/docs/en/about-claude/pricing

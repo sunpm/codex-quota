@@ -3,7 +3,10 @@ use crate::{
     client::{fingerprint, CodexClient},
     state::*,
 };
-use quota_core::{localized_format, LocalUsageReader, ModelPricing, ResetAnnouncementFeed};
+use quota_core::{
+    is_anthropic_model, localized_format, LocalUsageReader, ModelPricing, ResetAnnouncementFeed,
+    OFFICIAL_PRICE_SOURCES,
+};
 use std::{
     collections::BTreeMap,
     path::{Component, PathBuf},
@@ -149,7 +152,8 @@ impl Controller {
                 ..Default::default()
             },
             prices: Vec::new(),
-            price_date: saved.price_date.clone(),
+            price_date: String::new(),
+            google_price_date: String::new(),
             updating_prices: false,
             price_update_error: None,
             version: app.package_info().version.to_string(),
@@ -479,6 +483,22 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
     state.emit(app);
 }
 
+fn retain_antigravity_group(group: &mut quota_core::AntigravityGroup) -> bool {
+    let includes_gpt = |name: &str| {
+        name.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| part.eq_ignore_ascii_case("gpt"))
+    };
+    // Antigravity reports Claude and GPT as one shared group with its own windows.
+    if is_anthropic_model(&group.name) {
+        return includes_gpt(&group.name);
+    }
+    group.buckets.retain(|bucket| {
+        let labels = [bucket.name.as_str(), bucket.id.as_str()];
+        !labels.into_iter().any(is_anthropic_model) || labels.into_iter().any(includes_gpt)
+    });
+    !group.buckets.is_empty()
+}
+
 pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
     let state = controller(app);
     let mut activity = state.antigravity_active.subscribe();
@@ -507,7 +527,8 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
             let read_at = now();
             let next = read_at + store.snapshot.settings.refresh_interval as f64;
             match result {
-                Some(Ok(Some(groups))) => {
+                Some(Ok(Some(mut groups))) => {
+                    groups.retain_mut(retain_antigravity_group);
                     let last_success = match source {
                         AntigravitySource::Cli => {
                             store.saved.antigravity_schedule.succeeded();
@@ -717,35 +738,27 @@ fn retry_after(response: &reqwest::Response) -> Option<f64> {
 
 async fn download_prices(
     http: &reqwest::Client,
+    provider: &str,
+    url: &str,
     date: chrono::NaiveDate,
 ) -> Result<BTreeMap<String, ModelPricing>, (String, Option<f64>)> {
-    let mut catalog = BTreeMap::new();
-    for (provider, url) in quota_core::OFFICIAL_PRICE_SOURCES {
-        let response = http
-            .get(url)
-            .header(reqwest::header::ACCEPT, "text/markdown")
-            .send()
-            .await
-            .map_err(|_| (format!("无法下载 {provider} 官方价格，请检查网络。"), None))?;
-        if !response.status().is_success() {
-            return Err((
-                format!(
-                    "{provider} 官方价格暂不可用（HTTP {}）。",
-                    response.status().as_u16()
-                ),
-                retry_after(&response),
-            ));
-        }
-        let text = response
-            .text()
-            .await
-            .map_err(|_| ("官方价格下载未完成。".to_string(), None))?;
-        catalog.extend(
-            quota_core::decode_official_prices(provider, &text, date)
-                .map_err(|error| (error, None))?,
-        );
+    let response = http
+        .get(url)
+        .header(reqwest::header::ACCEPT, "text/markdown")
+        .send()
+        .await
+        .map_err(|_| (format!("无法下载 {provider} 官方价格，请检查网络。"), None))?;
+    if !response.status().is_success() {
+        return Err((
+            format!("{provider} 官方价格暂不可用（HTTP {}）。", response.status().as_u16()),
+            retry_after(&response),
+        ));
     }
-    Ok(catalog)
+    let text = response
+        .text()
+        .await
+        .map_err(|_| (format!("{provider} 官方价格下载未完成。"), None))?;
+    quota_core::decode_official_prices(provider, &text, date).map_err(|error| (error, None))
 }
 
 pub async fn change_prices(
@@ -771,8 +784,7 @@ pub async fn change_prices(
             let previous = store.saved.clone();
             let mut saved = previous.clone();
             saved.catalog = proposed.catalog;
-            saved.price_date = proposed.price_date;
-            saved.price_schedule = proposed.price_schedule;
+            saved.price_refreshes = proposed.price_refreshes;
             saved.official_pricing = proposed.official_pricing;
             saved.overrides = proposed.overrides;
             store.commit(saved)?;
@@ -782,8 +794,7 @@ pub async fn change_prices(
             if let Err(error) = tx.commit() {
                 let mut store = worker.store.lock().unwrap();
                 store.saved.catalog = previous.catalog;
-                store.saved.price_date = previous.price_date;
-                store.saved.price_schedule = previous.price_schedule;
+                store.saved.price_refreshes = previous.price_refreshes;
                 store.saved.official_pricing = previous.official_pricing;
                 store.saved.overrides = previous.overrides;
                 store.persist()?;
@@ -801,7 +812,8 @@ pub async fn change_prices(
 
 pub async fn refresh_prices(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = controller(app);
-    {
+    let mut errors = Vec::new();
+    let sources = {
         let mut store = state.store.lock().unwrap();
         if state.preview {
             return Err("离线预览不下载官方价格。".into());
@@ -812,41 +824,77 @@ pub async fn refresh_prices(app: &AppHandle, manual: bool) -> Result<(), String>
         if store.snapshot.updating_prices {
             return Err("官方价格正在更新。".into());
         }
-        if !store.saved.price_schedule.can_refresh(manual, now()) {
-            return Err("官方价格仍在冷却时间内，请稍后重试。".into());
+        let time = now();
+        let mut sources = Vec::new();
+        for (provider, url) in OFFICIAL_PRICE_SOURCES {
+            if store.saved.can_refresh_prices(provider, manual, time) {
+                sources.push((provider, url));
+            } else if manual {
+                errors.push(format!("{provider} 官方价格仍在冷却时间内，请稍后重试。"));
+            }
+        }
+        if sources.is_empty() {
+            return if manual {
+                Err("官方价格仍在冷却时间内，请稍后重试。".into())
+            } else {
+                Ok(())
+            };
         }
         store.snapshot.updating_prices = true;
         store.snapshot.price_update_error = None;
-    }
+        sources
+    };
     state.emit(app);
     let date = chrono::Utc::now().date_naive();
-    let result = match download_prices(&state.http, date).await {
-        Ok(catalog) => {
-            let result = change_prices(app, move |saved| {
-                saved.price_schedule.succeeded();
-                saved.price_schedule.next_attempt = now() + 86_400.0;
-                saved.catalog = catalog;
-                saved.official_pricing = true;
-                saved.price_date = date.to_string();
-            }).await;
-            if result.is_err() {
-                state.store.lock().unwrap().saved.price_schedule.next_attempt = now() + 3_600.0;
+    let mut catalog = BTreeMap::new();
+    let mut updated = Vec::new();
+    for (provider, url) in sources {
+        match download_prices(&state.http, provider, url, date).await {
+            Ok(prices) => {
+                catalog.extend(prices);
+                updated.push(provider);
             }
-            result
+            Err((error, retry)) => {
+                errors.push(error);
+                let mut store = state.store.lock().unwrap();
+                store.saved.price_refresh_failed(provider, retry);
+                let _ = store.persist();
+            }
         }
-        Err((error, retry)) => {
+    }
+
+    // Commit successful sources together so usage is repriced only once.
+    let result = if updated.is_empty() {
+        Err(errors.join("\n"))
+    } else {
+        let providers = updated.clone();
+        let result = change_prices(app, move |saved| {
+            if !saved.official_pricing {
+                saved.catalog.clear();
+                saved.official_pricing = true;
+            }
+            saved.catalog.extend(catalog);
+            for provider in providers {
+                let source = saved.price_refreshes.entry(provider.into()).or_default();
+                source.date = date.to_string();
+                source.schedule.succeeded();
+                source.schedule.next_attempt = now() + 86_400.0;
+            }
+        }).await;
+        if result.is_err() {
             let mut store = state.store.lock().unwrap();
-            store.saved.price_schedule.failed(retry, now());
-            store.saved.price_schedule.next_attempt =
-                store.saved.price_schedule.next_attempt.max(now() + 3_600.0);
+            for provider in updated {
+                store.saved.price_refresh_failed(provider, None);
+            }
             let _ = store.persist();
-            Err(error)
         }
+        result
     };
     {
         let mut store = state.store.lock().unwrap();
         store.snapshot.updating_prices = false;
-        store.snapshot.price_update_error = result.as_ref().err().cloned();
+        store.snapshot.price_update_error = result.as_ref().err().cloned()
+            .or_else(|| (!errors.is_empty()).then(|| errors.join("\n")));
     }
     state.emit(app);
     result
@@ -1008,8 +1056,10 @@ pub fn start(app: AppHandle) {
                     store.snapshot.settings.antigravity_enabled
                         && now() >= store.saved.antigravity_announcements.next_request,
                     visible && !store.snapshot.usage.refreshing && now() >= store.next_usage_read,
-                    store.snapshot.settings.automatic_updates && !store.snapshot.updating_prices
-                        && store.saved.price_schedule.can_refresh(false, now()),
+                    store.snapshot.settings.automatic_updates
+                        && !store.snapshot.updating_prices
+                        && OFFICIAL_PRICE_SOURCES.iter()
+                            .any(|(provider, _)| store.saved.can_refresh_prices(provider, false, now())),
                     store.snapshot.settings.automatic_updates
                         && (opened || now() >= store.saved.next_update_check),
                 )

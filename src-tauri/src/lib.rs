@@ -259,6 +259,9 @@ async fn save_prices(
     app: AppHandle,
     prices: Vec<quota_core::ModelPricing>,
 ) -> Result<AppSnapshot, String> {
+    if prices.iter().any(quota_core::ModelPricing::is_anthropic) {
+        return Err("不支持此模型。".into());
+    }
     if prices
         .iter()
         .any(|price| !["codex", "antigravity"].contains(&price.service.as_str()) || !price.is_valid())

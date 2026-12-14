@@ -83,7 +83,7 @@ bash scripts/test.sh
 
 ## 本地用量存储与查询
 
-桌面端的用量历史保存在 `CodexQuotaDock/usage.sqlite3`。建表与版本管理见 `crates/quota-core/src/usage_schema.sql` 和 `usage_db.rs`。首次建库时，`usage_migration.rs` 流式遍历旧 JSON 的 `records` 映射，保留稳定 ID，将受支持记录的 Swift 纪元日期加上 978307200 秒转换到 Unix 纪元。旧服务记录和未知顶层元数据保存在兼容表中。应用核对支持的记录数及兼容记录数后，将数据和 `user_version` 一起提交。失败时整次迁移回滚，旧 JSON 原样保留，下次打开数据库时重试。清除历史不会重置迁移版本。[数据位置、备份与恢复](data/README.md#备份与恢复)
+桌面端的用量历史保存在 `CodexQuotaDock/usage.sqlite3`。建表与版本管理见 `crates/quota-core/src/usage_schema.sql` 和 `usage_db.rs`。首次建库时，`usage_migration.rs` 流式遍历旧 JSON 的 `records` 映射，保留稳定 ID，将受支持记录的 Swift 纪元日期加上 978307200 秒转换到 Unix 纪元。兼容记录和未知顶层元数据分别保存在 `legacy_records` 和 `legacy_metadata`。应用核对支持的记录数及兼容记录数后，将数据和 `user_version` 一起提交。失败时整次迁移回滚，旧 JSON 原样保留，下次打开数据库时重试。清除历史不会重置迁移版本。[数据位置、备份与恢复](data/README.md#备份与恢复)
 
 `usage_records` 按列保存 Token、报告状态、档位、计时与费用。写入或修正记录时通过 `price_record_breakdown` 计算金额，费用合计和分项都以十进制 TEXT 保存，未定价存为 NULL。聚合与金额排序使用基于 Rust Decimal 的 `decimal_sum` 和 `decimal` 排序规则。价格变更时，比较每个已用模型在新旧目录中实际匹配的价格，涵盖别名，在同一写事务内逐条重算受影响的记录并更新价格快照。
 
@@ -242,7 +242,7 @@ Antigravity 输入不含缓存、输出已包含思考；这与 Codex 输入拆�
 | --- | --- |
 | macOS 27.2 Apple Silicon | 仓库 `scripts/test.sh` 的 TypeScript、Vite 构建与 Rust 检查通过；最终局部调整另跑类型检查与 Rust 检查，未重复前端构建 |
 | 本机 Antigravity 2.29.0 原生记录 | 本次实际 Rust 桌面进程在隔离历史目录导入 324 条响应、11 会话、4 项目；全部补全原生模型与计时。多次后台扫描后仍为 324 条。新增输入 1,492,541、输出 362,001、缓存读取 17,656,799 |
-| 旧历史与覆盖 | 本机 199 条旧 Antigravity 历史保留且未计入；79 份旧 `.pb` 未覆盖。Codex 与其他服务原有历史保留。本机 CLI 目录没有完整日志，因此 CLI 来源发现已实现，尚无本机 CLI 历史样本实机验收 |
+| 旧历史与覆盖 | 本机 199 条旧 Antigravity 历史保留且未计入；79 份旧 `.pb` 未覆盖。Codex 原有历史保留。本机 CLI 目录没有完整日志，因此 CLI 来源发现已实现，尚无本机 CLI 历史样本实机验收 |
 | 官方 CLI 真实额度 | `agy 1.5.3` 只读查询成功。Gemini 周额度 99.928343%、五小时 100%；Claude/GPT 两桶 100%；Argon 周额度 80.242974%，与官方界面的 100% / 80% 取整显示一致 |
 | 官方界面关闭后查询 | 由 Computer Use 退出本轮启动的官方 Antigravity，并确认未运行；随后独立 CLI 查询仍成功。已使用周窗口的重置时间不变，分别为 2026-11-14 16:17:25 与 15:48:56（Asia/Shanghai），符合官方界面“5 天 5 小时”提示。条件为独立 CLI 已登录、系统登录存储可访问且网络正常 |
 | 一次 Chrome 离线关键流程 | 服务筛选、概览 / 明细 / 侧栏一致、来源区分、未知模型 / 价格、按服务自定义价格、按服务清除与刷新通过；新增选择器默认、聚焦、失焦与相邻控件对齐通过。CUA 原生选项菜单中方向键没有可判断结果，键盘箭头未验收 |
@@ -341,12 +341,10 @@ Windows 为两项服务各保留一个托盘图标和悬停提示。运行时读
 
 ### 官方定价维护
 
-`crates/quota-core/src/official_pricing.rs` 解析 OpenAI / Google / Anthropic 官方 Markdown，在线更新与内置快照生成共用同一实现。OpenAI 读取 Standard 与已确认的 Fast / Ultrafast 文字 Token 表，只有全部 Token 单价和长上下文档位比例一致时生成速度倍率；未提供长上下文 Fast 价或无法统一倍率的条目保持未知。Google 仅读取已确认文字模型的 Standard 付费列，区分 200K 上下文分档和带生效日期的促销价，不读免费、Batch、存储与工具价格。Claude 读取基准、缓存写入 / 命中价格及 Haiku 5.5 的 100K 分档。Antigravity 不推断实际订阅计费档位或缓存时长。
+`crates/quota-core/src/official_pricing.rs` 解析 OpenAI 和 Google 的官方 Markdown，在线更新与内置快照生成共用同一实现。OpenAI 按同级标题区分 Standard、Fast 和 Ultrafast 的文字 Token 表，单独读取 Codex 专用模型的标准价与 Fast 价，只有全部 Token 单价和长上下文档位比例一致时生成速度倍率；未提供长上下文 Fast 价或无法统一倍率的条目保持未知。Google 仅读取已确认文字模型的 Standard 付费列，区分 200K 上下文分档和带生效日期的促销价，不读免费、Batch、存储与工具价格。Antigravity 不推断实际订阅计费档位或缓存时长。
 
-桌面端的“自动检查更新”同时控制官方定价的每日刷新。定价有独立的持久化调度，手动刷新和后台刷新共用下载、校验与重算流程。三家来源全部解析成功后提交快照，自定义单价始终优先。
+桌面端的“自动检查更新”同时控制官方定价的每日刷新。手动刷新和后台刷新共用下载、校验与重算流程。`priceRefreshes` 按来源保存快照日期、下次请求时间与限流冷却期限。成功的价格合并后只重算一次历史，失败的来源保留上次单价和日期，至少一小时后自动重试。自定义单价始终优先。
 
-运行 `node scripts/update-prices.mjs` 下载公开文档并通过 `src-tauri/examples/update-prices.rs` 生成 `official-pricing.json`，同步 `BUNDLED_PRICE_DATE` 后审查 diff；不要手工修改生成 JSON。旧 `pricing-catalog.json` 只为当前官方页面未列出的历史模型提供兼容价格。旧设置的 models.dev 下载目录不覆盖新官方快照，自定义价格仍优先；`official_pricing` 标记新下载目录。内置快照共 89 条，Gemini 4 的 Argon、Carbon、Hydrogen、Neon 核验于 2026-12-10，其余价格核验于 2026-11-09。
+运行 `node scripts/update-prices.mjs` 下载公开文档并通过 `src-tauri/examples/update-prices.rs` 生成 `official-pricing.json`，同步 `BUNDLED_PRICE_DATE` 后审查 diff；不要手工修改生成 JSON。旧 `pricing-catalog.json` 只为当前官方页面未列出的历史模型提供兼容价格。旧设置的 models.dev 下载目录不覆盖新官方快照，自定义价格仍优先；`official_pricing` 标记新下载目录。内置快照核验于 2026-12-14，含 OpenAI 的 50 条服务与模型组合和 Google 的 12 条模型价格。
 
-官方页面没有本项目可直接使用的统一价格 JSON API，解析结构变化时更新会报错并保留原目录。2026-11-09 查阅 AIHOT 公开 OpenAPI，未找到模型价格查询端点；其价格榜单未作为机器更新来源。价格日期是快照核验/更新日期，不是历史账单日期；Google 促销到期后需更新，不在本地猜测未公布的未来价格。
-
-本次验收：`bash scripts/test.sh` 的前端类型检查、构建及 Rust 编译通过；用维护生成器经实际 HTTP 客户端下载三方官方文档并解析成功（56 / 11 / 19 条服务/模型价格）。Chrome 一次离线关键流程通过 Codex 范围筛选、两服务切换、搜索、同名阻止、新增/移除自定义、Gemini/Claude 单价、长上下文显隐、Esc 返回、Tab/方向键、默认/聚焦/失焦及相邻控件对齐；重名错误随输入清除的修复已复查。Antigravity 的“含未定价”筛选因浏览器被切换未单独完成；桌面命令持久化与费用重算、外链、其他平台和多尺寸未实机验收。未新增或修改自动化测试，仓库当前验证入口仅做编译与构建。
+官方页面没有本项目可直接使用的统一价格 JSON API，解析结构变化时更新会报错并保留该来源的价格。2026-11-09 查阅 AIHOT 公开 OpenAPI，未找到模型价格查询端点；其价格榜单未作为机器更新来源。价格日期是快照核验/更新日期，不是历史账单日期；Google 促销到期后需更新，不在本地猜测未公布的未来价格。
