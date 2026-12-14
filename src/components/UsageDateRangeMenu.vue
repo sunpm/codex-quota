@@ -3,6 +3,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
 import { ListboxContent, ListboxItem, ListboxRoot } from 'reka-ui'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { locale, t } from '@/lib/i18n'
 import { dateTimeKey, shiftDay } from '@/lib/usage'
@@ -75,9 +76,9 @@ const fullDates = computed(() => {
           </template>
         </ListboxContent>
       </ListboxRoot>
-      <div v-if="draftPeriod === 'custom'" class="usage-custom-dates" @input="updateDraftRange">
-        <label>{{ t('开始') }}<input v-model="start" type="datetime-local" step="any" :max="end" required :aria-invalid="!draftRange" :aria-describedby="!draftRange ? 'usage-range-error' : undefined" /></label>
-        <label>{{ t('结束') }}<input v-model="end" type="datetime-local" step="any" :min="start" required :aria-invalid="!draftRange" :aria-describedby="!draftRange ? 'usage-range-error' : undefined" /></label>
+      <div v-if="draftPeriod === 'custom'" class="usage-custom-dates">
+        <label>{{ t('开始') }}<Input v-model="start" type="datetime-local" data-size="sm" step="any" :max="end" required :aria-invalid="!draftRange" :aria-describedby="!draftRange ? 'usage-range-error' : undefined" @update:model-value="updateDraftRange" /></label>
+        <label>{{ t('结束') }}<Input v-model="end" type="datetime-local" data-size="sm" step="any" :min="start" required :aria-invalid="!draftRange" :aria-describedby="!draftRange ? 'usage-range-error' : undefined" @update:model-value="updateDraftRange" /></label>
         <p v-if="!draftRange" id="usage-range-error" class="text-destructive" role="alert">{{ t('请输入完整的开始、结束时间，且结束时间须晚于开始时间。') }}</p>
       </div>
     </PopoverContent>
@@ -93,5 +94,4 @@ const fullDates = computed(() => {
 .usage-period-option small { display: block; color: var(--muted); font-size: 11px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .usage-custom-dates { display: grid; gap: 6px; padding: 7px 5px 3px; }
 .usage-custom-dates label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
-.usage-custom-dates input { min-width: 0; width: 100%; }
 </style>

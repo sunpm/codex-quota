@@ -11,6 +11,7 @@ import { actionError, cancelUpdate, changeSettings, checkForUpdates, execute, is
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import AppDialogContent from './AppDialogContent.vue'
@@ -118,7 +119,7 @@ for (const { key } of thresholdFields) {
             <NativeSelectOption value="en" lang="en">English</NativeSelectOption>
           </NativeSelect>
         </div>
-        <div class="setting-row"><label for="refresh-interval">{{ t('刷新间隔') }}</label><Popover v-model:open="intervalOpen"><PopoverAnchor as-child><NativeSelect id="refresh-interval" :model-value="intervalSelection" @change="selectInterval(($event.target as HTMLSelectElement).value)"><NativeSelectOption v-for="item in intervals" :key="item.value" :value="item.value">{{ t(item.label) }}</NativeSelectOption><NativeSelectOption v-if="!intervals.some(item => item.value === state.settings.refreshInterval)" :value="state.settings.refreshInterval">{{ t('{count} 秒', { count: state.settings.refreshInterval }) }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义…') }}</NativeSelectOption></NativeSelect></PopoverAnchor><PopoverContent class="interval-popover" align="end"><form @submit.prevent="saveInterval"><label class="field" for="custom-interval">{{ t('刷新间隔（秒）') }}<input id="custom-interval" v-model.number="intervalDraft" type="number" min="30" step="1" required autofocus /></label><p class="muted">{{ t('最低 30 秒') }}</p><div class="dialog-actions"><Button size="sm" type="button" variant="outline" @click="intervalOpen = false">{{ t('取消') }}</Button><Button size="sm" type="submit">{{ t('保存') }}</Button></div></form></PopoverContent></Popover></div>
+        <div class="setting-row"><label for="refresh-interval">{{ t('刷新间隔') }}</label><Popover v-model:open="intervalOpen"><PopoverAnchor as-child><NativeSelect id="refresh-interval" :model-value="intervalSelection" @change="selectInterval(($event.target as HTMLSelectElement).value)"><NativeSelectOption v-for="item in intervals" :key="item.value" :value="item.value">{{ t(item.label) }}</NativeSelectOption><NativeSelectOption v-if="!intervals.some(item => item.value === state.settings.refreshInterval)" :value="state.settings.refreshInterval">{{ t('{count} 秒', { count: state.settings.refreshInterval }) }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义…') }}</NativeSelectOption></NativeSelect></PopoverAnchor><PopoverContent class="interval-popover" align="end"><form @submit.prevent="saveInterval"><label class="field" for="custom-interval">{{ t('刷新间隔（秒）') }}<Input id="custom-interval" v-model="intervalDraft" type="number" min="30" step="1" required autofocus /></label><p class="muted">{{ t('最低 30 秒') }}</p><div class="dialog-actions"><Button size="sm" type="button" variant="outline" @click="intervalOpen = false">{{ t('取消') }}</Button><Button size="sm" type="submit">{{ t('保存') }}</Button></div></form></PopoverContent></Popover></div>
         <div class="setting-row">
           <SettingLabel for="privacy" label="隐私模式" help="用编号代替项目和对话名称，隐藏路径、搜索词和会话 ID。用量照常统计。" />
           <Switch id="privacy" :aria-label="t('隐私模式')" :model-value="state.settings.privacyMode" @update:model-value="changeSettings({ privacyMode: $event })" />
@@ -163,7 +164,7 @@ for (const { key } of thresholdFields) {
               <form class="setting-row low-quota-setting" @submit.prevent="saveThresholds">
                 <label v-for="field in visibleThresholds" :key="field.key">
                   {{ t(field.label) }}
-                  <input v-model.number="thresholdDraft[field.key]" type="number" min="1" max="99" step="1" required />
+                  <Input v-model="thresholdDraft[field.key]" type="number" min="1" max="99" step="1" required />
                 </label>
                 <Button type="submit" variant="outline" :disabled="!state.settings.monitoringEnabled || !thresholdsChanged">{{ t('保存') }}</Button>
               </form>
@@ -270,7 +271,7 @@ for (const { key } of thresholdFields) {
 .metrics-label { white-space: normal; text-align: left; }
 .low-quota-setting { justify-content: flex-start; flex-wrap: wrap; gap: 8px 12px; }
 .low-quota-setting label { display: inline-flex; align-items: center; gap: 6px; }
-.low-quota-setting input { width: 70px; font-variant-numeric: tabular-nums; }
+.low-quota-setting input { width: 70px; }
 .release-notes { white-space: normal; }
 .antigravity-setup { display: grid; gap: 8px; }
 .reminder-note { font-size: 12px; }
