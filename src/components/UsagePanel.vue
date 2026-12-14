@@ -17,6 +17,7 @@ import TableHeaderHelp from './TableHeaderHelp.vue'
 import UsageRecordTable from './UsageRecordTable.vue'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import UsageActivity from './UsageActivity.vue'
 import UsageOverview from './UsageOverview.vue'
@@ -303,7 +304,7 @@ function openTimeRecords(from: number, to: number) {
           <div class="record-actions">
             <label class="search-box">
               <Search :size="14" />
-              <input v-model="search" :type="state.settings.privacyMode ? 'password' : 'text'" autocomplete="off" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
+              <Input v-model="search" data-size="sm" :type="state.settings.privacyMode ? 'password' : 'text'" autocomplete="off" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
             </label>
             <template v-if="recordView">
               <DetailColumnsMenu :selected="state.settings.detailColumns" />

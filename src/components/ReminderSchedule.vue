@@ -4,6 +4,7 @@ import { locale, t } from '@/lib/i18n'
 import { Plus, X } from '@lucide/vue'
 import { actionError, changeSettings } from '@/lib/app'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 
@@ -105,7 +106,7 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
       <form @submit.prevent="save">
         <label :for="`${id}-amount`">{{ t('提前时间') }}</label>
         <div class="reminder-inputs">
-          <input :id="`${id}-amount`" v-model.number="amount" type="number" min="1" :max="Math.floor(4294967295 / unit)" step="1" required :disabled="saving" :aria-invalid="!!error" :aria-describedby="error ? `${id}-error` : undefined" @input="error = ''" />
+          <Input :id="`${id}-amount`" v-model="amount" type="number" min="1" :max="Math.floor(4294967295 / unit)" step="1" required :disabled="saving" :aria-invalid="!!error" :aria-describedby="error ? `${id}-error` : undefined" @input="error = ''" />
           <NativeSelect :model-value="unit" :aria-label="t('时间单位')" :disabled="saving" data-size="default" @change="unit = Number(($event.target as HTMLSelectElement).value); error = ''"><NativeSelectOption v-for="unit in units" :key="unit.value" :value="unit.value">{{ unitNames.of(unit.unit) }}</NativeSelectOption></NativeSelect>
         </div>
         <p v-if="error" :id="`${id}-error`" class="reminder-error" role="alert">{{ t(error) }}</p>
@@ -124,6 +125,5 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
 .reminder-time > :deep([data-slot=button][data-size=icon-xs]) { width: 22px; height: 22px; border-radius: 4px; }
 .reminder-popover { width: 260px; }
 .reminder-inputs { display: flex; gap: 8px; margin-top: 8px; }
-.reminder-inputs input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
 .reminder-error { margin-top: 8px; color: var(--destructive); font-size: 12px; }
 </style>

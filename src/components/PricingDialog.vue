@@ -147,7 +147,7 @@ async function save() {
         <div class="pricing-toolbar">
           <NativeSelect v-model="service" :aria-label="t('定价服务')" :disabled="!!busy"><NativeSelectOption value="codex">Codex</NativeSelectOption><NativeSelectOption value="antigravity">Antigravity</NativeSelectOption></NativeSelect>
           <NativeSelect v-model="scope" :aria-label="t('模型范围')" :disabled="!!busy"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption value="used">{{ t('有用量') }}</NativeSelectOption><NativeSelectOption value="unpriced">{{ t('含未定价') }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义') }}</NativeSelectOption></NativeSelect>
-          <label class="search-box"><Search :size="14" /><input v-model="search" :disabled="!!busy" :placeholder="t('搜索模型')" :aria-label="t('搜索模型')" /></label>
+          <label class="search-box"><Search :size="14" /><Input v-model="search" data-size="sm" :disabled="!!busy" :placeholder="t('搜索模型')" :aria-label="t('搜索模型')" /></label>
           <Button variant="outline" size="sm" :disabled="!!busy || updatingPrices" @click="updatePrices"><RefreshCw :size="14" :class="{ spinning: updatingPrices }" />{{ updatingPrices ? t('更新中…') : t('更新官方价格') }}</Button>
           <Button id="pricing-add-button" variant="outline" size="sm" :disabled="!!busy" @click="edit()"><Plus :size="14" />{{ t('添加…') }}</Button>
         </div>
@@ -191,7 +191,7 @@ async function save() {
           </fieldset>
           <fieldset class="price-section" :disabled="!!busy">
             <legend>{{ t('长上下文') }}</legend>
-            <div class="price-grid"><label class="field">{{ t('输入阈值（Tokens）') }}<input type="number" min="1" max="99999999" step="1" :placeholder="t('不分档')" :value="editing.contextThreshold ?? ''" @input="editing.contextThreshold = ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : null; editing.longContextRates ??= emptyRates()" /></label></div>
+            <div class="price-grid"><label class="field">{{ t('输入阈值（Tokens）') }}<Input type="number" min="1" max="99999999" step="1" :placeholder="t('不分档')" :model-value="editing.contextThreshold ?? ''" @update:model-value="editing.contextThreshold = $event === '' ? null : Number($event); editing.longContextRates ??= emptyRates()" /></label></div>
             <template v-if="editing.contextThreshold">
               <p class="muted price-context-note">{{ t('单条请求的全部输入（含缓存）超过阈值时，使用以下单价。') }}</p>
               <div class="price-grid"><label v-for="field in fields" :key="field.key" class="field">{{ field.label }}<input type="number" min="0" max="999999999" step="any" :placeholder="t('未知')" :value="editing.longContextRates?.[field.key] ?? ''" @input="setRate(editing.longContextRates ??= emptyRates(), field.key, $event)" /></label></div>
