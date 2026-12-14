@@ -1,5 +1,5 @@
 use super::{put_record, Prices};
-use crate::{UsageRecord, SWIFT_EPOCH_OFFSET};
+use crate::{is_anthropic_model, UsageRecord, SWIFT_EPOCH_OFFSET};
 use rusqlite::{params, Connection};
 use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, Visitor};
 use serde_json::Value;
@@ -127,6 +127,10 @@ impl<'de> Visitor<'de> for Records<'_> {
             .map_err(M::Error::custom)?;
         while let Some((id, value)) = map.next_entry::<String, Value>()? {
             let service = value.get("service").and_then(Value::as_str);
+            let model = value.get("model").and_then(Value::as_str);
+            if service.is_some_and(is_anthropic_model) || model.is_some_and(is_anthropic_model) {
+                continue;
+            }
             if service == Some("codex")
                 || (service == Some("antigravity") && id.starts_with("antigravity:v2:"))
             {

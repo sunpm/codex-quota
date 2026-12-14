@@ -1,5 +1,5 @@
 use crate::{
-    lookup_price, price_record_breakdown, Decimal, ModelPricing, UsageRecord, UsageTokens,
+    is_anthropic_model, lookup_price, price_record_breakdown, Decimal, ModelPricing, UsageRecord, UsageTokens,
 };
 use rusqlite::{
     functions::{Aggregate, Context, FunctionFlags},
@@ -40,12 +40,16 @@ pub fn open(path: &Path, prices: &Prices) -> Result<Connection, String> {
             tx.execute_batch(include_str!("usage_schema.sql"))
                 .map_err(db_error)?;
             migration::import(&tx, &path.with_file_name("usage-history.json"), prices)?;
+            prune_projects(&tx).map_err(db_error)?;
             save_prices(&tx, prices).map_err(db_error)?;
             // 表结构、旧记录、迁移完成标记同一次提交。清空数据不会重置版本。
             tx.pragma_update(None, "user_version", 1)
                 .map_err(db_error)?;
         }
-        1 => reprice(&tx, prices).map_err(db_error)?,
+        1 => {
+            remove_anthropic_usage(&tx).map_err(db_error)?;
+            reprice(&tx, prices).map_err(db_error)?;
+        }
         _ => return Err("用量数据库版本暂不兼容，请使用更新版本的应用。".into()),
     }
     tx.commit().map_err(db_error)?;
@@ -53,6 +57,36 @@ pub fn open(path: &Path, prices: &Prices) -> Result<Connection, String> {
     db.pragma_update(None, "journal_mode", "WAL")
         .map_err(db_error)?;
     Ok(db)
+}
+
+fn remove_anthropic_usage(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.create_scalar_function("is_anthropic", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
+        Ok(ctx.get_raw(0).as_str_or_null()?.is_some_and(is_anthropic_model))
+    })?;
+    // Group on the model index so the predicate runs once per model, not once per request.
+    let active = tx.execute(
+        "DELETE FROM usage_records WHERE (service, model) IN (
+            SELECT service, model FROM usage_records GROUP BY service, model
+            HAVING is_anthropic(service) OR is_anthropic(model)
+        )", [],
+    )?;
+    let legacy = tx.execute(
+        "DELETE FROM legacy_records
+         WHERE is_anthropic(service) OR is_anthropic(json_extract(value, '$.model'))", [],
+    )?;
+    if active + legacy > 0 {
+        prune_projects(tx)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn prune_projects(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM project_roots WHERE project NOT IN (
+            SELECT project FROM usage_records UNION SELECT project FROM legacy_records WHERE project IS NOT NULL
+        )", [],
+    )?;
+    Ok(())
 }
 
 pub fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
@@ -166,7 +200,13 @@ pub(crate) fn put_record(
     db: &Connection,
     r: &UsageRecord,
     prices: &Prices,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
+    // A later source can resolve a previously unknown model for this same request.
+    if is_anthropic_model(&r.model) {
+        return db.prepare_cached("DELETE FROM usage_records WHERE id=?")?
+            .execute([&r.id])
+            .map(|deleted| deleted != 0);
+    }
     let t = &r.tokens;
     let costs = amounts(r, prices);
     db.prepare_cached(
@@ -181,7 +221,7 @@ pub(crate) fn put_record(
         r.estimated_duration, r.estimated_first_token,
         costs[0], costs[1], costs[2], costs[3], costs[4]
     ])?;
-    Ok(())
+    Ok(true)
 }
 
 pub fn usage_prices(db: &Connection) -> rusqlite::Result<Prices> {

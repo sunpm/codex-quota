@@ -2,7 +2,7 @@
 // SQLite coverage and timestamp rules informed by CodexBar (MIT).
 // See Resources/ThirdPartyNotices/antigravity-usage-NOTICE.txt.
 use crate::{
-    parse_timestamp,
+    is_anthropic_model, parse_timestamp,
     usage::{encode_state, load_sources, remove_sources, save_source, Stamp},
     usage_db::{db_error, get_record, put_record},
     AntigravityImportResult, ModelPricing, UsageRecord, UsageScan, UsageTokens,
@@ -128,7 +128,8 @@ impl AntigravityUsageReader {
         let tx = db.transaction().map_err(db_error)?;
         for (session, copies) in sources {
             let source = &copies[0];
-            let scan = source.read(&session);
+            let mut scan = source.read(&session);
+            scan.records.retain(|_, record| !is_anthropic_model(&record.model));
             result.warnings.extend(scan.warnings);
             if scan.read_failed || scan.records.is_empty() {
                 continue;
@@ -319,8 +320,7 @@ fn refresh_session(
                 continue;
             }
         }
-        put_record(&tx, &record, prices)?;
-        changed = true;
+        changed |= put_record(&tx, &record, prices)?;
     }
     if !retry {
         save_source(&tx, "antigravity", session, &encode_state(&progress)?)?;
@@ -432,17 +432,12 @@ fn known_model(value: &str) -> Option<String> {
 }
 
 pub(crate) fn model_id(value: &str) -> String {
-    let id = value
+    value
         .to_ascii_lowercase()
         .replace(['(', ')'], "")
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join("-");
-    if id.starts_with("claude-") {
-        id.replace('.', "-")
-    } else {
-        id
-    }
+        .join("-")
 }
 
 // Only a native generation identifies a planner. The same ID in a transcript can
@@ -616,11 +611,13 @@ fn read_session(
             estimated_duration: old.and_then(|r| r.estimated_duration),
             estimated_first_token: old.and_then(|r| r.estimated_first_token),
         };
-        has_jsonl_only_steps |= old.is_none();
+        has_jsonl_only_steps |= old.is_none() && !is_anthropic_model(&record.model);
         records.insert(key, record);
     }
     // A JSONL-only step may describe the same generation as an unlinked SQLite row.
-    if has_jsonl_only_steps && records.keys().any(|id| id.starts_with("g:")) {
+    if has_jsonl_only_steps && records.iter().any(|(id, record)| {
+        id.starts_with("g:") && !is_anthropic_model(&record.model)
+    }) {
         scan.ambiguous = true;
     }
     let prefix = format!("antigravity:v2:{session}:");
@@ -636,7 +633,9 @@ fn read_session(
             scan.replaced_ids.insert(format!("{prefix}g:{generation}"));
         }
     }
-    let missing = scan.records.values().filter(|r| !r.tokens.complete()).count();
+    let missing = scan.records.values()
+        .filter(|r| !r.tokens.complete() && !is_anthropic_model(&r.model))
+        .count();
     if missing > 0 {
         scan.warnings.push(format!(
             "Antigravity：{missing} 条记录缺少部分 Token，汇总仅包含已知计数，费用未知。"
@@ -860,7 +859,8 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
         let model = tier
             .filter(|name| {
                 let id = model_id(name);
-                id.starts_with("gemini-4-") && id != "gemini-4-hydrogen-orchestrator"
+                is_anthropic_model(name)
+                    || (id.starts_with("gemini-4-") && id != "gemini-4-hydrogen-orchestrator")
             })
             .or_else(|| orchestrator_planner(base).map(str::to_owned))
             .or_else(|| known_model(base))

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, str::FromStr};
 
-pub const BUNDLED_PRICE_DATE: &str = "2026-12-10";
+pub const BUNDLED_PRICE_DATE: &str = "2026-12-14";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +47,10 @@ pub struct ModelPricing {
 }
 
 impl ModelPricing {
+    pub fn is_anthropic(&self) -> bool {
+        crate::is_anthropic_model(&self.service) || crate::is_anthropic_model(&self.model)
+    }
+
     pub fn key(&self) -> String {
         format!("{}:{}", self.service, self.model.to_lowercase())
     }
@@ -251,10 +255,7 @@ pub fn lookup_price<'a>(
         .strip_prefix("openai/")
         .or_else(|| {
             (service == "antigravity")
-                .then(|| {
-                    raw.strip_prefix("google/")
-                        .or_else(|| raw.strip_prefix("anthropic/"))
-                })
+                .then(|| raw.strip_prefix("google/"))
                 .flatten()
         })
         .unwrap_or(&raw);
@@ -314,9 +315,6 @@ fn antigravity_price<'a>(
     if let Some(price) = find(&id) {
         return Some(price);
     }
-    if id.starts_with("claude-") {
-        return id.strip_suffix("-thinking").and_then(find);
-    }
     if matches!(
         id.as_str(),
         "gemini-flash-worker-agy" | "gemini-4-hydrogen-orchestrator"
@@ -354,7 +352,6 @@ pub fn decode_catalog(data: &[u8]) -> Result<BTreeMap<String, ModelPricing>, Str
     for (provider, service) in [
         ("openai", "codex"),
         ("google", "antigravity"),
-        ("anthropic", "antigravity"),
         ("openai", "antigravity"),
     ] {
         let Some(models) = root

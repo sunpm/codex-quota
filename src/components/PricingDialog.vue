@@ -22,6 +22,7 @@ const scope = ref<'all' | 'used' | 'unpriced' | 'custom'>('all')
 const editing = ref<ModelPricing | null>(null)
 const busy = ref<'update' | 'save' | 'reset' | null>(null)
 const updatingPrices = computed(() => busy.value === 'update' || props.state.updatingPrices)
+const separateDates = computed(() => service.value === 'antigravity' && props.state.googlePriceDate && props.state.googlePriceDate !== props.state.priceDate)
 const error = ref<string | null>(null)
 const updated = ref(false)
 const returnTarget = ref<string | null>(null)
@@ -150,8 +151,15 @@ async function save() {
           <Button variant="outline" size="sm" :disabled="!!busy || updatingPrices" @click="updatePrices"><RefreshCw :size="14" :class="{ spinning: updatingPrices }" />{{ updatingPrices ? t('更新中…') : t('更新官方价格') }}</Button>
           <Button id="pricing-add-button" variant="outline" size="sm" :disabled="!!busy" @click="edit()"><Plus :size="14" />{{ t('添加…') }}</Button>
         </div>
-        <div class="pricing-meta muted"><span>{{ t('价格快照 · {date}', { date: state.priceDate || t('内置') }) }}</span><span class="pricing-sources"><button @click="openExternal('https://developers.openai.com/api/docs/pricing')">OpenAI</button><template v-if="service === 'antigravity'"><button @click="openExternal('https://ai.google.dev/gemini-api/docs/pricing')">Google</button><button @click="openExternal('https://platform.claude.com/docs/en/about-claude/pricing')">Anthropic</button></template></span><span v-if="usage || scope === 'all' || scope === 'custom'">{{ t('{count} 个模型', { count: filtered.length.toLocaleString(locale) }) }}</span></div>
-        <p v-if="error || state.priceUpdateError" class="notice warning" role="alert">{{ backendText(error || state.priceUpdateError || '') }}</p>
+        <div class="pricing-meta muted">
+          <span v-if="!separateDates">{{ t('价格快照 · {date}', { date: state.priceDate || t('内置') }) }}</span>
+          <span class="pricing-sources">
+            <button @click="openExternal('https://developers.openai.com/api/docs/pricing')">OpenAI{{ separateDates ? ' · ' + state.priceDate : '' }}</button>
+            <button v-if="service === 'antigravity'" @click="openExternal('https://ai.google.dev/gemini-api/docs/pricing')">Google{{ separateDates ? ' · ' + state.googlePriceDate : '' }}</button>
+          </span>
+          <span v-if="usage || scope === 'all' || scope === 'custom'">{{ t('{count} 个模型', { count: filtered.length.toLocaleString(locale) }) }}</span>
+        </div>
+        <p v-if="error || state.priceUpdateError" class="notice warning" role="alert">{{ (error || state.priceUpdateError || '').split('\n').map(backendText).join(' ') }}</p>
         <p v-else-if="updated" class="muted" role="status">{{ isPreview ? t('离线预览不下载官方价格。') : t('官方价格已更新，自定义价格已保留。') }}</p>
         <div ref="tableScroll" class="table-scroll">
           <table class="pricing-table">

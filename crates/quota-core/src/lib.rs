@@ -26,6 +26,11 @@ pub use usage_db::{
 
 pub const SWIFT_EPOCH_OFFSET: f64 = 978_307_200.0;
 
+pub fn is_anthropic_model(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part.eq_ignore_ascii_case("claude") || part.eq_ignore_ascii_case("anthropic"))
+}
+
 pub fn parse_timestamp(value: &str) -> Option<f64> {
     chrono::DateTime::parse_from_rfc3339(value)
         .ok()

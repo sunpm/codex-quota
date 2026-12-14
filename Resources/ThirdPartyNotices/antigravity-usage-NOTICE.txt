@@ -29,8 +29,6 @@ License: CodexBar-LICENSE.txt
 
 models.dev (MIT), Copyright (c) 2025 models.dev
 https://github.com/anomalyco/models.dev/tree/7e4631a92c6459f4508371fe42dd1f499f9060d8
-Google and OpenAI complete provider objects retrieved from the public v1 API;
-Anthropic text prices derived from pinned provider TOML entries for Sonnet/Opus
-4.5, 4.6, 5 and 5.5. Snapshot date: 2026-11-09.
+Google and OpenAI provider objects retrieved from the public v1 API on 2026-11-09.
 Only recorded, recognized model IDs are matched. Unknown suffixes remain unpriced.
 License: models-dev-LICENSE.txt
