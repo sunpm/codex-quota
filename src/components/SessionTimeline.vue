@@ -7,7 +7,7 @@ import { locale, t } from '@/lib/i18n'
 import { cacheHitRate, dateText, knownTokens, modelName, money, outputSpeed, percent, reportedTokenCount, shortTokens, tokenCount } from '@/lib/usage'
 import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
 import { Button } from '@/components/ui/button'
-import Chart from './Chart.vue'
+import Chart, { chartTooltip } from './Chart.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageRecordDialog from './UsageRecordDialog.vue'
 
@@ -42,7 +42,7 @@ const trend = computed<EChartsCoreOption>(() => {
   const hasLine = metric.values.some(value => value !== null)
   return {
     grid: { left: 52, right: hasLine ? 54 : 12, top: 31, bottom: 26 },
-    tooltip: { trigger: 'axis', confine: true, renderMode: 'richText' },
+    tooltip: { ...chartTooltip, trigger: 'axis', confine: true },
     xAxis: { type: 'category', data: props.records.map((_, i) => String(i + 1)), axisTick: { show: false } },
     yAxis: [
       { type: 'value', name: 'Tokens', min: 0, splitNumber: 4, axisLabel: { formatter: shortTokens }, splitLine: { lineStyle: { color: '#88888838' } } },
@@ -53,6 +53,7 @@ const trend = computed<EChartsCoreOption>(() => {
       ...props.parts.map(part => ({
         type: 'bar', name: part.label, stack: 'tokens', barMaxWidth: 54, barCategoryGap: '12%',
         itemStyle: { color: part.color },
+        tooltip: { valueFormatter: (value: number | null) => value?.toLocaleString(locale.value) ?? '—' },
         data: props.records.map(row => reportedTokenCount(row, part.kind)),
       })),
       {

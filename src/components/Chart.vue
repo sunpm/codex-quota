@@ -1,3 +1,14 @@
+<script lang="ts">
+import type { TooltipComponentOption } from 'echarts/components'
+
+export const chartTooltip = {
+  renderMode: 'html', transitionDuration: 0, hideDelay: 0,
+  backgroundColor: 'var(--popover)', borderColor: 'var(--border)', borderRadius: 6, padding: [6, 10],
+  textStyle: { color: 'var(--foreground)', fontSize: 12, fontWeight: 400 },
+  extraCssText: 'font-family:inherit;font-variant-numeric:tabular-nums;box-shadow:var(--shadow-md)',
+} satisfies TooltipComponentOption
+</script>
+
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, watch, useTemplateRef } from 'vue'
 import { locale } from '@/lib/i18n'
