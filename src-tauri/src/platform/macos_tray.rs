@@ -34,7 +34,7 @@ pub(super) fn show_progress_icons(menu: &impl tauri::menu::ContextMenu) {
     }
 }
 
-pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, tooltip: String) {
+pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, description: String) {
     let _ = tray.with_inner_tray_icon(move |tray| {
         let mtm = MainThreadMarker::new().expect("Tray updates run on the main thread");
         let Some(button) = tray.ns_status_item().and_then(|item| item.button(mtm)) else {
@@ -53,9 +53,9 @@ pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, tooltip: 
             button.setImage(Some(&double_image(rows)));
         }
         button.setAccessibilityLabel(Some(ns_string!("Codex Quota")));
-        button.setAccessibilityValueDescription(Some(&NSString::from_str(&tooltip)));
-        // tray-icon 写入提示时会按按钮的新尺寸同步鼠标事件区域。
-        let _ = tray.set_tooltip(Some(tooltip));
+        button.setAccessibilityValueDescription(Some(&NSString::from_str(&description)));
+        // 清空提示时，tray-icon 仍会按按钮的新尺寸同步鼠标事件区域。
+        let _ = tray.set_tooltip(None::<&str>);
     });
 }
 
