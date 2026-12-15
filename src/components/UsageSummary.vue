@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Database, Wallet } from '@lucide/vue'
 import { locale, t } from '@/lib/i18n'
-import { costCardTitle, costParts, costTooltip, dateText, money, percent, shortTokens, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
+import { costCardTitle, costParts, costTooltip, dateText, money, percent, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
 import type { SessionCosts, UsageSummary } from '@/types'
 import SessionBreakdown from './SessionBreakdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
@@ -37,7 +37,7 @@ const priorText = computed(() => {
           <UsageComparison kind="tokens" :current="total.tokens" :previous="previous.total.tokens" />
         </div>
       </header>
-      <SessionBreakdown :total="total.tokens" :value="shortTokens(total.tokens)" :title="`${total.tokens.toLocaleString(locale)} Tokens`"
+      <SessionBreakdown :total="total.tokens" :title="`${total.tokens.toLocaleString(locale)} Tokens`"
         :label="total.incomplete ? t('已知用量') : t('总用量')" :parts="tokens" />
       <footer>
         <span :title="t('缓存命中 ÷ 全部输入')">{{ t('缓存命中率') }} <strong><AnimatedNumber :value="total.hitRate" kind="rate" /></strong></span>
@@ -89,7 +89,7 @@ header, footer { justify-content: space-between; flex-wrap: wrap; gap: 3px 10px;
 .token-panel :deep(.breakdown) { grid-template-columns: 124px minmax(0, 1fr); gap: 20px; padding-block: 1px; }
 .token-panel :deep(.breakdown-ring) { width: 122px; height: 122px; padding: 13px; }
 .token-panel :deep(.breakdown-ring strong) { font-size: 19px; letter-spacing: -.35px; }
-.token-panel :deep(.breakdown-ring span) { font-size: 11px; }
+.token-panel :deep(.breakdown-ring strong + span) { font-size: 11px; }
 .token-panel :deep(dl) { gap: 17px 24px; }
 .token-panel :deep(dl > div) { row-gap: 3px; font-size: 12px; }
 .token-panel :deep(dt) { font-weight: 500; gap: 6px; }
