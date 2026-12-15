@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.40.1](https://github.com/sunpm/codex-quota/releases/tag/v0.40.1)
+
+<!-- Release notes generated using configuration in .github/release.yml at 09a828d2f651ade3f7b36e0003ff5a5b7d82e65e -->
+
+### What's Changed
+#### 更新内容
+* refactor(ui): 统一表单与搜索输入框为 Input 组件 by @sunpm in https://github.com/sunpm/codex-quota/pull/106
+* feat(ui): 统一热力图与趋势图的悬停提示 by @sunpm in https://github.com/sunpm/codex-quota/pull/107
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.40.0...v0.40.1
+
 ## [0.40.0](https://github.com/sunpm/codex-quota/releases/tag/v0.40.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at b488e36c996e59edcd18d14dd9e6b53c02447255 -->
