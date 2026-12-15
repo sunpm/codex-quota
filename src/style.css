@@ -184,6 +184,7 @@ input[type=datetime-local], input[type=number] { font-variant-numeric: tabular-n
 .source-label { display: flex; flex: none; align-items: center; gap: 2px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .source-info-trigger { cursor: help; }
 .source-info-tooltip { z-index: 50; max-width: 280px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover); color: var(--foreground); font-size: 12px; line-height: 1.6; }
+.activity-tooltip { max-width: var(--reka-tooltip-content-available-width); padding: 6px 10px; line-height: 18px; }
 number-flow-vue { font-variant-numeric: tabular-nums; --number-flow-mask-height: .08em; }
 .summary-change { justify-self: start; color: var(--muted); font-size: 12px; line-height: 18px; }
 .summary-change[data-direction=increase] { color: var(--usage-increase); }
@@ -202,7 +203,7 @@ number-flow-vue { font-variant-numeric: tabular-nums; --number-flow-mask-height:
 .section-heading .count { font-weight: 400; color: var(--muted); padding-left: 5px; }
 .heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .chart { min-width: 0; width: 100%; }
-.trend-tip { min-width: 218px; max-width: min(440px, 85vw); color: var(--foreground); font: 12px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.trend-tip { min-width: 218px; max-width: min(440px, 85vw); }
 .trend-tip > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; line-height: 21px; }
 .trend-tip span { overflow-wrap: anywhere; white-space: normal; }
 .trend-tip i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
@@ -616,7 +617,7 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 .popover-kv-row { font-size: 11px; }
 .popover-kv-row strong { font-size: 12px; font-weight: 600; }
 .popover-kv-row .glass-sub { flex-shrink: 0; max-width: 62%; }
-.popover-window, .popover-plan-name, .popover-kv-row strong, .popover-token-stats strong, .popover-cost-value, .popover-activity-tip, .popover-ag-name {
+.popover-window, .popover-plan-name, .popover-kv-row strong, .popover-token-stats strong, .popover-cost-value, .popover-ag-name {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .popover-reset-meta { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--glass-divider); padding-top: 6px; }
@@ -645,8 +646,7 @@ html.popover-mode, html.popover-mode body { background: transparent !important; 
 .popover-bar-slot:is(:hover, :focus-visible) .popover-bar-fill { background: var(--glass-fg); }
 
 .popover-activity-card { display: flex; flex-direction: column; gap: 6px; padding-block: 8px; }
-.popover-activity-head { display: flex; align-items: center; gap: 8px; }
-.popover-activity-tip { flex: 1; text-align: right; font-size: 11px; color: var(--glass-muted); }
+.popover-activity-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .popover-segmented { display: inline-flex; padding: 2px; gap: 1px; border-radius: 999px; background: var(--glass-track); }
 .popover-seg-btn { height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--glass-muted); }
 .popover-activity-grid { display: flex; gap: 2px; flex: 1; }

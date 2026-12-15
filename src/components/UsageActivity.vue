@@ -5,10 +5,10 @@ import { groupBy } from '@pmun/utils'
 import { dayKey, shiftDay, startOfDay, summarize, summaryMoney } from '@/lib/usage'
 import { locale, t } from '@/lib/i18n'
 import type { UsageRecord, UsageSummary } from '@/types'
+import ActivityTooltip from './ActivityTooltip.vue'
 
 const props = defineProps<{ records: UsageRecord[]; activity?: UsageSummary[]; now: number }>()
 const emit = defineEmits<{ select: [from: number, to: number] }>()
-const hover = ref('')
 const focus = ref('')
 const today = computed(() => startOfDay(new Date(props.now * 1000)))
 const first = computed(() => shiftDay(today.value, -370))
@@ -23,7 +23,6 @@ const days = computed(() => {
     return { key, date, tokens: total.tokens, label: `${dates.format(date)} · ${value}` }
   })
 })
-const hoverLabel = computed(() => hover.value && days.value.find(day => day.key === hover.value)?.label)
 const weeks = computed(() => {
   const offset = (first.value.getDay() + 6) % 7
   const peak = Math.max(1, ...days.value.map(day => day.tokens))
@@ -53,19 +52,21 @@ function move(event: KeyboardEvent) {
   <section class="surface annual">
     <header>
       <h2><CalendarDays />{{ t('Token 活动') }}</h2>
-      <span>{{ hoverLabel || t('过去一年') }}</span>
+      <span>{{ t('过去一年') }}</span>
       <div class="scale">{{ t('低') }}<i v-for="i in 5" :key="i" :data-level="i - 1" />{{ t('高') }}</div>
     </header>
-    <div class="calendar" @mouseleave="hover = ''" @keydown="move" @focusout="hover = ''">
-      <div class="weekdays"><span /><span v-for="(name, i) in weekdays" :key="i">{{ name }}</span></div>
-      <div v-for="week in weeks" :key="week.days[0].key" class="week">
-        <span>{{ week.month }}</span>
-        <button v-for="day in week.days" :key="day.key" :data-level="day.level" :aria-label="day.label"
-          :style="{ gridRow: (day.date.getDay() + 6) % 7 + 2 }" :tabindex="day.key === focusedDay ? 0 : -1"
-          @focus="focus = day.key; hover = day.key" @mouseenter="hover = day.key"
-          @click="emit('select', day.date.getTime() / 1000, shiftDay(day.date, 1).getTime() / 1000)" />
+    <ActivityTooltip>
+      <div class="calendar" @keydown="move">
+        <div class="weekdays"><span /><span v-for="(name, i) in weekdays" :key="i">{{ name }}</span></div>
+        <div v-for="week in weeks" :key="week.days[0].key" class="week">
+          <span>{{ week.month }}</span>
+          <button v-for="day in week.days" :key="day.key" :data-level="day.level" :aria-label="day.label"
+            :style="{ gridRow: (day.date.getDay() + 6) % 7 + 2 }" :tabindex="day.key === focusedDay ? 0 : -1"
+            @focus="focus = day.key"
+            @click="emit('select', day.date.getTime() / 1000, shiftDay(day.date, 1).getTime() / 1000)" />
+        </div>
       </div>
-    </div>
+    </ActivityTooltip>
   </section>
 </template>
 

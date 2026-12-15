@@ -12,7 +12,7 @@ import { categoryTokens, compareSummaries, dateText, dayKey, metricShare, modelN
 import { overviewHitRate as showHit, overviewTrendGroup as stackBy, overviewTrendMetric as trendMetric } from '@/lib/usage-filters'
 import type { OverviewData, UsageCosts } from '@/lib/usage-query'
 import type { ServiceFilter, UsageRecord, UsageSummary as SummaryTotals } from '@/types'
-import Chart from './Chart.vue'
+import Chart, { chartTooltip } from './Chart.vue'
 import SlidingSelection from './SlidingSelection.vue'
 import UsageSummary from './UsageSummary.vue'
 
@@ -179,8 +179,7 @@ const trend = computed<EChartsCoreOption>(() => {
   const background = dark.value ? '#202125' : '#fff'
   return {
     grid: { top: today ? 26 : 14, bottom: 26, left: 56, right: showRate.value ? 43 : 16 },
-    tooltip: { trigger: today ? 'item' : 'axis', renderMode: 'html', appendTo: 'body', backgroundColor: background,
-      borderColor: dark.value ? '#424650' : '#dedfe2', borderWidth: 1, transitionDuration: 0, hideDelay: 0, padding: [10, 12],
+    tooltip: { ...chartTooltip, trigger: today ? 'item' : 'axis', appendTo: 'body',
       axisPointer: { type: 'shadow', shadowStyle: { color: '#8888881c' } }, formatter: trendTooltip },
     xAxis,
     yAxis: [

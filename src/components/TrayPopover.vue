@@ -9,6 +9,7 @@ import { previewTraySummary } from '@/lib/preview'
 import { locale, quotaErrorText, t } from '@/lib/i18n'
 import { availableResetCredits, compactCountdown, dateText, dayKey, nextCreditExpiry, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
 import type { AppSnapshot, TraySummary, UsageService } from '@/types'
+import ActivityTooltip from './ActivityTooltip.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
@@ -20,7 +21,6 @@ const previewHidden = ref(false)
 const activityMode = ref<'daily' | 'weekly' | 'total'>('daily')
 const refreshPending = ref(false)
 const hoveredCostDay = ref<number | null>(null)
-const hoveredActivity = ref('')
 const previewTheme = ref<'dark' | 'light'>('dark')
 
 const planLabels: Record<string, string> = {
@@ -82,7 +82,6 @@ onBeforeUnmount(() => {
 
 watch([service, activityMode], () => {
   hoveredCostDay.value = null
-  hoveredActivity.value = ''
 })
 
 function moveChartFocus(event: KeyboardEvent, step = 1) {
@@ -265,7 +264,7 @@ const dailyGrid = computed(() => {
   const dayOfWeek = (rangeStart.getDay() + 6) % 7
   const alignedStart = shiftDay(rangeStart, -dayOfWeek)
   const weekCount = Math.ceil((dayCount + dayOfWeek) / 7)
-  const dayCells: { key: string; label: string; tokens: number; costText: string; inRange: boolean }[] = []
+  const dayCells: { key: string; tip: string; tokens: number; inRange: boolean }[] = []
   let maxTokens = 0
   for (let i = 0; i < weekCount * 7; i++) {
     const date = shiftDay(alignedStart, i)
@@ -273,13 +272,9 @@ const dailyGrid = computed(() => {
     const key = dayKey(date)
     const summary = days?.[i - dayOfWeek] ?? empty
     if (inRange && summary.tokens > maxTokens) maxTokens = summary.tokens
-    dayCells.push({
-      key,
-      label: date.toLocaleDateString(locale.value, { year: 'numeric', month: '2-digit', day: '2-digit' }),
-      tokens: summary.tokens,
-      costText: summaryMoney(summary),
-      inRange,
-    })
+    const label = date.toLocaleDateString(locale.value, { year: 'numeric', month: '2-digit', day: '2-digit' })
+    const tip = `${label} · ${summary.tokens.toLocaleString(locale.value)} Tokens · ${summaryMoney(summary)}`
+    dayCells.push({ key, tip, tokens: summary.tokens, inRange })
   }
   const weeks = Array.from({ length: weekCount }, (_, weekIdx) => {
     const slice = dayCells.slice(weekIdx * 7, weekIdx * 7 + 7)
@@ -287,7 +282,7 @@ const dailyGrid = computed(() => {
       const level = !cell.inRange || cell.tokens === 0 || maxTokens === 0
         ? 0
         : Math.min(4, Math.max(1, Math.ceil(Math.pow(cell.tokens / maxTokens, 0.55) * 4)))
-      return { ...cell, level, tip: `${cell.label} · ${shortTokens(cell.tokens)} Tokens` }
+      return { ...cell, level }
     })
     const weekStart = shiftDay(alignedStart, weekIdx * 7)
     const weekTokens = cells.reduce((sum, c) => sum + c.tokens, 0)
@@ -324,7 +319,7 @@ const activityBars = computed(() => {
   const peak = Math.max(1, ...totals)
   return dailyGrid.value.map((week, i) => ({
     key: week.key, monthLabel: week.monthLabel, ratio: totals[i]! / peak,
-    tip: `${week.weekLabel} · ${shortTokens(totals[i]!)} Tokens`,
+    tip: `${week.weekLabel} · ${totals[i]!.toLocaleString(locale.value)} Tokens`,
   }))
 })
 
@@ -551,7 +546,6 @@ async function togglePin() {
       <section class="glass-card popover-activity-card">
         <div class="popover-activity-head">
           <span class="glass-label">{{ t('Token 活动') }}</span>
-          <span class="popover-activity-tip tabular-nums">{{ hoveredActivity }}</span>
           <div class="popover-segmented" role="group" :aria-label="t('Token 活动')">
             <button
               v-for="mode in [{ id: 'daily', label: '每天' }, { id: 'weekly', label: '每周' }, { id: 'total', label: '累计' }] as const"
@@ -567,30 +561,28 @@ async function togglePin() {
           </div>
         </div>
 
-        <div v-if="sourceAvailable" class="popover-activity-grid" @mouseleave="hoveredActivity = ''" @focusout="hoveredActivity = ''"
-          @keydown="moveChartFocus($event, activityMode === 'daily' ? 7 : 1)">
-          <template v-if="activityMode === 'daily'">
-            <div v-for="week in dailyGrid" :key="week.key" class="popover-activity-col">
-              <div class="popover-heatmap-cells">
-                <span v-for="cell in week.cells" :key="cell.key" class="popover-heat-cell" :data-level="cell.level"
-                  :role="cell.inRange ? 'img' : undefined" :aria-label="cell.inRange ? cell.tip : undefined"
-                  :tabindex="cell.inRange ? cell.key === todayKey ? 0 : -1 : undefined"
-                  :title="cell.inRange ? `${cell.label} · ${cell.tokens.toLocaleString(locale)} Tokens · ${cell.costText}` : undefined"
-                  @mouseenter="hoveredActivity = cell.inRange ? cell.tip : ''" @focus="hoveredActivity = cell.tip" />
+        <ActivityTooltip v-if="sourceAvailable" :follow-pointer="activityMode !== 'daily'">
+          <div class="popover-activity-grid" @keydown="moveChartFocus($event, activityMode === 'daily' ? 7 : 1)">
+            <template v-if="activityMode === 'daily'">
+              <div v-for="week in dailyGrid" :key="week.key" class="popover-activity-col">
+                <div class="popover-heatmap-cells">
+                  <span v-for="cell in week.cells" :key="cell.key" class="popover-heat-cell" :data-level="cell.level"
+                    :role="cell.inRange ? 'img' : undefined" :aria-label="cell.inRange ? cell.tip : undefined"
+                    :tabindex="cell.inRange ? cell.key === todayKey ? 0 : -1 : undefined" />
+                </div>
+                <span class="popover-month-label">{{ week.monthLabel }}</span>
               </div>
-              <span class="popover-month-label">{{ week.monthLabel }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <div v-for="(week, i) in activityBars" :key="week.key" class="popover-activity-col">
-              <span class="popover-activity-bar-wrap" role="img" :tabindex="i === activityBars.length - 1 ? 0 : -1"
-                :aria-label="week.tip" @mouseenter="hoveredActivity = week.tip" @focus="hoveredActivity = week.tip">
-                <span v-if="week.ratio" class="popover-activity-bar" :style="{ height: `${week.ratio * 100}%` }" />
-              </span>
-              <span class="popover-month-label">{{ week.monthLabel }}</span>
-            </div>
-          </template>
-        </div>
+            </template>
+            <template v-else>
+              <div v-for="(week, i) in activityBars" :key="week.key" class="popover-activity-col">
+                <span class="popover-activity-bar-wrap" role="img" :tabindex="i === activityBars.length - 1 ? 0 : -1" :aria-label="week.tip">
+                  <span v-if="week.ratio" class="popover-activity-bar" :style="{ height: `${week.ratio * 100}%` }" />
+                </span>
+                <span class="popover-month-label">{{ week.monthLabel }}</span>
+              </div>
+            </template>
+          </div>
+        </ActivityTooltip>
         <span v-else class="glass-sub">{{ loadingSummary ? t('读取中…') : scanned ? '—' : t('无记录') }}</span>
       </section>
 
