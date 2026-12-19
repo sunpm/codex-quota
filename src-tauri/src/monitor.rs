@@ -702,6 +702,7 @@ fn publish_usage(state: &Controller, db: &rusqlite::Connection, scan: quota_core
         || store.snapshot.usage.record_count != record_count || *store.usage_details != details
     {
         let models_changed = store.usage_details.models != details.models;
+        store.snapshot.usage.services = details.models.iter().map(|(service, _)| service.clone()).collect();
         store.usage_details = Arc::new(details);
         store.snapshot.usage.record_count = record_count;
         store.snapshot.usage.first_record_at = first_record_at;

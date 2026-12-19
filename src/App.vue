@@ -10,7 +10,7 @@ import { localizePreview } from './lib/preview'
 import type { Page, SettingsSection, UsageService, UsageSummary } from './types'
 import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult, usageRevision, windowVisible } from './lib/app'
 import { availableResetCredits, countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
-import { chartReturn, restoreChartOverview, selectedService, useUsageFilters } from './lib/usage-filters'
+import { chartReturn, monitoredServices, preferredService, restoreChartOverview, serviceFor, usageServices, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TrayPopover from './components/TrayPopover.vue'
@@ -43,6 +43,8 @@ const now = ref(Date.now() / 1000)
 const startedAt = now.value
 const navigation = [{ id: 'overview', label: '用量', icon: ChartNoAxesCombined }, { id: 'details', label: '明细', icon: List }, { id: 'quota', label: '额度', icon: ChartPie }] as const
 const isUsage = computed(() => ['overview', 'details'].includes(page.value))
+const pageServices = computed(() => page.value === 'quota' ? monitoredServices.value : usageServices.value)
+const pageService = computed(() => serviceFor(pageServices.value))
 const viewState = computed(() => isPreview && locale.value === 'en' ? localizePreview(snapshot.value, t) : snapshot.value)
 const { period: usagePeriod } = useUsageFilters(() => page.value)
 function refreshUsage() {
@@ -77,7 +79,7 @@ const todayResult = shallowRef<UsageSummary>()
 const todayAvailable = computed(() => snapshot.value.usage.scannedAt !== null && (!isDesktop || !!todayResult.value))
 const showToday = computed(() => !isPopover && windowVisible.value && snapshot.value.settings.todayMetrics.length > 0 && snapshot.value.usage.scannedAt !== null)
 if (isDesktop && !isPopover) {
-  watch([showToday, usageRevision, selectedService, calendarKey], async ([show, , service, calendar], previous, onCleanup) => {
+  watch([showToday, usageRevision, pageService, calendarKey], async ([show, , service, calendar], previous, onCleanup) => {
     if (service !== previous[2] || calendar !== previous[3]) todayResult.value = undefined
     if (!show) return
     let current = true
@@ -94,7 +96,7 @@ const today = computed(() => {
   const until = usageClock.value.now
   const from = startOfDay(new Date(until * 1000)).getTime() / 1000
   return summarize(snapshot.value.usage.records.filter(record =>
-    (selectedService.value === 'all' || record.service === selectedService.value) && record.date >= from && record.date <= until))
+    (pageService.value === 'all' || record.service === pageService.value) && record.date >= from && record.date <= until))
 })
 const todayItems = computed(() => [
   { key: 'tokens', label: t('Token'), value: shortTokens(today.value.tokens), title: today.value.tokens.toLocaleString(locale.value) },
@@ -191,7 +193,7 @@ onMounted(async () => {
   if (isDesktop && !isPopover) {
     menuListeners.push(await listen<Page>('navigate', event => navigate(event.payload)))
     menuListeners.push(await getCurrentWindow().listen<UsageService>('open-quota', event => {
-      selectedService.value = event.payload
+      preferredService.value = event.payload
       quotaChartScroll = 0
       navigate('quota')
       pageContent.value?.scrollTo(0, 0)
@@ -246,11 +248,11 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
           </div>
         </div>
       </nav>
-      <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(selectedService)">{{ t('今日 · {service}', { service: selectedService === 'all' ? t('全部') : serviceName(selectedService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
+      <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(pageService)">{{ t('今日 · {service}', { service: pageService === 'all' ? t('全部') : serviceName(pageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
     <main class="main-panel">
       <header class="page-header">
         <h1>{{ title }}</h1>
-        <ServiceFilter v-if="page !== 'settings'" v-model="selectedService" />
+        <ServiceFilter v-if="page !== 'settings' && pageServices.length > 1" v-model="preferredService" />
         <div id="page-tools" />
         <Button v-if="isUsage" variant="outline" size="sm" class="usage-refresh" :aria-label="t('刷新本机用量')" :title="snapshot.usage.scannedAt === null ? undefined : t('上次扫描：{date}', { date: dateText(snapshot.usage.scannedAt, true) })" :disabled="snapshot.usage.refreshing || !isDesktop && !isPreview" @click="refreshUsage">
           <RefreshCw :size="14" :class="{ spinning: snapshot.usage.refreshing }" /><span>{{ usageRefreshLabel }}</span>
@@ -261,7 +263,11 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
       <div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div>
       <div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected">
         <UsagePanel v-if="isUsage && windowVisible" :state="viewState" :page :clock="usageClock" @navigate="navigate" @ready="restoreScroll" />
-        <QuotaPanel v-else-if="page === 'quota' && windowVisible" v-model:period="quotaPeriod" :state="viewState" :now @navigate="navigate" @vue:mounted="restoreScroll" />
+        <div v-else-if="page === 'quota' && !monitoredServices.length" class="empty-state">
+          {{ t('暂无额度数据') }}
+          <button class="text-link" @click="settingsSection = 'monitoring'; navigate('settings')">{{ t('监测与通知') }}</button>
+        </div>
+        <QuotaPanel v-else-if="page === 'quota' && windowVisible" :selected-service="pageService" v-model:period="quotaPeriod" :state="viewState" :now @navigate="navigate" @vue:mounted="restoreScroll" />
         <SettingsPanel v-else-if="page === 'settings'" :section="settingsSection" :state="viewState" />
       </div>
     </main>

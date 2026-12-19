@@ -6,9 +6,9 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, TooltipContent
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
-import type { AppSnapshot, ChartTimeHover, QuotaSeries } from '@/types'
+import type { AppSnapshot, ChartTimeHover, QuotaSeries, ServiceFilter } from '@/types'
 import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, nextCreditExpiry, quotaLabel, startOfDay } from '@/lib/usage'
-import { openChartRecords, selectedService } from '@/lib/usage-filters'
+import { openChartRecords } from '@/lib/usage-filters'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
 import AnnouncementPanel from './AnnouncementPanel.vue'
@@ -16,7 +16,7 @@ import SlidingSelection from './SlidingSelection.vue'
 import DeadlineCountdown from './DeadlineCountdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 
-const props = defineProps<{ state: AppSnapshot; now: number }>()
+const props = defineProps<{ state: AppSnapshot; now: number; selectedService: ServiceFilter }>()
 const emit = defineEmits<{ navigate: [page: 'details'] }>()
 const refreshPending = ref(false)
 const refreshing = computed(() => refreshPending.value || props.state.quota.refreshing)
@@ -26,8 +26,8 @@ async function refresh() {
   refreshPending.value = false
 }
 const period = defineModel<number>('period', { required: true })
-const showCodex = computed(() => selectedService.value === 'all' || selectedService.value === 'codex')
-const showAntigravity = computed(() => selectedService.value === 'antigravity' || (selectedService.value === 'all' && Boolean(props.state.antigravity.groups.length)))
+const showCodex = computed(() => props.selectedService === 'all' || props.selectedService === 'codex')
+const showAntigravity = computed(() => props.selectedService === 'antigravity' || (props.selectedService === 'all' && Boolean(props.state.antigravity.groups.length)))
 const availableCredits = computed(() => availableResetCredits(props.state.quota.resetCredits))
 const expiry = computed(() => {
   const next = nextCreditExpiry(availableCredits.value, props.now)
@@ -125,7 +125,6 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
 <template>
   <div class="quota-page">
     <template v-if="showCodex">
-      <div v-if="!state.settings.monitoringEnabled" class="notice">{{ t('Codex 监测已关闭，可在设置中开启。') }}</div>
       <div v-if="state.quota.error" class="notice warning" role="status">{{ quotaErrorText(state.quota.error, state.quota.retrySeconds) }}<span v-if="state.quota.lastSuccess !== null"> {{ t('上次读数已过期。') }}</span></div>
       <section class="surface quota-surface">
         <div class="section-heading">
@@ -136,10 +135,10 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
           </div>
           <div class="setting-actions">
             <span v-if="state.quota.lastSuccess !== null" class="muted">{{ t('上次读取 · {date}', { date: dateText(state.quota.lastSuccess, true) }) }}</span>
-            <Button variant="outline" size="sm" :disabled="!state.settings.monitoringEnabled || refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button>
+            <Button variant="outline" size="sm" :disabled="refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button>
           </div>
         </div>
-        <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? t('正在读取 Codex 额度…') : state.settings.monitoringEnabled ? t('尚无可用额度数据，请确认 Codex 已登录。') : t('暂无额度数据') }}</div>
+        <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? t('正在读取 Codex 额度…') : t('尚无可用额度数据，请确认 Codex 已登录。') }}</div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
           <div v-for="{ window, pace } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
             <div class="quota-label-row">
@@ -245,7 +244,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
       :now="now"
     />
     <AnnouncementPanel
-      v-else-if="selectedService === 'antigravity' && (state.settings.antigravityEnabled || state.antigravityAnnouncements.events.length)"
+      v-else-if="selectedService === 'antigravity'"
       service="Antigravity"
       :feed="state.antigravityAnnouncements"
       :now="now"
