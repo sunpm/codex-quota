@@ -1,7 +1,8 @@
 import { computed, ref, watch } from 'vue'
 import { toRefs, useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
-import type { Metric, Page, ServiceFilter } from '@/types'
+import { snapshot } from './app'
+import type { Metric, Page, ServiceFilter, UsageService } from '@/types'
 import type { SortDirection } from './table'
 import { dateTimeKey, shiftDay, startOfDay } from './usage'
 
@@ -59,16 +60,33 @@ const overview = ref<UsageFilters>({ ...initialDefaults })
 function readServiceFilter(value: string): ServiceFilter {
   return value === 'codex' || value === 'antigravity' ? value : 'all'
 }
-export const selectedService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
+export const preferredService = useLocalStorage<ServiceFilter>('usage.service.v1', 'all', {
   serializer: { read: readServiceFilter, write: value => value },
 })
 // 旧版默认打开额度页，两边各选了具体服务时沿用额度页的选择。
 const legacyQuotaService = localStorage.getItem('quota.service.v1')
 if (legacyQuotaService !== null) {
   const service = readServiceFilter(legacyQuotaService)
-  if (service !== 'all') selectedService.value = service
+  if (service !== 'all') preferredService.value = service
   localStorage.removeItem('quota.service.v1')
 }
+const services = ['codex', 'antigravity'] as const
+export const monitoredServices = computed(() => {
+  const { monitoringEnabled, antigravityEnabled } = snapshot.value.settings
+  return services.filter(service => service === 'codex' ? monitoringEnabled : antigravityEnabled)
+})
+export const usageServices = computed(() => {
+  const usage = snapshot.value.usage
+  return services.filter(service => monitoredServices.value.includes(service)
+    || (usage.services?.includes(service) ?? usage.records.some(record => record.service === service)))
+})
+
+export function serviceFor(available: UsageService[]): ServiceFilter {
+  if (available.length === 0) return 'all'
+  return available.length === 1 ? available[0] : preferredService.value
+}
+export const selectedService = computed(() => serviceFor(usageServices.value))
+
 export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
 export const overviewTrendGroup = ref<'service' | 'category'>('service')
 export const overviewHitRate = ref(true)
@@ -91,8 +109,8 @@ export function syncOverviewToDetails(view: UsageFilters['view'] = 'session') {
 }
 
 export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' = 'overview') {
-  chartReturn.value = { page: source, service: selectedService.value, dateRange: dateRange.value, filters: { ...overview.value } }
-  if (source === 'quota') selectedService.value = 'codex'
+  chartReturn.value = { page: source, service: preferredService.value, dateRange: dateRange.value, filters: { ...overview.value } }
+  if (source === 'quota') preferredService.value = 'codex'
   dateRange.value = { period: 'custom', customRange: { from, to } }
   details.value = { ...overview.value, view: 'record', model: source === 'overview' ? overview.value.model : 'all', search: '' }
 }
@@ -100,7 +118,7 @@ export function openChartRecords(from: number, to: number, source: 'overview' | 
 export function restoreChartOverview() {
   const origin = chartReturn.value
   if (!origin) return
-  selectedService.value = origin.service
+  preferredService.value = origin.service
   dateRange.value = origin.dateRange
   overview.value = origin.filters
   chartReturn.value = null

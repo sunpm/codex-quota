@@ -334,7 +334,7 @@ th svg { display: inline; vertical-align: middle; }
 .text-link { display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-size: 12px; }
 .dark .text-link { color: #81b9f1; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.settings-section > h2, .settings-section .section-heading { margin-bottom: 9px; }
+.settings-section > h2, .settings-section .section-heading:not(:last-child) { margin-bottom: 9px; }
 .settings-section .section-heading { flex-wrap: wrap; gap: 8px 14px; }
 .setting-row { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: 16px; }
 .setting-row + .setting-row { margin-top: 8px; }
@@ -345,8 +345,6 @@ th svg { display: inline; vertical-align: middle; }
 .setting-group + .setting-group { padding-top: 6px; margin-top: 6px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .dependent-settings { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; }
 .setting-group > .dependent-settings { gap: 8px; padding: 6px 12px; border-radius: 6px; background: color-mix(in srgb, var(--secondary) 60%, transparent); }
-.dependent-settings:disabled { opacity: .45; filter: grayscale(1); }
-.dependent-settings:disabled :is([data-slot=button], [data-slot=switch], [data-slot=input], [data-slot=native-select]):disabled, .dependent-settings:disabled [data-slot=native-select-wrapper]:has(select:disabled) { opacity: 1; }
 .setting-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-section > h2 + .setting-actions { margin-top: 12px; }
 .usage-scan { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }

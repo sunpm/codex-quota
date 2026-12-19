@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { locale, t } from '@/lib/i18n'
 import { Plus, X } from '@lucide/vue'
 import { actionError, changeSettings } from '@/lib/app'
@@ -13,7 +13,6 @@ const props = defineProps<{
   labelledby: string
   minutes: number[]
   setting: 'resetCreditReminderMinutes' | 'quotaResetReminderMinutes'
-  disabled: boolean
 }>()
 const open = ref(false)
 const editing = ref<number | null>(null)
@@ -50,7 +49,7 @@ function edit(minutes: number | null, event: MouseEvent) {
 async function restoreFocus(event: Event) {
   event.preventDefault()
   await nextTick()
-  if (props.disabled || interactedOutside.value) return
+  if (interactedOutside.value) return
   const editedButton = savedMinutes.value != null ? listElement.value?.querySelector<HTMLButtonElement>(`[data-edit-minutes="${savedMinutes.value}"]`) : null
   const target = editedButton ?? (focusTarget.value?.isConnected ? focusTarget.value : document.getElementById(`${props.id}-add`))
   target?.focus()
@@ -80,13 +79,11 @@ async function remove(minutes: number) {
   await changeSettings({ [props.setting]: props.minutes.filter(value => value !== minutes) })
   saving.value = false
   await nextTick()
-  if (props.disabled) return
   const nextMinutes = props.minutes[Math.min(Math.max(0, index), props.minutes.length - 1)]
   const selector = props.minutes.length > 1 ? `[data-remove-minutes="${nextMinutes}"]` : `[data-edit-minutes="${nextMinutes}"]`
   const nextButton = nextMinutes != null ? listElement.value?.querySelector<HTMLButtonElement>(selector) : null
   ;(nextButton ?? document.getElementById(`${props.id}-add`))?.focus()
 }
-watch(() => props.disabled, disabled => { if (disabled) open.value = false })
 </script>
 
 <template>
@@ -95,11 +92,11 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
       <div class="reminder-schedule">
         <ul ref="listElement" class="reminder-times" :aria-labelledby="labelledby">
           <li v-for="minutes in minutes" :key="minutes" class="reminder-time">
-            <Button type="button" variant="ghost" size="sm" :data-edit-minutes="minutes" :disabled="disabled || saving" :aria-label="t('修改提前 {time} 的提醒', { time: timeText(minutes) })" @click="edit(minutes, $event)">{{ t('提前 {time}', { time: timeText(minutes) }) }}</Button>
-            <Button type="button" variant="ghost" size="icon-xs" :data-remove-minutes="minutes" :disabled="disabled || saving || props.minutes.length === 1" :aria-label="t('删除提前 {time} 的提醒', { time: timeText(minutes) })" @click="remove(minutes)"><X :size="12" /></Button>
+            <Button type="button" variant="ghost" size="sm" :data-edit-minutes="minutes" :disabled="saving" :aria-label="t('修改提前 {time} 的提醒', { time: timeText(minutes) })" @click="edit(minutes, $event)">{{ t('提前 {time}', { time: timeText(minutes) }) }}</Button>
+            <Button type="button" variant="ghost" size="icon-xs" :data-remove-minutes="minutes" :disabled="saving || props.minutes.length === 1" :aria-label="t('删除提前 {time} 的提醒', { time: timeText(minutes) })" @click="remove(minutes)"><X :size="12" /></Button>
           </li>
         </ul>
-        <Button :id="`${id}-add`" type="button" variant="ghost" size="sm" :disabled="disabled || saving" @click="edit(null, $event)"><Plus :size="14" />{{ t('添加提醒') }}</Button>
+        <Button :id="`${id}-add`" type="button" variant="ghost" size="sm" :disabled="saving" @click="edit(null, $event)"><Plus :size="14" />{{ t('添加提醒') }}</Button>
       </div>
     </PopoverAnchor>
     <PopoverContent align="start" class="reminder-popover" @close-auto-focus="restoreFocus" @interact-outside="interactedOutside = true">

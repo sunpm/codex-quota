@@ -318,6 +318,7 @@ pub struct UsageDetails {
 pub struct UsageSnapshot {
     pub revision: u64,
     pub record_count: usize,
+    pub services: BTreeSet<String>,
     pub first_record_at: Option<f64>,
     pub warnings: Vec<String>,
     pub scanned_at: Option<f64>,

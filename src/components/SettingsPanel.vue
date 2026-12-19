@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backendText, quotaErrorText, locale, t, type LanguagePreference } from '@/lib/i18n'
 import { useEventListener } from '@vueuse/core'
-import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelTop, Settings2, Table2, Wallet } from '@lucide/vue'
+import { ArrowUpRight, Bell, ChevronDown, Database, Download, Settings2, Table2, Wallet } from '@lucide/vue'
 import type { AppSnapshot, Settings, SettingsSection, UsageService } from '@/types'
 import { selectedService } from '@/lib/usage-filters'
 import { privateSession } from '@/lib/privacy'
@@ -140,60 +140,63 @@ for (const { key } of thresholdFields) {
           <Switch id="animations" aria-labelledby="animations-label" :model-value="state.settings.animations" @update:model-value="changeSettings({ animations: $event })" />
         </div>
       </section>
-      <section class="surface settings-section">
-        <h2><PanelTop />{{ state.platform === 'windows' ? t('系统托盘') : t('菜单栏') }}</h2>
-        <div class="setting-row"><span id="show-tray-label">{{ state.platform === 'windows' ? t('系统托盘显示 Codex') : t('菜单栏显示 Codex') }}</span><Switch id="show-tray" aria-labelledby="show-tray-label" :model-value="state.settings.showTray" @update:model-value="changeSettings({ showTray: $event })" /></div>
-        <div class="setting-row"><span id="antigravity-tray-label">{{ state.platform === 'windows' ? t('系统托盘显示 Antigravity') : t('菜单栏显示 Antigravity') }}</span><Switch aria-labelledby="antigravity-tray-label" :model-value="state.settings.antigravityShowTray" @update:model-value="changeSettings({ antigravityShowTray: $event })" /></div>
-      </section>
       <section class="surface settings-section"><div class="section-heading"><h2><Download />{{ t('软件更新') }} <span class="version">{{ state.version }}</span></h2><div class="setting-actions"><Button v-if="state.update.status === 'checking'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消检查') }}</Button><Button v-else-if="state.update.status === 'downloading'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消下载') }}</Button><Button v-else variant="outline" size="sm" :disabled="state.update.status === 'installing'" @click="checkForUpdates">{{ t('检查更新') }}</Button><Button v-if="state.update.canInstall" size="sm" variant="outline" :disabled="['downloading', 'installing'].includes(state.update.status)" @click="execute('install_update')">{{ t('下载并安装…') }}</Button></div></div><div class="update-status"><button class="text-link" @click="openExternal('https://github.com/sunpm/codex-quota/releases')">{{ t('发布页') }} <ArrowUpRight :size="13" /></button><span :title="state.update.error ? backendText(state.update.error) : ''">{{ state.update.error ? backendText(state.update.error) : ({ idle: '', checking: t('正在检查…'), available: t('发现新版本 {version}', { version: state.update.version ?? '' }), current: t('已是最新版本'), downloading: t('正在下载{progress}', { progress: state.update.progress != null ? ` ${Math.round(state.update.progress)}%` : '' }), installing: t('正在安装…'), error: t('检查失败') }[state.update.status]) }}</span></div><div v-if="state.update.status === 'downloading'" class="download-track"><div :style="{ width: `${state.update.progress ?? 0}%` }" /></div><div v-if="state.update.version && state.update.notes" class="release-notes"><ReleaseNotes :notes="state.update.notes" /></div><div class="setting-row update-toggle"><span id="auto-update-label">{{ t('自动检查更新') }}</span><Switch id="auto-update" aria-labelledby="auto-update-label" :model-value="state.settings.automaticUpdates" @update:model-value="changeSettings({ automaticUpdates: $event })" /></div></section>
     </template>
 
     <template v-else-if="section === 'monitoring'">
       <section class="surface settings-section">
         <div class="section-heading"><h2 id="monitoring-label"><span class="service-icon codex-icon" aria-hidden="true" />{{ t('Codex 额度监测') }}</h2><Switch id="monitoring" aria-labelledby="monitoring-label" :model-value="state.settings.monitoringEnabled" @update:model-value="changeSettings({ monitoringEnabled: $event })" /></div>
-        <fieldset class="dependent-settings" aria-labelledby="monitoring-label" :disabled="!state.settings.monitoringEnabled">
+        <fieldset v-if="state.settings.monitoringEnabled" class="dependent-settings" aria-labelledby="monitoring-label">
+          <div class="setting-row">
+            <span id="show-tray-label">{{ state.platform === 'windows' ? t('在系统托盘显示') : t('在菜单栏显示') }}</span>
+            <Switch id="show-tray" aria-labelledby="monitoring-label show-tray-label" :model-value="state.settings.showTray" @update:model-value="changeSettings({ showTray: $event })" />
+          </div>
           <div class="setting-group">
             <div class="setting-row">
               <SettingLabel id="recovery-label" label="额度恢复时通知" help="刷新确认剩余额度回到 100% 时才会通知。倒计时归零不会触发通知。" />
-              <Switch id="recovery" aria-labelledby="recovery-label" :model-value="state.settings.recoveryNotifications" :disabled="!state.settings.monitoringEnabled" @update:model-value="notifications('recoveryNotifications', $event)" />
+              <Switch id="recovery" aria-labelledby="recovery-label" :model-value="state.settings.recoveryNotifications" @update:model-value="notifications('recoveryNotifications', $event)" />
             </div>
           </div>
           <div class="setting-group">
-            <div class="setting-row"><span id="low-quota-label">{{ t('低额度提醒') }}</span><Switch id="low-quota" aria-labelledby="low-quota-label" :model-value="state.settings.lowQuotaNotifications" :disabled="!state.settings.monitoringEnabled" @update:model-value="notifications('lowQuotaNotifications', $event)" /></div>
+            <div class="setting-row"><span id="low-quota-label">{{ t('低额度提醒') }}</span><Switch id="low-quota" aria-labelledby="low-quota-label" :model-value="state.settings.lowQuotaNotifications" @update:model-value="notifications('lowQuotaNotifications', $event)" /></div>
             <fieldset v-if="state.settings.lowQuotaNotifications" class="dependent-settings" aria-labelledby="low-quota-label">
               <form class="setting-row low-quota-setting" @submit.prevent="saveThresholds">
                 <label v-for="field in visibleThresholds" :key="field.key">
                   {{ t(field.label) }}
                   <Input v-model="thresholdDraft[field.key]" type="number" min="1" max="99" step="1" required />
                 </label>
-                <Button type="submit" variant="outline" :disabled="!state.settings.monitoringEnabled || !thresholdsChanged">{{ t('保存') }}</Button>
+                <Button type="submit" variant="outline" :disabled="!thresholdsChanged">{{ t('保存') }}</Button>
               </form>
             </fieldset>
           </div>
           <div class="setting-group">
-            <div class="setting-row"><span id="credits-label">{{ t('重置卡到期前提醒') }}</span><Switch id="credits" aria-labelledby="credits-label" :model-value="state.settings.resetCreditReminders" :disabled="!state.settings.monitoringEnabled" @update:model-value="notifications('resetCreditReminders', $event)" /></div>
+            <div class="setting-row"><span id="credits-label">{{ t('重置卡到期前提醒') }}</span><Switch id="credits" aria-labelledby="credits-label" :model-value="state.settings.resetCreditReminders" @update:model-value="notifications('resetCreditReminders', $event)" /></div>
             <fieldset v-if="state.settings.resetCreditReminders" class="dependent-settings" aria-labelledby="credits-label">
-              <ReminderSchedule id="credits-reminder" labelledby="credits-label" :minutes="state.settings.resetCreditReminderMinutes" setting="resetCreditReminderMinutes" :disabled="!state.settings.monitoringEnabled" />
+              <ReminderSchedule id="credits-reminder" labelledby="credits-label" :minutes="state.settings.resetCreditReminderMinutes" setting="resetCreditReminderMinutes" />
             </fieldset>
           </div>
           <div class="setting-group">
-            <div class="setting-row"><span id="quota-reset-label">{{ t('额度重置前提醒') }}</span><Switch id="quota-reset" aria-labelledby="quota-reset-label" :model-value="state.settings.quotaResetReminders" :disabled="!state.settings.monitoringEnabled" @update:model-value="notifications('quotaResetReminders', $event)" /></div>
+            <div class="setting-row"><span id="quota-reset-label">{{ t('额度重置前提醒') }}</span><Switch id="quota-reset" aria-labelledby="quota-reset-label" :model-value="state.settings.quotaResetReminders" @update:model-value="notifications('quotaResetReminders', $event)" /></div>
             <fieldset v-if="state.settings.quotaResetReminders" class="dependent-settings" aria-labelledby="quota-reset-label">
-              <ReminderSchedule id="quota-reset-reminder" labelledby="quota-reset-label" :minutes="state.settings.quotaResetReminderMinutes" setting="quotaResetReminderMinutes" :disabled="!state.settings.monitoringEnabled" />
+              <ReminderSchedule id="quota-reset-reminder" labelledby="quota-reset-label" :minutes="state.settings.quotaResetReminderMinutes" setting="quotaResetReminderMinutes" />
               <p class="muted reminder-note">{{ t('仅提醒未用完的额度；提前时间须短于额度周期。') }}</p>
             </fieldset>
           </div>
           <div class="setting-group">
             <div class="setting-row">
               <SettingLabel id="announcement-notifications-label" label="Codex 重置动态通知" help="AIHOT 发布公开重置动态时通知你。个人额度以实际读数为准。" />
-              <Switch id="announcement-notifications" aria-labelledby="announcement-notifications-label" :model-value="state.settings.announcementNotifications" :disabled="!state.settings.monitoringEnabled" @update:model-value="notifications('announcementNotifications', $event)" />
+              <Switch id="announcement-notifications" aria-labelledby="announcement-notifications-label" :model-value="state.settings.announcementNotifications" @update:model-value="notifications('announcementNotifications', $event)" />
             </div>
           </div>
         </fieldset>
       </section>
       <section class="surface settings-section">
         <div class="section-heading"><h2 id="antigravity-monitoring-label"><img class="service-icon" src="../assets/antigravity.svg" alt="" />{{ t('Antigravity 额度监测') }}</h2><Switch id="antigravity-monitoring" aria-labelledby="antigravity-monitoring-label" :model-value="state.settings.antigravityEnabled" @update:model-value="changeSettings({ antigravityEnabled: $event })" /></div>
-        <fieldset class="dependent-settings" aria-labelledby="antigravity-monitoring-label" :disabled="!state.settings.antigravityEnabled">
+        <fieldset v-if="state.settings.antigravityEnabled" class="dependent-settings" aria-labelledby="antigravity-monitoring-label">
+          <div class="setting-row">
+            <span id="antigravity-tray-label">{{ state.platform === 'windows' ? t('在系统托盘显示') : t('在菜单栏显示') }}</span>
+            <Switch id="antigravity-tray" aria-labelledby="antigravity-monitoring-label antigravity-tray-label" :model-value="state.settings.antigravityShowTray" @update:model-value="changeSettings({ antigravityShowTray: $event })" />
+          </div>
           <div class="setting-group">
             <div class="setting-row">
               <SettingLabel for="antigravity-source" label="额度来源" help="IDE 读取本地快照，桌面 App 需打开模型面板，CLI 需先登录。" />
@@ -205,9 +208,9 @@ for (const { key } of thresholdFields) {
             </div>
             <div class="setting-row">
               <SettingLabel id="antigravity-announcements-label" label="Antigravity 重置动态通知" help="AIHOT 发布公开重置动态时通知你。个人额度以实际读数为准。" />
-              <Switch aria-labelledby="antigravity-announcements-label" :model-value="state.settings.antigravityAnnouncementNotifications" :disabled="!state.settings.antigravityEnabled" @update:model-value="notifications('antigravityAnnouncementNotifications', $event)" />
+              <Switch aria-labelledby="antigravity-announcements-label" :model-value="state.settings.antigravityAnnouncementNotifications" @update:model-value="notifications('antigravityAnnouncementNotifications', $event)" />
             </div>
-            <div v-if="state.settings.antigravityEnabled && !state.antigravity.groups.length" class="antigravity-setup">
+            <div v-if="!state.antigravity.groups.length" class="antigravity-setup">
               <p class="notice" :class="{ warning: state.antigravity.error && !state.antigravity.refreshing }" role="status">{{ state.antigravity.refreshing ? t('正在读取额度…') : state.antigravity.error ? quotaErrorText(state.antigravity.error, state.antigravity.retrySeconds) : t('等待自动刷新') }}</p>
               <div class="setting-actions">
                 <button class="text-link" @click="openExternal('https://github.com/sunpm/codex-quota/blob/main/docs/usage.md#antigravity-额度')">{{ t('使用说明') }} <ArrowUpRight :size="13" /></button>
