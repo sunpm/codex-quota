@@ -549,6 +549,7 @@ pub fn run() {
                 let app = window.app_handle();
                 if let Some(state) = app.try_state::<Arc<Controller>>() {
                     state.refresh_system_language(app);
+                    state.usage_check.notify_one();
                 }
             }
             if window.label() == platform::POPOVER_LABEL {
