@@ -6,7 +6,7 @@ import type { AppSnapshot, SessionCosts, UsageRecord } from '@/types'
 import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
-import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, percent, shortTokens, speedDuration, summarize, summaryMoney } from '@/lib/usage'
+import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, percent, speedDuration, summarize, summaryMoney } from '@/lib/usage'
 import SessionBreakdown from './SessionBreakdown.vue'
 import SessionTimeline from './SessionTimeline.vue'
 
@@ -86,7 +86,7 @@ const pricing = computed(() => {
         <h2><Database />{{ t('Token 统计') }}</h2>
         <span :title="t('缓存命中 ÷ 全部输入')">{{ t('缓存命中率') }} <strong>{{ percent(total.hitRate) }}</strong></span>
       </header>
-      <SessionBreakdown :total="total.tokens" :value="shortTokens(total.tokens)" :title="total.tokens.toLocaleString(locale)"
+      <SessionBreakdown :total="total.tokens" :title="total.tokens.toLocaleString(locale)"
         :label="total.incomplete ? t('已知用量') : t('总用量')" :parts="tokenParts(total)" />
     </section>
 
@@ -96,7 +96,9 @@ const pricing = computed(() => {
         <span v-if="timing.spans.length < records.length">{{ t('已计时 {timed}/{count} 条', { timed: timing.spans.length, count: records.length }) }}</span>
         <span>{{ t('输出速度') }} <strong>{{ timing.speed === null ? '—' : '≈' + timing.speed.toFixed(1) + ' tok/s' }}</strong></span>
       </header>
-      <SessionBreakdown :total="timing.duration" :value="elapsed(timing.duration)" :label="t('估算耗时')" :parts="timing.parts" />
+      <SessionBreakdown :total="timing.duration" :label="t('估算耗时')" :parts="timing.parts">
+        {{ elapsed(timing.duration) }}
+      </SessionBreakdown>
       <div class="time-strip" role="group" :aria-label="t('耗时统计')" :style="{ '--wait': timing.parts[0].color, '--after': timing.parts[1].color }">
         <label v-for="span in timing.spans" :key="span.id" :style="{ flexGrow: span.seconds }"
           :title="t('第 {index} 条记录', { index: span.index + 1 }) + ' · ≈' + span.seconds.toFixed(1) + ' s'">
