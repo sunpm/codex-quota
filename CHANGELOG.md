@@ -2,6 +2,18 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.40.3](https://github.com/sunpm/codex-quota/releases/tag/v0.40.3)
+
+<!-- Release notes generated using configuration in .github/release.yml at 8864024720f37187b674ea4b701ddae71b8efffc -->
+
+### What's Changed
+#### 更新内容
+* feat(usage): 为 Token 统计环图的总用量添加数字动画 by @sunpm in https://github.com/sunpm/codex-quota/pull/110
+* feat(settings): 按服务整合菜单栏设置并按可用服务显示筛选 by @sunpm in https://github.com/sunpm/codex-quota/pull/111
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.40.2...v0.40.3
+
 ## [0.40.2](https://github.com/sunpm/codex-quota/releases/tag/v0.40.2)
 
 <!-- Release notes generated using configuration in .github/release.yml at c4d4b1860619e15ae29a13e8dad2bdbcbfd14216 -->

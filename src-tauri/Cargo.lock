@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "codex-quota"
-version = "0.40.2"
+version = "0.40.3"
 dependencies = [
  "block2",
  "cc",
