@@ -53,14 +53,6 @@ struct Progress {
     unmatched: bool,
 }
 
-fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
-    match Stamp::read(path) {
-        Ok(stamp) => Ok(Some(stamp)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 pub(crate) struct AntigravityUsageReader {
     roots: Vec<PathBuf>,
     t3_home: Option<PathBuf>,
@@ -230,7 +222,7 @@ fn source_files(root: &Path, session: &str) -> io::Result<Option<Source>> {
         root.join(format!("{session}.db"))
     };
     let wal = PathBuf::from(format!("{}-wal", database.display()));
-    let stamps = [stamp(&transcript)?, stamp(&database)?, stamp(&wal)?];
+    let stamps = [Stamp::optional(&transcript)?, Stamp::optional(&database)?, Stamp::optional(&wal)?];
     Ok((stamps[0].is_some() || stamps[1].is_some()).then_some(Source {
         transcript,
         database,
@@ -754,8 +746,8 @@ pub(crate) fn open_snapshot_db(path: &Path, idle: bool) -> Result<Connection, Bo
 
 fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error>> {
     let wal = PathBuf::from(format!("{}-wal", path.display()));
-    let before = stamp(path)?;
-    let idle = stamp(&wal)?.is_none();
+    let before = Stamp::optional(path)?;
+    let idle = Stamp::optional(&wal)?.is_none();
     let mut conn = open_snapshot_db(path, idle)?;
     let tx = conn.transaction()?;
     let mut result = NativeSession::default();
@@ -911,7 +903,7 @@ fn read_database(path: &Path) -> Result<NativeSession, Box<dyn std::error::Error
             result.project = projects.into_iter().next().unwrap();
         }
     }
-    if idle && (stamp(&wal)?.is_some() || stamp(path)? != before) {
+    if idle && (Stamp::optional(&wal)?.is_some() || Stamp::optional(path)? != before) {
         return Err("database changed during read".into());
     }
     Ok(result)

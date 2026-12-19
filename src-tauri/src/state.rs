@@ -308,7 +308,7 @@ pub struct AntigravitySnapshot {
 pub struct UsageDetails {
     pub models: Vec<(String, String)>,
     pub project_roots: BTreeMap<String, String>,
-    pub session_titles: BTreeMap<String, String>,
+    pub session_titles: Arc<BTreeMap<String, String>>,
     pub codex_thread_parents: BTreeMap<String, String>,
     pub local_codex_threads: BTreeSet<String>,
 }

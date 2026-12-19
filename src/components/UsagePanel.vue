@@ -28,7 +28,16 @@ import antigravityIcon from '@/assets/antigravity.svg?url'
 
 const props = defineProps<{ state: AppSnapshot; page: Page; clock: { current: number; now: number; calendar: string } }>()
 const emit = defineEmits<{ navigate: [page: Page, returnToChart?: boolean]; ready: []; showRange: [from: number, to: number] }>()
-const { view, period, metric, sort, direction, model, search, customRange } = useUsageFilters(() => props.page)
+const { view, period, metric, sort, direction, model, search: searchInput, customRange } = useUsageFilters(() => props.page)
+const search = ref(searchInput.value)
+watch([searchInput, () => props.page], ([text, page], [, previousPage], onCleanup) => {
+  if (!text.trim() || page !== previousPage) {
+    search.value = text
+    return
+  }
+  const timer = setTimeout(() => { search.value = text }, 250)
+  onCleanup(() => clearTimeout(timer))
+})
 const groupBy = overviewGroupBy
 const overview = computed(() => props.page === 'overview')
 const chartReturnLabel = computed(() => chartReturn.value?.page === 'quota' ? t('返回额度趋势') : t('返回图表'))
@@ -318,16 +327,16 @@ function openTimeRecords(from: number, to: number) {
         </template>
         <template v-else>
           <SlidingSelection v-slot="{ highlight }" :selection="view" class="segmented" role="group" :aria-label="t('明细分组')">
-            <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'record', label: t('按记录') }, { value: 'session', label: t('按对话') }, { value: 'project', label: t('按项目') }]" :key="item.value" class="segment-option" :data-selected="view === item.value"><input v-if="!highlight" v-model="view" class="sr-only" type="radio" name="detail-view" :value="item.value" @change="search = ''" />{{ item.label }}</component>
+            <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'record', label: t('按记录') }, { value: 'session', label: t('按对话') }, { value: 'project', label: t('按项目') }]" :key="item.value" class="segment-option" :data-selected="view === item.value"><input v-if="!highlight" v-model="view" class="sr-only" type="radio" name="detail-view" :value="item.value" @change="searchInput = ''" />{{ item.label }}</component>
           </SlidingSelection>
           <div class="record-actions">
             <label class="search-box">
               <Search :size="14" />
-              <Input v-model="search" data-size="sm" :type="state.settings.privacyMode ? 'password' : 'text'" autocomplete="off" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
+              <Input v-model="searchInput" data-size="sm" :type="state.settings.privacyMode ? 'password' : 'text'" autocomplete="off" :placeholder="locale === 'en' ? t('搜索') : view === 'record' ? t('搜索对话、项目或模型') : view === 'session' ? t('搜索对话或项目') : t('搜索项目')" :aria-label="t('搜索')" />
             </label>
             <template v-if="recordView">
               <DetailColumnsMenu :selected="state.settings.detailColumns" />
-              <Button variant="outline" size="sm" :disabled="exporting || !matchingRecords.length" :aria-label="t('导出 CSV…')" :title="t('导出 CSV…')" @click="exportRecords"><Download />CSV</Button>
+              <Button variant="outline" size="sm" :disabled="exporting || searchInput !== search || !matchingRecords.length" :aria-label="t('导出 CSV…')" :title="t('导出 CSV…')" @click="exportRecords"><Download />CSV</Button>
             </template>
           </div>
         </template>

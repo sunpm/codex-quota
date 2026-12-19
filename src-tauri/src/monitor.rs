@@ -1,6 +1,7 @@
 use crate::{
     antigravity::FailureKind,
     client::{fingerprint, CodexClient},
+    session_titles::TitleReader,
     state::*,
 };
 use quota_core::{
@@ -21,10 +22,15 @@ use tokio::sync::{watch, Mutex as AsyncMutex, Notify};
 
 mod preview;
 
+struct UsageReader {
+    logs: LocalUsageReader,
+    titles: TitleReader,
+}
+
 pub struct Controller {
     pub codex_home: std::path::PathBuf,
     pub store: Mutex<Store>,
-    reader: Mutex<LocalUsageReader>,
+    reader: Mutex<UsageReader>,
     pub usage_path: PathBuf,
     usage_writer: Mutex<Option<rusqlite::Connection>>,
     pub usage_read: [Mutex<Option<rusqlite::Connection>>; 2],
@@ -193,7 +199,10 @@ impl Controller {
             usage_path: data_dir.join("usage.sqlite3"),
             usage_writer: Mutex::new(None),
             usage_read: Default::default(),
-            reader: Mutex::new(LocalUsageReader::with_t3_home(codex_home, gemini_home, t3_home)),
+            reader: Mutex::new(UsageReader {
+                logs: LocalUsageReader::with_t3_home(codex_home, gemini_home, t3_home),
+                titles: TitleReader::default(),
+            }),
             client: AsyncMutex::new(CodexClient::default()),
             antigravity_client: AsyncMutex::new(crate::antigravity::AntigravityClient::default()),
             http: reqwest::Client::builder()
@@ -641,6 +650,8 @@ pub async fn read_usage(
 fn scan_usage(state: &Controller, app: &AppHandle, request: UsageRead) -> Result<Option<quota_core::AntigravityImportResult>, String> {
     let prices = state.store.lock().unwrap().saved.prices();
     let mut writer = state.usage_writer.lock().unwrap();
+    let mut reader = state.reader.lock().unwrap();
+    let UsageReader { logs, titles } = &mut *reader;
     let db = match writer.as_mut() {
         Some(db) => db,
         None => {
@@ -652,67 +663,71 @@ fn scan_usage(state: &Controller, app: &AppHandle, request: UsageRead) -> Result
                 let project_roots = db.prepare("SELECT project, root FROM project_roots")
                     .and_then(|mut stmt| stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
                     .map_err(|e| e.to_string())?;
-                publish_usage(state, &db, quota_core::UsageScan { project_roots, ..Default::default() })
+                publish_usage(state, &db, titles, quota_core::UsageScan { project_roots, ..Default::default() })
                     .map_err(|e| e.to_string())?;
                 state.emit(app);
             }
             writer.insert(db)
         }
     };
-    let mut reader = state.reader.lock().unwrap();
     let rescan = matches!(request, UsageRead::Rescan(None));
     let imported = match request {
-        UsageRead::Import(root) => Some(reader.import_antigravity(db, &prices, &root)?),
-        UsageRead::Rescan(Some(service)) => { reader.invalidate_service(db, &service)?; None }
-        UsageRead::Clear(service) => { reader.clear_history(db, &service)?; None }
+        UsageRead::Import(root) => Some(logs.import_antigravity(db, &prices, &root)?),
+        UsageRead::Rescan(Some(service)) => { logs.invalidate_service(db, &service)?; None }
+        UsageRead::Clear(service) => { logs.clear_history(db, &service)?; None }
         _ => None,
     };
-    let scan = reader.scan(db, &prices, rescan)?;
-    publish_usage(state, db, scan).map_err(|e| e.to_string())?;
+    let scan = logs.scan(db, &prices, rescan)?;
+    publish_usage(state, db, titles, scan).map_err(|e| e.to_string())?;
     Ok(imported)
 }
 
-fn publish_usage(state: &Controller, db: &rusqlite::Connection, scan: quota_core::UsageScan) -> rusqlite::Result<()> {
-    let (mut titles, warnings) = crate::session_titles::read(&state.codex_home);
-    let mut session_titles = BTreeMap::new();
-    if !titles.is_empty() {
-        let mut sessions = db.prepare("SELECT DISTINCT session FROM usage_records WHERE service='codex'")?;
-        for id in sessions.query_map([], |row| row.get::<_, String>(0))? {
-            let id = id?;
-            if let Some(title) = titles.remove(&id) {
-                session_titles.insert(id, title);
-            }
-        }
-    }
-    let (record_count, first_record_at): (usize, Option<f64>) = db.query_row(
-        "SELECT (SELECT count(*) FROM usage_records), (SELECT min(date) FROM usage_records)",
-        [], |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let models = db.prepare("SELECT DISTINCT service, model FROM usage_records ORDER BY service, model")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+fn publish_usage(
+    state: &Controller,
+    db: &rusqlite::Connection,
+    titles: &mut TitleReader,
+    mut scan: quota_core::UsageScan,
+) -> rusqlite::Result<()> {
+    let previous = {
+        let store = state.store.lock().unwrap();
+        let usage = &store.snapshot.usage;
+        (!scan.changed && usage.scanned_at.is_some()).then(|| {
+            (usage.record_count, usage.first_record_at, store.usage_details.models.clone())
+        })
+    };
+    let records_changed = previous.is_none();
+    let (count, first, models) = if let Some(stats) = previous {
+        stats
+    } else {
+        let (count, first) = db.query_row(
+            "SELECT (SELECT count(*) FROM usage_records), (SELECT min(date) FROM usage_records)",
+            [], |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let models = db.prepare("SELECT DISTINCT service, model FROM usage_records ORDER BY service, model")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        (count, first, models)
+    };
+    let session_titles = titles.read(&state.codex_home, db, records_changed, &mut scan.warnings)?;
+    let mut store = state.store.lock().unwrap();
     let details = UsageDetails {
         models,
         project_roots: scan.project_roots,
-        session_titles,
+        session_titles: session_titles.map(Arc::new).unwrap_or_else(|| store.usage_details.session_titles.clone()),
         codex_thread_parents: scan.codex_thread_parents,
         local_codex_threads: scan.local_codex_threads,
     };
-    let mut store = state.store.lock().unwrap();
-    if scan.changed || store.snapshot.usage.scanned_at.is_none()
-        || store.snapshot.usage.record_count != record_count || *store.usage_details != details
-    {
+    if records_changed || *store.usage_details != details {
         let models_changed = store.usage_details.models != details.models;
-        store.snapshot.usage.services = details.models.iter().map(|(service, _)| service.clone()).collect();
         store.usage_details = Arc::new(details);
-        store.snapshot.usage.record_count = record_count;
-        store.snapshot.usage.first_record_at = first_record_at;
+        store.snapshot.usage.record_count = count;
+        store.snapshot.usage.first_record_at = first;
         store.snapshot.usage.revision += 1;
         if models_changed {
+            store.snapshot.usage.services = store.usage_details.models.iter().map(|(service, _)| service.clone()).collect();
             store.refresh_display_prices();
         }
     }
     store.snapshot.usage.warnings = scan.warnings;
-    store.snapshot.usage.warnings.extend(warnings);
     store.snapshot.usage.file_count = scan.file_count;
     store.snapshot.usage.scanned_at = Some(now());
     Ok(())
