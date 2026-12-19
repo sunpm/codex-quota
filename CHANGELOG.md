@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.41.1](https://github.com/sunpm/codex-quota/releases/tag/v0.41.1)
+
+<!-- Release notes generated using configuration in .github/release.yml at 149f2c5d67e867a09837bfa2a609b795163e4834 -->
+
+### What's Changed
+#### 更新内容
+* perf(usage): 减少后台用量扫描和明细搜索的重复查询 by @sunpm in https://github.com/sunpm/codex-quota/pull/113
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.41.0...v0.41.1
+
 ## [0.41.0](https://github.com/sunpm/codex-quota/releases/tag/v0.41.0)
 
 <!-- Release notes generated using configuration in .github/release.yml at c2dcdce5a1d0addbf1bb44ba498e478db25e3839 -->
