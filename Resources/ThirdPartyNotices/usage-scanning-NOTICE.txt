@@ -16,3 +16,11 @@ macOS project grouping and worktree path policy (reviewed 2026-12-04):
 - nanvon/cc-bar: Core/Usage/ConversationModels.swift and ProjectWorktreeResolver.swift
   https://github.com/nanvon/cc-bar/tree/8ae59c6629c21d264e346d0179834ca33acd938a/Core/Usage
   Copyright (c) 2026 nanvon. MIT License: cc-bar-LICENSE.txt.
+
+Checkpoint reuse, Antigravity response timing and speed aggregation
+CC Switch (MIT), Copyright (c) 2025 Jason Young
+https://github.com/farion1231/cc-switch/pull/9818
+https://github.com/farion1231/cc-switch/pull/9858
+https://github.com/farion1231/cc-switch/pull/9952
+https://github.com/farion1231/cc-switch/issues/10142
+License: cc-switch-LICENSE.txt

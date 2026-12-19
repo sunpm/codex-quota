@@ -8,7 +8,7 @@ import { ChevronRight } from '@lucide/vue'
 import { detailColumnLabels, detailColumnOrder, isIdentityColumn, type DetailColumnId } from '@/lib/detail-columns'
 import type { RecordOrder } from '@/lib/usage-query'
 import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
-import { basename, billingTierLabel, dateText, exactMoney, knownTokens, modelName, money, outputSpeed, reportedTokenCount, serviceName, shortTokens, tokenCount } from '@/lib/usage'
+import { basename, billingTierLabel, dateText, exactMoney, knownTokens, modelName, money, reportedTokenCount, serviceName, shortTokens, tokenCount } from '@/lib/usage'
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import TablePagination from './TablePagination.vue'
@@ -49,7 +49,10 @@ const allColumns = computed<Column[]>(() => {
   const { sessionTitles, projectRoots } = props.state.usage
   const firstTokenWidth = locale.value === 'en' ? 124 : 88
   const definitions: Record<DetailColumnId, ColumnData> = {
-    model: { width: 140, min: 100, value: r => modelName(r.model) },
+    model: {
+      width: 140, min: 100, value: r => modelName(r.model),
+      title: r => r.reasoningEffort ? `${modelName(r.model)}\n${t('思考强度')} · ${r.reasoningEffort}` : modelName(r.model),
+    },
     tokens: {
       width: 94, min: 78, numeric: true, sortValue: tokenCount, value: r => shortTokens(tokenCount(r)),
       title: r => `${knownTokens(r) ? t('总 Tokens') : t('已知用量')} · ${tokenCount(r).toLocaleString(locale.value)}`,
@@ -59,10 +62,10 @@ const allColumns = computed<Column[]>(() => {
     output: tokenColumn('output'),
     cached: tokenColumn('cached'),
     cacheWrite: tokenColumn('cacheWrite'),
-    speed: { width: 100, min: locale.value === 'en' ? 100 : 88, numeric: true, sortValue: outputSpeed, value: r => {
-      const speed = outputSpeed(r)
-      return speed === null ? '—' : `≈${speed.toFixed(1)} t/s`
-    } },
+    speed: {
+      width: 100, min: locale.value === 'en' ? 100 : 88, numeric: true, sortValue: r => r.speed,
+      value: r => r.speed === null ? '—' : `≈${r.speed.toFixed(1)} t/s`,
+    },
     firstToken: { width: firstTokenWidth, min: firstTokenWidth, numeric: true, sortValue: r => r.estimatedFirstToken ?? null, value: r => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
     session: {
       width: 168, min: 120,

@@ -3,7 +3,7 @@ import { ref, shallowRef } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger, type TooltipTriggerProps } from 'reka-ui'
 
-const props = defineProps<{ followPointer?: boolean }>()
+const props = defineProps<{ followPointer?: boolean; disabled?: boolean }>()
 const label = ref('')
 const reference = shallowRef<TooltipTriggerProps['reference']>()
 let pointerBounds = new DOMRect()
@@ -28,7 +28,7 @@ function inspect(event: PointerEvent | FocusEvent) {
 
 <template>
   <TooltipProvider :delay-duration="0">
-    <TooltipRoot :open="!!label" disable-hoverable-content @update:open="!$event && (label = '')">
+    <TooltipRoot :open="!disabled && !!label" disable-hoverable-content @update:open="!$event && (label = '')">
       <TooltipTrigger as-child :reference @pointermove="inspect" @focusin="inspect" @focusout="label = ''">
         <slot />
       </TooltipTrigger>

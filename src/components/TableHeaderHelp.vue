@@ -59,10 +59,11 @@ function togglePin() {
           <strong class="mb-0.5 block">{{ title }}</strong>
           <div :id>
             <template v-if="metric === 'speed'">
-              <div>{{ t('输出 Tokens ÷（总耗时 − 首字等待时间）') }}</div>
-              <div>{{ t('无输出、计时不全或生成不足 1 秒时显示 —') }}</div>
+              <div>{{ t('Codex 用输出 Tokens 除以首字后耗时。') }}</div>
+              <div>{{ t('Antigravity 输出含思考，除以总耗时。') }}</div>
+              <div>{{ t('无输出、计时缺失或不足 1 秒、速度超过 10,000 tok/s 时显示 —') }}</div>
             </template>
-            <template v-else-if="metric === 'firstToken'">{{ t('从发出请求到开始输出的等待时间。Codex 的首次输出可能是思考内容。') }}</template>
+            <template v-else-if="metric === 'firstToken'">{{ t('Codex 估算到首次思考或回复的等待时间。Antigravity 的首字时间包含隐藏思考。') }}</template>
             <template v-else>{{ t('缓存命中 ÷（新增输入 + 缓存命中 + 缓存写入）') }}</template>
           </div>
         </TooltipContent>

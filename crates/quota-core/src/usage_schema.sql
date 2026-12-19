@@ -23,7 +23,8 @@ CREATE TABLE usage_records (
     cost_input TEXT,
     cost_output TEXT,
     cost_cached TEXT,
-    cost_write TEXT
+    cost_write TEXT,
+    reasoning_effort TEXT
 ) STRICT;
 
 CREATE INDEX usage_date ON usage_records(date);

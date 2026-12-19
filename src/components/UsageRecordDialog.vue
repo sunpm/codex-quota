@@ -54,6 +54,7 @@ onMounted(load)
         <div><dt>{{ t('对话') }}</dt><dd>{{ state.settings.privacyMode ? privateSession(record.service, record.session) : title }}</dd></div>
         <div v-if="!state.settings.privacyMode"><dt>{{ t('会话 ID') }}</dt><dd><code>{{ record.session }}</code></dd></div>
         <div><dt>{{ t('项目') }}</dt><dd><code>{{ state.settings.privacyMode ? privateProject(record, state.usage.projectRoots) : record.project || t('未知项目') }}</code></dd></div>
+        <div v-if="record.service === 'codex'"><dt>{{ t('思考强度') }}</dt><dd>{{ record.reasoningEffort ?? '—' }}</dd></div>
       </dl>
       <div class="record-billing"><span>{{ record.service === 'antigravity' ? t('按模型单价') : billingTierLabel(record) }}</span><span>{{ tokenCount(record).toLocaleString(locale) }} Tokens</span><template v-if="detail"><span>{{ t('倍率 {multiplier}', { multiplier: detail.multiplier === null ? t('未知') : `×${detail.multiplier}` }) }}</span><span v-if="detail.longContext">{{ t('长上下文 · 输入超过 {count} Tokens', { count: detail.contextThreshold?.toLocaleString(locale) ?? '—' }) }}</span></template></div>
       <div v-if="loading" class="empty-state" role="status">{{ t('正在读取费用明细…') }}</div>

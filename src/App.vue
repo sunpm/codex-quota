@@ -46,7 +46,13 @@ const isUsage = computed(() => ['overview', 'details'].includes(page.value))
 const pageServices = computed(() => page.value === 'quota' ? monitoredServices.value : usageServices.value)
 const pageService = computed(() => serviceFor(pageServices.value))
 const viewState = computed(() => isPreview && locale.value === 'en' ? localizePreview(snapshot.value, t) : snapshot.value)
-const { period: usagePeriod } = useUsageFilters(() => page.value)
+const { period: usagePeriod, customRange } = useUsageFilters(() => page.value)
+function showRange(from: number, to: number) {
+  customRange.value = { from, to }
+  usagePeriod.value = 'custom'
+  pageContent.value?.scrollTo(0, 0)
+  document.querySelector<HTMLButtonElement>('.usage-period-trigger')?.focus()
+}
 function refreshUsage() {
   return execute('scan_usage', { rescan: false })
 }
@@ -62,7 +68,7 @@ const usageRefreshLabel = computed(() => {
   return t('{time}刷新', { time })
 })
 const title = computed(() => t(page.value === 'settings' ? settingsSections[settingsSection.value] : navigation.find(item => item.id === page.value)!.label))
-const liveUsageRange = computed(() => isUsage.value && (usagePeriod.value === '24h' || usagePeriod.value === 'today'))
+const liveUsageRange = computed(() => isUsage.value && (usagePeriod.value.startsWith('cycle') || usagePeriod.value === '24h' || usagePeriod.value === 'today'))
 const calendarKey = computed(() => {
   const date = new Date(now.value * 1000)
   return `${startOfDay(date).getTime() / 1000}|${date.getTimezoneOffset()}|${Intl.DateTimeFormat().resolvedOptions().timeZone}`
@@ -73,7 +79,7 @@ watch(usageRevision, () => { usageDataTime.value = snapshot.value.usage.scannedA
 const usageClock = computed(() => {
   const live = liveUsageRange.value || chartReturn.value?.page === 'quota' || chartReturn.value?.dateRange.period === 'today'
   const boundary = live ? Math.floor(now.value / 60) * 60 : Number(calendarKey.value.split('|')[0])
-  return { now: Math.max(usageDataTime.value, boundary), calendar: calendarKey.value }
+  return { current: now.value, now: Math.max(usageDataTime.value, boundary), calendar: calendarKey.value }
 })
 const todayResult = shallowRef<UsageSummary>()
 const todayAvailable = computed(() => snapshot.value.usage.scannedAt !== null && (!isDesktop || !!todayResult.value))
@@ -262,7 +268,7 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
       <div v-if="snapshot.error" class="notice warning app-notice" role="alert">{{ backendText(snapshot.error) }}</div>
       <div v-if="actionError" class="notice warning app-notice" role="alert"><span>{{ backendText(actionError) }}</span><button :aria-label="t('关闭提示')" @click="actionError = null"><X :size="14" /></button></div>
       <div ref="pageContent" class="page-content" :class="{ 'table-content': page === 'details' }" :aria-busy="isDesktop && !connected">
-        <UsagePanel v-if="isUsage && windowVisible" :state="viewState" :page :clock="usageClock" @navigate="navigate" @ready="restoreScroll" />
+        <UsagePanel v-if="isUsage && windowVisible" :state="viewState" :page :clock="usageClock" @navigate="navigate" @ready="restoreScroll" @show-range="showRange" />
         <div v-else-if="page === 'quota' && !monitoredServices.length" class="empty-state">
           {{ t('暂无额度数据') }}
           <button class="text-link" @click="settingsSection = 'monitoring'; navigate('settings')">{{ t('监测与通知') }}</button>

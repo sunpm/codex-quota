@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered,
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
-import { chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
+import { chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, usageRanges, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { cachedUsage, queryUsageOverview, useUsageQuery, type UsagePage, type UsageSession, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
 import { isDesktop, isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
@@ -26,8 +26,8 @@ import SlidingSelection from './SlidingSelection.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
-const props = defineProps<{ state: AppSnapshot; page: Page; clock: { now: number; calendar: string } }>()
-const emit = defineEmits<{ navigate: [page: Page, returnToChart?: boolean]; ready: [] }>()
+const props = defineProps<{ state: AppSnapshot; page: Page; clock: { current: number; now: number; calendar: string } }>()
+const emit = defineEmits<{ navigate: [page: Page, returnToChart?: boolean]; ready: []; showRange: [from: number, to: number] }>()
 const { view, period, metric, sort, direction, model, search, customRange } = useUsageFilters(() => props.page)
 const groupBy = overviewGroupBy
 const overview = computed(() => props.page === 'overview')
@@ -39,10 +39,29 @@ const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
 watch([() => props.page, grouping, selectedService], () => { detailKey.value = null })
 watch(grouping, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
+const cycles = computed(() => {
+  const result = new Map<string, { from: number; duration: number }>()
+  if (selectedService.value !== 'codex' || !props.state.settings.monitoringEnabled) return result
+  for (const item of usageRanges) {
+    if (!('minutes' in item)) continue
+    const reset = props.state.quota.windows.find(w => w.bucket === 'codex' && w.durationMinutes === item.minutes)?.resetsAt
+    const duration = item.minutes * 60
+    if (reset && reset > props.clock.current && reset - duration <= props.clock.current) {
+      result.set(item.value, { from: reset - duration, duration })
+    }
+  }
+  return result
+})
+const ranges = computed(() => usageRanges.filter(item => !('minutes' in item) || cycles.value.has(item.value)))
+const cycle = computed(() => cycles.value.get(period.value))
+watch([period, cycle], () => {
+  if (period.value.startsWith('cycle') && !cycle.value) period.value = 'today'
+}, { immediate: true })
 const range = computed(() => {
   const today = startOfDay(new Date(now.value * 1000))
   // The charts and the native cost query share the same exclusive upper bound.
   const cutoff = (Math.floor(now.value * 1000) + 1) / 1000
+  if (cycle.value) return { from: cycle.value.from, to: Math.max(cutoff, cycle.value.from), days: 0 }
   if (period.value === 'all') return { from: 0, to: cutoff, days: 0 }
   if (period.value === '24h') return { from: now.value - 86400, to: now.value, days: 0 }
   if (period.value === 'custom') {
@@ -72,12 +91,12 @@ const total = computed(() => nativePage.value?.total ?? summarize(records.value)
 const annualRecords = computed(() => isDesktop || model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
 const previousRange = computed(() => {
   if (period.value === 'all' || range.value.to <= range.value.from) return null
-  const duration = period.value === 'custom' ? customRange.value.to - customRange.value.from : 86400
+  const duration = period.value === 'custom' ? customRange.value.to - customRange.value.from : cycle.value?.duration ?? 86400
   const from = range.value.days ? shiftDay(new Date(range.value.from * 1000), -range.value.days).getTime() / 1000 : range.value.from - duration
   const to = range.value.days ? shiftDay(new Date(range.value.to * 1000), -range.value.days).getTime() / 1000 : range.value.to - duration
   return { from, to }
 })
-const byHour = computed(() => period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value.to - customRange.value.from <= 86400)
+const byHour = computed(() => period.value === 'cycle5h' || period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value.to - customRange.value.from <= 86400)
 const recordView = computed(() => props.page === 'details' && view.value === 'record')
 const { page: tablePage, pageSize } = useTablePage('usage.summary.pageSize.v1')
 const recordOrder = ref<RecordOrder>()
@@ -102,7 +121,7 @@ const starts = computed(() => {
   }
   return times
 })
-const filterKey = computed(() => JSON.stringify([selectedService.value, period.value, model.value, customRange.value, search.value]))
+const filterKey = computed(() => JSON.stringify([selectedService.value, period.value, cycle.value?.from, model.value, customRange.value, search.value]))
 const chartParams = computed(() => ({
   starts: starts.value, range: range.value, period: period.value, byHour: byHour.value,
   service: selectedService.value, model: model.value, now: now.value,
@@ -254,7 +273,7 @@ function openTimeRecords(from: number, to: number) {
   <div class="usage-page" :aria-busy="pending || switching" :inert="switching" :class="{ 'table-page': page !== 'overview' }">
     <Teleport defer to="#page-tools">
       <div class="usage-header-tools">
-        <UsageDateRangeMenu v-model="period" v-model:custom-range="customRange" :range />
+        <UsageDateRangeMenu v-model="period" v-model:custom-range="customRange" :range :ranges />
         <label class="sr-only" for="model-filter">{{ t('模型') }}</label>
         <NativeSelect id="model-filter" :model-value="model" :title="model === 'all' ? t('全部模型') : modelName(model)" @change="model = ($event.target as HTMLSelectElement).value"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption v-for="item in models" :key="item" :value="item">{{ modelName(item) }}</NativeSelectOption></NativeSelect>
         <div class="source-label">
@@ -352,7 +371,7 @@ function openTimeRecords(from: number, to: number) {
       <TablePagination v-show="!pending" v-model:page="tablePage" v-model:page-size="pageSize" :total="groupCount" />
       </template>
     </section>
-    <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now="chart.now" @select="openTimeRecords" />
+    <UsageActivity v-if="overview && hasUsageResult && (nativeOverview?.hasHistory || annualRecords.length)" :activity="nativeOverview?.activity" :records="annualRecords" :now="chart.now" @select="openTimeRecords" @range="(from, to) => emit('showRange', from, to)" />
     <UsageDetailDialog v-if="detail && detailKey" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
   </div>
 </template>

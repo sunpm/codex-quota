@@ -4,7 +4,7 @@ import { usePreferredDark } from '@vueuse/core'
 import { ChevronLeft, ChevronRight, ListTree } from '@lucide/vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import { locale, t } from '@/lib/i18n'
-import { cacheHitRate, dateText, knownTokens, modelName, money, outputSpeed, percent, reportedTokenCount, shortTokens, tokenCount } from '@/lib/usage'
+import { cacheHitRate, dateText, knownTokens, modelName, money, percent, reportedTokenCount, shortTokens, tokenCount } from '@/lib/usage'
 import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
 import { Button } from '@/components/ui/button'
 import Chart, { chartTooltip } from './Chart.vue'
@@ -24,7 +24,7 @@ const costButton = useTemplateRef<HTMLButtonElement>('costButton')
 const record = computed(() => props.records[props.index])
 const metrics = computed(() => [
   { key: 'duration', label: t('耗时'), unit: 's', values: props.records.map(row => row.estimatedDuration ?? null) },
-  { key: 'speed', label: t('吞吐率'), unit: 'tok/s', values: props.records.map(outputSpeed) },
+  { key: 'speed', label: t('吞吐率'), unit: 'tok/s', values: props.records.map(row => row.speed) },
   { key: 'hit', label: t('缓存命中率'), unit: '%', values: props.records.map(row => knownTokens(row) ? cacheHitRate(row.tokens) : null) },
 ])
 const choice = ref('duration')

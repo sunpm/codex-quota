@@ -28,3 +28,10 @@ https://github.com/yetone/magpie/issues/802
 Magpie also informed the sidebar's separate page and settings tab highlights.
 https://github.com/yetone/magpie/blob/a2804582a703a013295cb3f0e7511673eaaee95e/internal/gui/assets/app.js#L23534-L23566
 License: magpie-LICENSE.txt
+
+Quota windows, per-request reasoning effort and calendar range selection
+CC Switch (MIT), Copyright (c) 2025 Jason Young
+https://github.com/farion1231/cc-switch/issues/7063
+https://github.com/farion1231/cc-switch/pull/8220
+https://github.com/farion1231/cc-switch/pull/9994
+License: cc-switch-LICENSE.txt

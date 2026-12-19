@@ -42,15 +42,23 @@ pub fn open(path: &Path, prices: &Prices) -> Result<Connection, String> {
             migration::import(&tx, &path.with_file_name("usage-history.json"), prices)?;
             prune_projects(&tx).map_err(db_error)?;
             save_prices(&tx, prices).map_err(db_error)?;
-            // 表结构、旧记录、迁移完成标记同一次提交。清空数据不会重置版本。
-            tx.pragma_update(None, "user_version", 1)
-                .map_err(db_error)?;
         }
-        1 => {
+        1 | 2 => {
+            if version == 1 {
+                // 只重扫 Codex 源文件，为可追溯的历史请求补录思考强度。
+                tx.execute_batch(
+                    "ALTER TABLE usage_records ADD COLUMN reasoning_effort TEXT;
+                     DELETE FROM scan_sources WHERE service='codex';",
+                )
+                .map_err(db_error)?;
+            }
             remove_anthropic_usage(&tx).map_err(db_error)?;
             reprice(&tx, prices).map_err(db_error)?;
         }
         _ => return Err("用量数据库版本暂不兼容，请使用更新版本的应用。".into()),
+    }
+    if version < 2 {
+        tx.pragma_update(None, "user_version", 2).map_err(db_error)?;
     }
     tx.commit().map_err(db_error)?;
     // 新库先提交迁移，避免 WAL 再保留一整份首次导入的页面。
@@ -93,6 +101,14 @@ pub fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    db.create_scalar_function("usage_speed", 4, flags, |ctx| {
+        Ok(crate::usage::output_speed(
+            ctx.get_raw(0).as_str()?,
+            ctx.get(1)?,
+            ctx.get(2)?,
+            ctx.get(3)?,
+        ))
+    })?;
     db.create_scalar_function("usage_lower", 1, flags, |ctx| {
         Ok(ctx.get::<String>(0)?.to_lowercase())
     })?;
@@ -161,6 +177,7 @@ pub fn usage_record(row: &Row<'_>) -> rusqlite::Result<UsageRecord> {
             output_reported: row.get(13)?,
             cached_reported: row.get(14)?,
         },
+        reasoning_effort: row.get("reasoning_effort")?,
         service_tier: row.get(15)?,
         is_us_only: row.get(16)?,
         service_tier_reported: row.get(17)?,
@@ -211,7 +228,7 @@ pub(crate) fn put_record(
     let costs = amounts(r, prices);
     db.prepare_cached(
         "INSERT OR REPLACE INTO usage_records VALUES (
-            ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25
+            ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26
         )",
     )?.execute(params![
         r.id, r.service, r.session, r.project, r.model, r.date,
@@ -219,7 +236,7 @@ pub(crate) fn put_record(
         t.cache_write_reported, t.input_reported, t.output_reported, t.cached_reported,
         r.service_tier, r.is_us_only, r.service_tier_reported,
         r.estimated_duration, r.estimated_first_token,
-        costs[0], costs[1], costs[2], costs[3], costs[4]
+        costs[0], costs[1], costs[2], costs[3], costs[4], r.reasoning_effort
     ])?;
     Ok(true)
 }
