@@ -36,6 +36,7 @@ pub struct Controller {
     pub antigravity_active: watch::Sender<bool>,
     pub paused: AtomicBool,
     pub window_opened: Notify,
+    pub usage_check: Notify,
     pub preview: bool,
     pub updates: Mutex<crate::updates::UpdateRuntime>,
 }
@@ -176,7 +177,7 @@ impl Controller {
             writable: error.is_none(),
             continuous: false,
             next_local_quota_read: 0.0,
-            next_usage_read: 0.0,
+            last_usage_read: 0.0,
             antigravity_readings: Default::default(),
         };
         if isolated_preview && error.is_none() {
@@ -204,6 +205,7 @@ impl Controller {
             antigravity_active,
             paused: AtomicBool::new(false),
             window_opened: Notify::new(),
+            usage_check: Notify::new(),
             preview,
             updates: Mutex::new(Default::default()),
         })
@@ -251,6 +253,7 @@ impl Controller {
                 tokio::join!(async { state.client.lock().await.stop().await }, async { state.antigravity_client.lock().await.stop().await });
             });
         } else {
+            self.usage_check.notify_one();
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::join!(refresh_quota(&app, true), refresh_antigravity(&app, false), refresh_announcements(&app), refresh_antigravity_announcements(&app));
@@ -626,7 +629,7 @@ pub async fn read_usage(
     {
         let mut store = state.store.lock().unwrap();
         store.snapshot.usage.refreshing = false;
-        store.next_usage_read = now() + 30.0;
+        store.last_usage_read = now();
         if let Err(error) = &result {
             store.snapshot.usage.warnings = vec![error.clone()];
         }
@@ -1017,6 +1020,21 @@ async fn refresh_announcement_feed(app: &AppHandle, antigravity: bool) {
     state.emit(app);
 }
 
+fn scan_usage_if_due(app: &AppHandle, state: &Controller, main_visible: bool) {
+    let visible = main_visible || app.get_webview_window(crate::platform::POPOVER_LABEL)
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
+    let interval = if visible { 30.0 } else { 300.0 };
+    let store = state.store.lock().unwrap();
+    if store.snapshot.usage.refreshing || now() < store.last_usage_read + interval {
+        return;
+    }
+    drop(store);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = read_usage(&app, UsageRead::Incremental).await;
+    });
+}
+
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = controller(&app);
@@ -1027,13 +1045,14 @@ pub fn start(app: AppHandle) {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut was_visible = false;
         loop {
-            let explicitly_opened = tokio::select! {
+            let (explicitly_opened, usage_only) = tokio::select! {
                 biased;
                 _ = state.window_opened.notified() => {
                     interval.reset();
-                    true
+                    (true, false)
                 }
-                _ = interval.tick() => false,
+                _ = interval.tick() => (false, false),
+                _ = state.usage_check.notified() => (false, true),
             };
             if state.paused.load(Ordering::Relaxed) {
                 continue;
@@ -1041,10 +1060,14 @@ pub fn start(app: AppHandle) {
             let visible = app.get_webview_window("main").is_some_and(|w| {
                 w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
             });
+            scan_usage_if_due(&app, &state, visible);
+            if usage_only {
+                continue;
+            }
             // 从系统任务栏还原窗口时不会经过 open_window。
             let opened = explicitly_opened || (visible && !was_visible);
             was_visible = visible;
-            let (quota, announcements, antigravity, antigravity_announcements, usage, prices, update) = {
+            let (quota, announcements, antigravity, antigravity_announcements, prices, update) = {
                 let store = state.store.lock().unwrap();
                 (
                     store.snapshot.settings.monitoring_enabled
@@ -1055,7 +1078,6 @@ pub fn start(app: AppHandle) {
                         && store.can_refresh_antigravity(false),
                     store.snapshot.settings.antigravity_enabled
                         && now() >= store.saved.antigravity_announcements.next_request,
-                    visible && !store.snapshot.usage.refreshing && now() >= store.next_usage_read,
                     store.snapshot.settings.automatic_updates
                         && !store.snapshot.updating_prices
                         && OFFICIAL_PRICE_SOURCES.iter()
@@ -1083,12 +1105,6 @@ pub fn start(app: AppHandle) {
             if antigravity_announcements {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move { refresh_antigravity_announcements(&app).await; });
-            }
-            if usage {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = read_usage(&app, UsageRead::Incremental).await;
-                });
             }
             if prices {
                 let app = app.clone();

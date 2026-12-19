@@ -641,7 +641,7 @@ pub struct Store {
     pub writable: bool,
     pub continuous: bool,
     pub next_local_quota_read: f64,
-    pub next_usage_read: f64,
+    pub last_usage_read: f64,
     pub antigravity_readings: BTreeMap<AntigravitySource, AntigravitySnapshot>,
 }
 
