@@ -2,6 +2,17 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.41.0](https://github.com/sunpm/codex-quota/releases/tag/v0.41.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at c2dcdce5a1d0addbf1bb44ba498e478db25e3839 -->
+
+### What's Changed
+#### 更新内容
+* feat(usage): 支持按额度周期和热力图区间分析用量，展示思考强度并校准速度 by @sunpm in https://github.com/sunpm/codex-quota/pull/112
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.40.3...v0.41.0
+
 ## [0.40.3](https://github.com/sunpm/codex-quota/releases/tag/v0.40.3)
 
 <!-- Release notes generated using configuration in .github/release.yml at 8864024720f37187b674ea4b701ddae71b8efffc -->
