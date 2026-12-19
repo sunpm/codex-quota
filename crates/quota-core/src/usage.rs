@@ -184,13 +184,21 @@ struct CodexLogRecord {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub(super) struct Stamp {
+pub struct Stamp {
     size: u64,
     pub(super) modified: SystemTime,
     identifier: Option<file_id::FileId>,
 }
 
 impl Stamp {
+    pub fn optional(path: &Path) -> io::Result<Option<Self>> {
+        match Self::read(path) {
+            Ok(stamp) => Ok(Some(stamp)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) fn read(path: &Path) -> io::Result<Self> {
         let metadata = fs::metadata(path)?;
         if !metadata.is_file() {
@@ -278,6 +286,7 @@ impl CodexBatch {
 pub struct LocalUsageReader {
     codex_home: PathBuf,
     codex_sources: Option<BTreeMap<String, FileState>>,
+    projects: Option<Vec<(String, Option<String>)>>,
     antigravity: crate::antigravity_usage::AntigravityUsageReader,
     changed: bool,
 }
@@ -287,6 +296,7 @@ impl LocalUsageReader {
         Self {
             codex_home,
             codex_sources: None,
+            projects: None,
             antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home, t3_home),
             changed: false,
         }
@@ -347,15 +357,14 @@ impl LocalUsageReader {
             db.execute("DELETE FROM scan_sources", []).map_err(db_error)?;
             self.codex_sources = None;
         }
-        let mut result = UsageScan::default();
+        let mut result = UsageScan { changed: self.changed, ..Default::default() };
         let scan = self
             .scan_codex(db, prices, &mut result)
             .and_then(|_| self.antigravity.scan(db, prices, &mut result))
-            .and_then(|_| update_projects(db, &mut result));
+            .and_then(|_| update_projects(db, &mut result, &mut self.projects));
         // 前面批次可能已经提交，重试成功时仍要通知界面。
-        self.changed |= result.changed;
+        self.changed = result.changed && scan.is_err();
         scan.map_err(db_error)?;
-        result.changed = std::mem::take(&mut self.changed);
         Ok(result)
     }
 
@@ -546,25 +555,31 @@ fn read_file(
     parse_file(path, stamp, appended).map(Some)
 }
 
-fn update_projects(db: &mut Connection, result: &mut UsageScan) -> rusqlite::Result<()> {
-    let projects = db
-        .prepare(
+fn update_projects(
+    db: &mut Connection,
+    result: &mut UsageScan,
+    cache: &mut Option<Vec<(String, Option<String>)>>,
+) -> rusqlite::Result<()> {
+    // 即使用量没变，工作树的归属也可能改变。只复用项目清单，仍核对本机目录。
+    let mut projects = match cache.take() {
+        Some(projects) if !result.changed => projects,
+        _ => db.prepare(
             "SELECT u.project, p.root FROM (SELECT DISTINCT project FROM usage_records) u
              LEFT JOIN project_roots p ON p.project=u.project",
         )?
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?,
+    };
     let mut updates = Vec::new();
-    for (project, saved) in projects {
-        if let Some(root) = main_project_path(&project) {
+    for (project, saved) in &mut projects {
+        if let Some(root) = main_project_path(project) {
             if saved.as_ref() != Some(&root) {
                 updates.push((project.clone(), root.clone()));
+                *saved = Some(root);
             }
-            result.project_roots.insert(project, root);
-        } else if let Some(root) = saved {
-            result.project_roots.insert(project, root);
+        }
+        if let Some(root) = saved {
+            result.project_roots.insert(project.clone(), root.clone());
         }
     }
     if !updates.is_empty() {
@@ -576,6 +591,7 @@ fn update_projects(db: &mut Connection, result: &mut UsageScan) -> rusqlite::Res
         tx.commit()?;
         result.changed = true;
     }
+    *cache = Some(projects);
     Ok(())
 }
 
