@@ -85,9 +85,15 @@ bash scripts/test.sh
 
 桌面端的用量历史保存在 `CodexQuotaDock/usage.sqlite3`。建表与版本管理见 `crates/quota-core/src/usage_schema.sql` 和 `usage_db.rs`。首次建库时，`usage_migration.rs` 流式遍历旧 JSON 的 `records` 映射，保留稳定 ID，将受支持记录的 Swift 纪元日期加上 978307200 秒转换到 Unix 纪元。兼容记录和未知顶层元数据分别保存在 `legacy_records` 和 `legacy_metadata`。应用核对支持的记录数及兼容记录数后，将数据和 `user_version` 一起提交。失败时整次迁移回滚，旧 JSON 原样保留，下次打开数据库时重试。清除历史不会重置迁移版本。[数据位置、备份与恢复](data/README.md#备份与恢复)
 
+数据库版本 2 新增可空的 `reasoning_effort` 列。从版本 1 升级时仅清除 Codex 扫描断点，下次扫描从现存源日志补录缺失的思考强度并重新核对计时。Codex 按请求读取强度，缺失时使用当前轮次的 `turn_context.effort` 或线程设置中的 `reasoning_effort`。没有源日志的历史记录保留。
+
 `usage_records` 按列保存 Token、报告状态、档位、计时与费用。写入或修正记录时通过 `price_record_breakdown` 计算金额，费用合计和分项都以十进制 TEXT 保存，未定价存为 NULL。聚合与金额排序使用基于 Rust Decimal 的 `decimal_sum` 和 `decimal` 排序规则。价格变更时，比较每个已用模型在新旧目录中实际匹配的价格，涵盖别名，在同一写事务内逐条重算受影响的记录并更新价格快照。
 
-`scan_sources` 保存来源指纹及解析进度。`LocalUsageReader` 按断点续读追加的 Codex 普通日志，保留模型、档位、累计计数签名、请求计时和最后完整行的位置。被替换、截断或重写的文件重新解析。旧式 fork 根据关联副本核对重放前缀，continuation 沿用线程归属。普通文件的用量与断点按批提交，单个文件的记录和断点在同一事务内生效。
+`scan_sources` 保存来源指纹及解析进度。`LocalUsageReader` 按断点续读追加的 Codex 普通日志，保留模型、档位、累计计数签名、请求计时和最后完整行的位置。被替换、截断或重写的文件重新解析。旧式 fork 根据关联副本核对重放前缀，continuation 沿用线程归属。普通文件的用量与断点按批提交，单个文件的记录和断点在同一事务内生效。首次扫描从 SQLite 加载 Codex 断点，后续扫描在内存中复用每个文件的解析进度。清除历史、重扫、读取失败或重新核对旧式分支后，从数据库重新加载对应进度。
+
+Codex 以配对的 `token_usage_record` 作为响应结束时间，取首个思考或回复项的 `started_at_ms` 推算首字。单次响应短于 100 毫秒、长于 1 小时，或起点、输出项和响应结束之间出现超过 5 分钟的无输出空档时，舍弃该次计时。单项已记录的生成时长不计入空档。重扫时只有明确不可靠的时间才清空，无法重建起点时保留原有计时。
+
+Codex 的速度按首字后时长计算。Antigravity 的输出计数和完整响应时长均含隐藏思考，速度分母为原生首字时长与流式时长之和。单条速度与 SQLite 排序共用 `quota-core` 的 `output_speed`。查询结果通过 `speed` 返回每秒输出 Token 数，缺失时为 `null`。对话按当前筛选中有效请求的速度计算中位数。[计时范围](analysis/README.md#搜索明细与核对费用)
 
 Antigravity 按会话比较 JSONL、原生数据库和 WAL 的文件状态。任一副本变化时，重新合并该会话各来源的步骤和生成记录，将修正和新的扫描进度一起提交。目录导入使用独立事务写入新会话及导入时间，保留重叠和歧义会话的原有记录。重新扫描仅使所选服务的进度失效。清除历史事务还删除该服务的明细、兼容记录、导入或重放状态，并回收不再被引用的项目映射。
 

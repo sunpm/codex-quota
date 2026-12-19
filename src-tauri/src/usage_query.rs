@@ -75,6 +75,7 @@ pub struct PageQuery {
 struct Row {
     #[serde(flatten)]
     record: UsageRecord,
+    speed: Option<f64>,
     cost: Option<Decimal>,
 }
 
@@ -127,8 +128,10 @@ pub struct Page {
 
 impl Row {
     fn read(row: &rusqlite::Row<'_>) -> SqlResult<Self> {
+        let record = usage_record(row)?;
         Ok(Self {
-            record: usage_record(row)?,
+            speed: record.estimated_output_tokens_per_second(),
+            record,
             cost: usage_cost(row, 20)?,
         })
     }
@@ -275,9 +278,8 @@ impl Sort {
                 "CASE WHEN cache_write_reported IS 1 OR cache_write > 0 THEN cache_write END"
             }
             Self::Speed => {
-                "CASE WHEN output_reported IS NOT 0 AND output > 0
-                            AND estimated_duration - estimated_first_token >= 1
-                            THEN output * 1.0 / (estimated_duration - estimated_first_token) END"
+                "usage_speed(service, CASE WHEN output_reported IS NOT 0 THEN output END,
+                             estimated_duration, estimated_first_token)"
             }
             Self::FirstToken => "estimated_first_token",
             _ => "date",

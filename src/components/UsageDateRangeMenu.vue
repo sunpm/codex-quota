@@ -7,9 +7,9 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { locale, t } from '@/lib/i18n'
 import { dateTimeKey, shiftDay } from '@/lib/usage'
-import { parseUsageDateTime, usageRanges } from '@/lib/usage-filters'
+import { parseUsageDateTime, usageDateLabel, usageRanges } from '@/lib/usage-filters'
 
-const props = defineProps<{ range: { from: number; to: number; days: number } }>()
+const props = defineProps<{ range: { from: number; to: number; days: number }; ranges: readonly (typeof usageRanges[number])[] }>()
 const period = defineModel<typeof usageRanges[number]['value']>({ required: true })
 const customRange = defineModel<{ from: number; to: number }>('customRange', { required: true })
 const open = ref(false)
@@ -38,16 +38,13 @@ function updateDraftRange() {
 }
 
 const label = computed(() => {
-  if (period.value === 'custom') {
-    const format = new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric' })
-    return `${format.format(customRange.value.from * 1000)}–${format.format(customRange.value.to * 1000)}`
-  }
+  if (period.value === 'custom') return usageDateLabel(customRange.value.from, customRange.value.to)
   return t(usageRanges.find(item => item.value === period.value)!.label)
 })
 const fullDates = computed(() => {
   if (draftPeriod.value === 'all' || draftPeriod.value === 'custom') return ''
   const first = new Date(props.range.from * 1000)
-  if (draftPeriod.value === '24h') {
+  if (!props.range.days) {
     const format = new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     return `${format.format(first)} — ${format.format(props.range.to * 1000)}`
   }
@@ -67,7 +64,7 @@ const fullDates = computed(() => {
     <PopoverContent align="start" :side-offset="5" class="usage-period-menu" :class="{ 'custom-period-menu': draftPeriod === 'custom' }" :aria-label="t('时间范围')" @open-auto-focus.prevent="options?.highlightSelected()">
       <ListboxRoot ref="options" v-model="draftPeriod" selection-behavior="replace">
         <ListboxContent :aria-label="t('时间范围')">
-          <template v-for="item in usageRanges" :key="item.value">
+          <template v-for="item in ranges" :key="item.value">
             <hr v-if="item.value === 'custom'" class="my-1" aria-hidden="true" />
             <ListboxItem v-slot="{ selected }" as="button" type="button" class="usage-period-option" :value="item.value" @select="open = item.value === 'custom'">
               <span>{{ t(item.label) }}<small v-if="selected && fullDates">{{ fullDates }}</small></span>

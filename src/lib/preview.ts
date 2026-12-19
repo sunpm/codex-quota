@@ -102,13 +102,14 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
       const example = usageExamples[(day + event) % usageExamples.length]!
       const session = day === 0 ? threads[Math.floor(event / 3)]! : `sample-${day}-${Math.floor(event / 3)}`
       if (day % 4 !== 3) sessionTitles[session] = ['优化额度卡片', '整理缓存统计', '修复分页交互'][Math.floor(event / 3)]!
-      records.push({ id: `preview-${day}-${event}`, service: 'codex', session, project: `/Projects/${['workspace', 'design-system', 'notes'][event % 3]}`, model: example.model, date: Math.min(now, date.getTime() / 1000), tokens: { ...example.tokens }, serviceTier: example.tier, isUSOnly: false, serviceTierReported: true, estimatedDuration: 16 + event, estimatedFirstToken: 1.2, cost: example.detail.total })
+      const estimatedDuration = 16 + event, estimatedFirstToken = 1.2
+      records.push({ id: `preview-${day}-${event}`, service: 'codex', session, project: `/Projects/${['workspace', 'design-system', 'notes'][event % 3]}`, model: example.model, date: Math.min(now, date.getTime() / 1000), tokens: { ...example.tokens }, reasoningEffort: ['high', 'xhigh', null][event % 3], serviceTier: example.tier, isUSOnly: false, serviceTierReported: true, estimatedDuration, estimatedFirstToken, speed: example.tokens.output / (estimatedDuration - estimatedFirstToken), cost: example.detail.total })
     }
   }
   for (let i = 0; i < 18; i++) {
     const base = records[i]!
     const unknown = i % 3 === 0, incomplete = i % 3 === 2
-    records.push({ ...base, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
+    records.push({ ...base, reasoningEffort: null, speed: incomplete ? null : 1200 / base.estimatedDuration!, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
   }
   state.usage = { records, projectRoots: {}, sessionTitles, codexThreadParents: { [threads[1]]: threads[0], [threads[2]]: threads[1] }, localCodexThreads: [], warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }
   if (scanScene === 'unscanned' || scanScene === 'first-failure' || scanScene === 'empty') {

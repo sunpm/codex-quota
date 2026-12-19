@@ -6,7 +6,7 @@ import type { AppSnapshot, SessionCosts, UsageRecord } from '@/types'
 import { isPreview } from '@/lib/app'
 import { locale, t } from '@/lib/i18n'
 import { previewSessionCosts } from '@/lib/preview'
-import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, percent, speedDuration, summarize, summaryMoney } from '@/lib/usage'
+import { billingTierLabel, costParts, tokenCategories, tokenParts, costTooltip, modelName, money, percent, summarize, summaryMoney } from '@/lib/usage'
 import SessionBreakdown from './SessionBreakdown.vue'
 import SessionTimeline from './SessionTimeline.vue'
 
@@ -21,23 +21,23 @@ const index = computed(() => {
 const parts = computed(tokenCategories)
 const timing = computed(() => {
   const spans = []
-  let duration = 0, waiting = 0, output = 0, generationTime = 0
+  const speeds: number[] = []
+  let duration = 0, waiting = 0
   for (const [i, record] of records.value.entries()) {
+    if (record.speed !== null) speeds.push(record.speed)
     const { estimatedDuration: seconds, estimatedFirstToken: first } = record
     if (seconds == null || seconds <= 0) continue
     if (first == null || first > seconds) continue
-    const generation = speedDuration(record)
-    if (generation !== null) {
-      output += record.tokens.output
-      generationTime += generation
-    }
     spans.push({ id: record.id, index: i, seconds, first })
     duration += seconds
     waiting += first
   }
+  speeds.sort((a, b) => a - b)
+  const middle = Math.floor(speeds.length / 2)
+  const speed = speeds.length === 0 ? null : speeds.length % 2 ? speeds[middle] : (speeds[middle - 1] + speeds[middle]) / 2
   const after = duration - waiting
   return {
-    spans, duration, speed: generationTime ? output / generationTime : null,
+    spans, duration, speed,
     parts: [
       { label: t('等待首字'), color: '#ed3986', value: waiting, text: '≈' + waiting.toFixed(1) + ' s' },
       { label: t('首字后耗时'), color: '#9354fa', value: after, text: '≈' + after.toFixed(1) + ' s' },
@@ -94,7 +94,7 @@ const pricing = computed(() => {
       <header>
         <h2><Clock3 />{{ t('耗时统计') }}</h2>
         <span v-if="timing.spans.length < records.length">{{ t('已计时 {timed}/{count} 条', { timed: timing.spans.length, count: records.length }) }}</span>
-        <span>{{ t('输出速度') }} <strong>{{ timing.speed === null ? '—' : '≈' + timing.speed.toFixed(1) + ' tok/s' }}</strong></span>
+        <span>{{ t('速度中位数') }} <strong>{{ timing.speed === null ? '—' : '≈' + timing.speed.toFixed(1) + ' tok/s' }}</strong></span>
       </header>
       <SessionBreakdown :total="timing.duration" :label="t('估算耗时')" :parts="timing.parts">
         {{ elapsed(timing.duration) }}

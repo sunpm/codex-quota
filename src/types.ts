@@ -57,8 +57,8 @@ export interface Settings {
 export interface UsageTokens { input: number; output: number; cached: number; cacheWrite: number; cacheWriteLong: number; cacheWriteReported?: boolean | null; inputReported?: boolean | null; outputReported?: boolean | null; cachedReported?: boolean | null }
 export interface UsageRecord {
   id: string; service: string; session: string; project: string; model: string; date: number
-  tokens: UsageTokens; serviceTier: string; isUSOnly: boolean; serviceTierReported?: boolean | null
-  estimatedDuration?: number | null; estimatedFirstToken?: number | null; cost: string | null
+  tokens: UsageTokens; reasoningEffort?: string | null; serviceTier: string; isUSOnly: boolean; serviceTierReported?: boolean | null
+  estimatedDuration?: number | null; estimatedFirstToken?: number | null; speed: number | null; cost: string | null
 }
 export interface CostComponent { kind: 'input' | 'output' | 'cached' | 'cacheWrite' | 'cacheWriteLong'; tokens: number; rate: string | null; amount: string | null }
 export type SessionTokenKind = Exclude<CostComponent['kind'], 'cacheWriteLong'>

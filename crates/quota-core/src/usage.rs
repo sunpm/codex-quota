@@ -74,6 +74,7 @@ pub struct UsageRecord {
     pub model: String,
     pub date: f64,
     pub tokens: UsageTokens,
+    pub reasoning_effort: Option<String>,
     pub service_tier: String,
     #[serde(rename = "isUSOnly")]
     pub is_us_only: bool,
@@ -84,10 +85,30 @@ pub struct UsageRecord {
 
 impl UsageRecord {
     pub fn estimated_output_tokens_per_second(&self) -> Option<f64> {
-        let generation = self.estimated_duration? - self.estimated_first_token?;
-        (self.tokens.output_reported != Some(false) && self.tokens.output > 0 && generation >= 1.0)
-            .then(|| self.tokens.output as f64 / generation)
+        output_speed(
+            &self.service,
+            (self.tokens.output_reported != Some(false)).then_some(self.tokens.output),
+            self.estimated_duration,
+            self.estimated_first_token,
+        )
     }
+}
+
+pub(crate) fn output_speed(
+    service: &str,
+    output: Option<u64>,
+    duration: Option<f64>,
+    first: Option<f64>,
+) -> Option<f64> {
+    let output = output?;
+    // Antigravity 的输出包含隐藏思考，思考耗时计入了首字等待。
+    let seconds = if service == "antigravity" {
+        duration?
+    } else {
+        duration? - first?
+    };
+    (output > 0 && seconds >= 1.0 && output as f64 <= 10_000.0 * seconds)
+        .then(|| output as f64 / seconds)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -158,6 +179,7 @@ pub(super) fn remove_sources<'a>(
 struct CodexLogRecord {
     usage: UsageRecord,
     model_from_event: bool,
+    discard_timing: bool,
     request: Option<(String, Option<String>)>,
 }
 
@@ -174,10 +196,17 @@ impl Stamp {
         if !metadata.is_file() {
             return Err(io::Error::other("not regular file"));
         }
+        #[cfg(unix)]
+        let identifier = {
+            use std::os::unix::fs::MetadataExt;
+            Some(file_id::FileId::new_inode(metadata.dev(), metadata.ino()))
+        };
+        #[cfg(not(unix))]
+        let identifier = file_id::get_file_id(path).ok();
         Ok(Self {
             size: metadata.len(),
             modified: metadata.modified()?,
-            identifier: file_id::get_file_id(path).ok(),
+            identifier,
         })
     }
 }
@@ -214,6 +243,7 @@ struct ParseContext {
     project: String,
     model: String,
     saw_meta: bool,
+    reasoning_effort: Option<String>,
     service_tier: String,
     service_tier_reported: bool,
     timer: RequestTimer,
@@ -247,6 +277,7 @@ impl CodexBatch {
 
 pub struct LocalUsageReader {
     codex_home: PathBuf,
+    codex_sources: Option<BTreeMap<String, FileState>>,
     antigravity: crate::antigravity_usage::AntigravityUsageReader,
     changed: bool,
 }
@@ -255,6 +286,7 @@ impl LocalUsageReader {
     pub fn with_t3_home(codex_home: PathBuf, gemini_home: PathBuf, t3_home: Option<PathBuf>) -> Self {
         Self {
             codex_home,
+            codex_sources: None,
             antigravity: crate::antigravity_usage::AntigravityUsageReader::new(gemini_home, t3_home),
             changed: false,
         }
@@ -280,6 +312,9 @@ impl LocalUsageReader {
         tx.execute_batch(clear_state).map_err(db_error)?;
         crate::usage_db::prune_projects(&tx).map_err(db_error)?;
         tx.commit().map_err(db_error)?;
+        if service == "codex" {
+            self.codex_sources = None;
+        }
         self.changed |= deleted != 0;
         Ok(())
     }
@@ -290,6 +325,9 @@ impl LocalUsageReader {
         }
         db.execute("DELETE FROM scan_sources WHERE service=?1", [service])
             .map_err(db_error)?;
+        if service == "codex" {
+            self.codex_sources = None;
+        }
         Ok(())
     }
 
@@ -307,6 +345,7 @@ impl LocalUsageReader {
     pub fn scan(&mut self, db: &mut Connection, prices: &Prices, rescan: bool) -> Result<UsageScan, String> {
         if rescan {
             db.execute("DELETE FROM scan_sources", []).map_err(db_error)?;
+            self.codex_sources = None;
         }
         let mut result = UsageScan::default();
         let scan = self
@@ -321,7 +360,7 @@ impl LocalUsageReader {
     }
 
     fn scan_codex(
-        &self,
+        &mut self,
         db: &mut Connection,
         prices: &Prices,
         result: &mut UsageScan,
@@ -338,7 +377,11 @@ impl LocalUsageReader {
         }
         files.sort_by(|a, b| a.file_name().cmp(&b.file_name()).then_with(|| a.cmp(b)));
         let sessions = self.codex_home.join("sessions");
-        let mut previous = load_sources::<FileState>(db, "codex")?;
+        // 只复用上次完整扫描的断点。中途失败时下轮从已提交的批次继续。
+        let mut previous = match self.codex_sources.take() {
+            Some(sources) => sources,
+            None => load_sources::<FileState>(db, "codex")?,
+        };
         let mut sources = BTreeMap::<String, Vec<(PathBuf, FileState)>>::new();
         let mut changed_sessions = BTreeSet::new();
         let mut unreadable = BTreeSet::new();
@@ -396,6 +439,7 @@ impl LocalUsageReader {
         result.changed |= batch.commit(db, prices)?;
         remove_sources(db, "codex", previous.keys())?;
         let archive = self.codex_home.join("archived_sessions");
+        let mut refreshed_fork = false;
         for children in sources.values() {
             let parents: BTreeSet<_> = children
                 .iter()
@@ -418,6 +462,7 @@ impl LocalUsageReader {
             {
                 continue;
             }
+            refreshed_fork = true;
             let mut files = Vec::with_capacity(family.len());
             let mut readable_children = 0;
             for (index, (path, state)) in family.iter().enumerate() {
@@ -466,6 +511,16 @@ impl LocalUsageReader {
             result
                 .warnings
                 .push(format!("Codex：{invalid} 条记录格式无效，已跳过"));
+        }
+        // 分支重新核对后使用二次解析的断点，不能缓存首次读取的状态。
+        if failures == 0 && !refreshed_fork {
+            self.codex_sources = Some(
+                sources
+                    .into_values()
+                    .flatten()
+                    .map(|(path, state)| (path.to_string_lossy().into_owned(), state))
+                    .collect(),
+            );
         }
         Ok(())
     }
@@ -711,12 +766,19 @@ fn merge_record(db: &Connection, prices: &Prices, parsed: CodexLogRecord) -> rus
                 old.model = record.model;
                 changed = true;
             }
-            if old.estimated_duration.is_none() && record.estimated_duration.is_some() {
+            if parsed.discard_timing {
+                changed |= old.estimated_duration.take().is_some();
+                changed |= old.estimated_first_token.take().is_some();
+            } else if old.estimated_duration.is_none() && record.estimated_duration.is_some()
+                || old.estimated_first_token.is_none() && record.estimated_first_token.is_some()
+            {
+                // 两项计时必须使用同一请求起点。
                 old.estimated_duration = record.estimated_duration;
+                old.estimated_first_token = record.estimated_first_token;
                 changed = true;
             }
-            if old.estimated_first_token.is_none() && record.estimated_first_token.is_some() {
-                old.estimated_first_token = record.estimated_first_token;
+            if old.reasoning_effort.is_none() && record.reasoning_effort.is_some() {
+                old.reasoning_effort = record.reasoning_effort;
                 changed = true;
             }
             if old.service_tier_reported.is_none() && record.service_tier_reported.is_some() {
@@ -775,6 +837,7 @@ fn parse_file(
             project: String::new(),
             model: "未知模型".into(),
             saw_meta: false,
+            reasoning_effort: None,
             service_tier: "standard".into(),
             service_tier_reported: false,
             timer: RequestTimer::default(),
@@ -937,6 +1000,7 @@ impl ParseContext {
             return;
         }
         if kind == "turn_context" {
+            self.reasoning_effort = reasoning_effort(payload);
             if let Some(model) = payload.get("model").and_then(Value::as_str) {
                 self.model = model.into();
             }
@@ -957,6 +1021,9 @@ impl ParseContext {
                 .unwrap_or(payload);
             if let Some(model) = settings.get("model").and_then(Value::as_str) {
                 self.model = model.into();
+            }
+            if settings.contains_key("reasoning_effort") || settings.contains_key("effort") {
+                self.reasoning_effort = reasoning_effort(settings);
             }
             let tier = settings.get("service_tier").and_then(Value::as_str);
             self.service_tier = tier.unwrap_or("unknown").into();
@@ -979,7 +1046,7 @@ impl ParseContext {
                         self.timer.tool_output_after_model = Some(date);
                     }
                 } else if event == "message" || event == "reasoning" || event.ends_with("_call") {
-                    self.timer.observe_output(date, event.ends_with("_call"));
+                    self.timer.observe_output(date, event.ends_with("_call"), None);
                 }
             } else if kind == "event_msg" {
                 match event {
@@ -995,9 +1062,7 @@ impl ParseContext {
                                 .and_then(Value::as_f64)
                                 .filter(|v| *v > 0.0 && *v <= date * 1000.0)
                             {
-                                let started = stamp / 1000.0;
-                                self.timer.first_output =
-                                    Some(self.timer.first_output.unwrap_or(started).min(started));
+                                self.timer.observe_output(date, false, Some(stamp / 1000.0));
                             }
                         }
                     }
@@ -1052,7 +1117,7 @@ impl ParseContext {
                 f64::from_bits(response.date_bits),
                 response.tokens,
                 response.model,
-                None,
+                RequestTiming::default(),
             )
         } else {
             if duplicate {
@@ -1083,15 +1148,17 @@ impl ParseContext {
             model: event_model.unwrap_or_else(|| self.model.clone()),
             date,
             tokens,
+            reasoning_effort: reasoning_effort(info).or_else(|| self.reasoning_effort.clone()),
             service_tier: self.service_tier.to_lowercase(),
             is_us_only: false,
             service_tier_reported: Some(self.service_tier_reported),
-            estimated_duration: timing.map(|value| value.0),
-            estimated_first_token: timing.and_then(|value| value.1),
+            estimated_duration: timing.duration,
+            estimated_first_token: timing.first_token,
         };
         records.push(CodexLogRecord {
             usage,
             model_from_event,
+            discard_timing: timing.discard,
             request,
         });
     }
@@ -1112,6 +1179,16 @@ fn canonical_signature(value: &Value) -> String {
         }
     }
     serde_json::to_string(&sorted(value)).expect("JSON signature")
+}
+
+fn reasoning_effort(fields: &Map<String, Value>) -> Option<String> {
+    fields
+        .get("reasoning_effort")
+        .or_else(|| fields.get("effort"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
 fn token_counts(values: &Map<String, Value>) -> Option<UsageTokens> {
@@ -1195,6 +1272,16 @@ impl ResponseUsage {
     }
 }
 
+#[derive(Default)]
+struct RequestTiming {
+    duration: Option<f64>,
+    first_token: Option<f64>,
+    // 区分缺少计时证据和确认旧估算跨越了中断。
+    discard: bool,
+}
+
+const MAX_OUTPUT_GAP: f64 = 300.0;
+
 // Timing boundaries adapted from farion1231/cc-switch (MIT).
 // Copyright (c) 2025 Jason Young. See Resources/ThirdPartyNotices/cc-switch-LICENSE.txt.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -1213,16 +1300,25 @@ struct RequestTimer {
     #[serde(with = "clock_bits")]
     first_output: Option<f64>,
     starts_with_tool_call: bool,
+    #[serde(default)]
+    interrupted: bool,
 }
 
 impl RequestTimer {
-    fn observe_output(&mut self, date: f64, is_tool_call: bool) {
+    fn observe_output(&mut self, date: f64, is_tool_call: bool, started: Option<f64>) {
         if self.start.is_none() && self.last_token_count.is_some_and(|last| date - last <= 0.1) {
             return;
         }
         if self.last_output.is_none() {
             self.start = self.boundary;
             self.starts_with_tool_call = is_tool_call;
+        }
+        // item_completed 写在生成结束时。已知的单项生成时间不能算作输出空档。
+        if let Some(previous) = self.last_output.or(self.start) {
+            self.interrupted |= started.unwrap_or(date) - previous > MAX_OUTPUT_GAP;
+        }
+        if let Some(first) = started {
+            self.first_output = Some(self.first_output.unwrap_or(first).min(first));
         }
         self.last_output = Some(date);
         self.tool_output_after_model = None;
@@ -1239,23 +1335,16 @@ impl RequestTimer {
         date: Option<f64>,
         tokens: &UsageTokens,
         response: Option<&ResponseUsage>,
-    ) -> Option<(f64, Option<f64>)> {
+    ) -> RequestTiming {
         let timing = self.start.or(self.boundary).and_then(|start| {
-            let end = if let Some(response) = response {
+            let matched = response.filter(|response| {
                 let record = &response.tokens;
-                if record.input + record.cache_write == tokens.input + tokens.cache_write
+                record.input + record.cache_write == tokens.input + tokens.cache_write
                     && record.cached == tokens.cached
                     && record.output == tokens.output
-                {
-                    Some(f64::from_bits(response.date_bits))
-                } else if self
-                    .tool_output_after_model
-                    .is_some_and(|tool| date.is_none_or(|stamp| stamp - tool <= 0.1))
-                {
-                    self.last_output
-                } else {
-                    date
-                }
+            });
+            let end = if let Some(response) = matched {
+                Some(f64::from_bits(response.date_bits))
             } else if self
                 .tool_output_after_model
                 .is_some_and(|tool| date.is_none_or(|stamp| stamp - tool <= 0.1))
@@ -1265,8 +1354,14 @@ impl RequestTimer {
                 date
             }?;
             let duration = end - start;
-            if duration <= 0.0 || duration > 3600.0 {
-                return None;
+            if self.interrupted
+                || end - self.last_output.unwrap_or(start) > MAX_OUTPUT_GAP
+                || !(0.1..=3600.0).contains(&duration)
+            {
+                return Some(RequestTiming {
+                    discard: true,
+                    ..Default::default()
+                });
             }
             let first_token = if self.starts_with_tool_call {
                 None
@@ -1275,10 +1370,14 @@ impl RequestTimer {
                     .map(|first| first - start)
                     .filter(|first| *first > 0.0 && *first <= duration)
             };
-            Some((duration, first_token))
+            Some(RequestTiming {
+                duration: Some(duration),
+                first_token,
+                discard: false,
+            })
         });
         self.reset(date);
         self.last_token_count = date;
-        timing
+        timing.unwrap_or_default()
     }
 }

@@ -2,13 +2,34 @@ import { computed, ref, watch } from 'vue'
 import { toRefs, useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { snapshot } from './app'
+import { locale } from './i18n'
 import type { Metric, Page, ServiceFilter, UsageService } from '@/types'
 import type { SortDirection } from './table'
 import { dateTimeKey, shiftDay, startOfDay } from './usage'
 
-export const usageRanges = [{ value: 'today', label: '今天' }, { value: 'yesterday', label: '昨天' }, { value: '24h', label: '最近 24 小时' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }, { value: 'all', label: '全部' }, { value: 'custom', label: '自定义' }] as const
+export const usageRanges = [
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: '24h', label: '最近 24 小时' },
+  { value: '7', label: '7 天' },
+  { value: '30', label: '30 天' },
+  { value: 'all', label: '全部' },
+  { value: 'cycle5h', label: '本轮 5 小时', minutes: 300 },
+  { value: 'cycle7d', label: '本轮 7 天', minutes: 10080 },
+  { value: 'custom', label: '自定义' },
+] as const
 
 export type UsageSort = Metric | 'last' | 'count' | 'hitRate'
+
+export function usageDateLabel(from: number, to: number) {
+  // 结束时间不包含在区间内，午夜截止时只显示到前一天。
+  const first = new Date(from * 1000), last = new Date(to * 1000 - 1)
+  const year = first.getFullYear() === last.getFullYear() ? undefined : '2-digit'
+  const format = new Intl.DateTimeFormat(locale.value, { year, month: 'numeric', day: 'numeric' })
+  const start = format.format(first), end = format.format(last)
+  return start === end ? start : `${start}–${end}`
+}
+
 interface UsageDateRange {
   period: typeof usageRanges[number]['value']
   customRange: { from: number; to: number }
