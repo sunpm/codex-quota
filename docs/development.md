@@ -127,9 +127,13 @@ pnpm --dir site dev
 
 独立首页使用 `site/src/pages/index.astro`，文档沿用 Starlight。首页版本来自根目录 `package.json`，更新摘要与更新日志共用 `CHANGELOG.md`。首页和安装页共用 `Downloads.astro`，指向 GitHub 最新正式版的固定附件名，命名约定见[升级与发布](updating.md)。`/demo/` 以示例数据运行桌面前端，复用根目录 Vite 配置的插件和路径别名。
 
+在线体验和截图共用 `src/lib/preview.ts`。Codex 用量示例按取整后的日用量分组、时段占比和平均 Token 构成生成，固定种子打乱顺序，日期相对浏览当天计算。项目、对话、账号额度和 Antigravity 记录均为虚构。
+
 首页和 README 共用 `docs/images/showcase/` 下的中文深色截图。启动桌面前端的 `pnpm dev`，使用 `?preview` 离线示例、浏览器设备像素比 2、隐藏滚动条，以 1140 × 760 视口截取以下画面。
 
 - `usage-dark.png` 选择「用量 → Codex → 30 天」，等待图表显示完整。
+- `cycle-dark.png` 选择「用量 → Codex → 本轮 7 天」。
+- `session-dark.png` 在「明细 → Codex → 按对话」打开今天的「优化额度卡片」。向下滚动到时间线和子代理合计，截取 `threads-dark.png`。
 - `quota-dark.png` 选择「额度 → 全部」，保留两个服务的示例。
 - `details-dark.png` 选择「明细 → Codex → 30 天 → 按记录」。点击一条已计价的 Fast 长上下文记录的时间，截取 `cost-dark.png`。
 

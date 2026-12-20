@@ -26,14 +26,14 @@
 <td width="50%" valign="top">
 <p><strong>Token 用量与费用</strong></p>
 <a href="docs/images/showcase/usage-dark.png"><img src="docs/images/readme/tokens.png" alt="新增输入、输出、缓存命中与缓存写入的 Token 构成"></a>
-<p>按小时或按天对比用量和缓存命中率。费用按 API 单价估算，<strong>不代表订阅账单</strong>。</p>
+<p>查看 <a href="docs/images/showcase/cycle-dark.png">Codex 本轮 5 小时或 7 天</a>的用量，或在热力图上拖选日期，对比模型和项目消耗。费用按 API 单价估算，<strong>不代表订阅账单</strong>。</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <p><strong>项目与对话分析</strong></p>
-<a href="docs/images/showcase/details-dark.png"><img src="docs/images/readme/details.png" alt="按记录查看模型、估算费用、对话和项目"></a>
-<p>按模型、项目和对话查看消耗排行，核对每条请求的<a href="docs/images/showcase/cost-dark.png">费用明细</a>，打开能定位的本机 Codex 对话。</p>
+<a href="docs/images/showcase/threads-dark.png"><img src="docs/images/readme/details.png" alt="单次请求的耗时和费用，以及本对话与子代理的用量"></a>
+<p>从对话排行打开详情，查看<a href="docs/images/showcase/session-dark.png">首字等待时间和输出速度</a>，分开核算本对话与子代理的消耗。</p>
 </td>
 <td width="50%" valign="top">
 <p><strong>菜单栏与系统托盘</strong></p>
@@ -54,6 +54,8 @@
 </td>
 </tr>
 </table>
+
+在<a href="docs/images/showcase/details-dark.png">「明细 → 按记录」</a>中，悬停模型名查看 Codex 思考强度，点击时间核对<a href="docs/images/showcase/cost-dark.png">费用拆分</a>。可按筛选条件导出 CSV，或在 Codex 中打开能定位的本机对话。
 
 ## 支持的服务
 
@@ -77,7 +79,7 @@
 
 ## 快速开始
 
-1. 在「用量」选择日期，查看本机已有的会话记录。用量分析无需开启额度监测，可能包含多个账号的记录。
+1. 在「用量」选择「7 天」，查看本机已有的会话记录。用量分析无需开启额度监测，可能包含多个账号的记录。
 2. 在「设置 → 监测与通知」开启需要的服务和提醒，前往「额度」查看余量与重置倒计时。
 3. 在对应服务的监测设置中，选择是否在菜单栏或系统托盘显示额度。
 

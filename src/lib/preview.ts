@@ -7,33 +7,33 @@ import { version } from '../../package.json'
 const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail: CostBreakdown }[] = [
   {
     model: 'gpt-6.1-sol', tier: 'standard',
-    tokens: { input: 2100, output: 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
-    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-sol', longContext: false, contextThreshold: null, multiplier: '1', total: '0.02535', components: [
-      { kind: 'input', tokens: 2100, rate: '2.5', amount: '0.00525' },
-      { kind: 'output', tokens: 1200, rate: '15', amount: '0.018' },
-      { kind: 'cached', tokens: 8400, rate: '0.25', amount: '0.0021' },
+    tokens: { input: 2400, output: 250, cached: 120000, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
+    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-sol', longContext: false, contextThreshold: 272000, multiplier: '1', total: '0.0193', components: [
+      { kind: 'input', tokens: 2400, rate: '2', amount: '0.0048' },
+      { kind: 'output', tokens: 250, rate: '10', amount: '0.0025' },
+      { kind: 'cached', tokens: 120000, rate: '0.1', amount: '0.012' },
       { kind: 'cacheWrite', tokens: 0, rate: null, amount: '0' },
       { kind: 'cacheWriteLong', tokens: 0, rate: null, amount: '0' },
     ] },
   },
   {
     model: 'gpt-6.1-terra', tier: 'fast',
-    tokens: { input: 200000, output: 1200, cached: 10000, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
-    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-terra', longContext: true, contextThreshold: 200000, multiplier: '2', total: '2.082', components: [
-      { kind: 'input', tokens: 200000, rate: '5', amount: '2' },
-      { kind: 'output', tokens: 1200, rate: '30', amount: '0.072' },
-      { kind: 'cached', tokens: 10000, rate: '0.5', amount: '0.01' },
+    tokens: { input: 6000, output: 250, cached: 300000, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
+    detail: { unpricedReason: null, pricingModel: 'gpt-6.1-terra', longContext: true, contextThreshold: 272000, multiplier: '2', total: '0.08775', components: [
+      { kind: 'input', tokens: 6000, rate: '2', amount: '0.024' },
+      { kind: 'output', tokens: 250, rate: '7.5', amount: '0.00375' },
+      { kind: 'cached', tokens: 300000, rate: '0.1', amount: '0.06' },
       { kind: 'cacheWrite', tokens: 0, rate: null, amount: '0' },
       { kind: 'cacheWriteLong', tokens: 0, rate: null, amount: '0' },
     ] },
   },
   {
     model: 'gpt-6-luna', tier: 'standard',
-    tokens: { input: 2100, output: 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
+    tokens: { input: 2400, output: 250, cached: 60000, cacheWrite: 0, cacheWriteLong: 0, cacheWriteReported: false },
     detail: { unpricedReason: 'missingRates', pricingModel: 'gpt-6-luna', longContext: false, contextThreshold: null, multiplier: '1', total: null, components: [
-      { kind: 'input', tokens: 2100, rate: '2.5', amount: '0.00525' },
-      { kind: 'output', tokens: 1200, rate: null, amount: null },
-      { kind: 'cached', tokens: 8400, rate: '0.25', amount: '0.0021' },
+      { kind: 'input', tokens: 2400, rate: '2.5', amount: '0.006' },
+      { kind: 'output', tokens: 250, rate: null, amount: null },
+      { kind: 'cached', tokens: 60000, rate: '0.25', amount: '0.015' },
       { kind: 'cacheWrite', tokens: 0, rate: null, amount: '0' },
       { kind: 'cacheWriteLong', tokens: 0, rate: null, amount: '0' },
     ] },
@@ -95,20 +95,44 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   const sessionTitles: Record<string, string> = {}
   const threads = ['01920a90-10ac-7000-8000-000000000001', '01920b18-22ba-7000-8000-000000000002', '01920c63-34ac-7000-8000-000000000003'] as const
   const records: UsageRecord[] = []
+  // 固定种子重排活跃日和时段，只保留取整后的用量分布。
+  let seed = 42
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
   for (let day = 0; day < 371; day++) {
-    if (day % 7 === 6 || day % 11 === 0 && day > 0) continue
-    for (let event = 0; event < (day < 7 ? 9 : 2); event++) {
-      const date = new Date(); date.setDate(date.getDate() - day); date.setHours(day === 0 ? Math.max(0, date.getHours() - event) : 9 + event, 12, 0, 0)
-      const example = usageExamples[(day + event) % usageExamples.length]!
-      const session = day === 0 ? threads[Math.floor(event / 3)]! : `sample-${day}-${Math.floor(event / 3)}`
-      if (day % 4 !== 3) sessionTitles[session] = ['优化额度卡片', '整理缓存统计', '修复分页交互'][Math.floor(event / 3)]!
-      const estimatedDuration = 16 + event, estimatedFirstToken = 1.2
-      records.push({ id: `preview-${day}-${event}`, service: 'codex', session, project: `/Projects/${['workspace', 'design-system', 'notes'][event % 3]}`, model: example.model, date: Math.min(now, date.getTime() / 1000), tokens: { ...example.tokens }, reasoningEffort: ['high', 'xhigh', null][event % 3], serviceTier: example.tier, isUSOnly: false, serviceTierReported: true, estimatedDuration, estimatedFirstToken, speed: example.tokens.output / (estimatedDuration - estimatedFirstToken), cost: example.detail.total })
+    if (day > 1 && random() < .12) continue
+    const count = day === 0 ? 24 : [1, 3, 6, 11, 30][Math.floor(random() * 5)]
+    for (let event = 0; event < count; event++) {
+      const date = new Date(now * 1000)
+      date.setDate(date.getDate() - day)
+      const slot = random()
+      const hour = slot < .05 ? 0 : slot < .35 ? 6 : slot < .85 ? 12 : 18
+      if (day === 0) {
+        const elapsed = date.getHours() * 60 + date.getMinutes()
+        const offset = event < 8 ? event * 5 : 40 + (event - 8) * 37
+        date.setHours(0, elapsed - Math.min(offset, Math.floor(elapsed * event / count)), 0, 0)
+      }
+      else date.setHours(hour + Math.floor(random() * 6), Math.floor(random() * 60), 0, 0)
+      const sample = random()
+      const example = usageExamples[(day === 0 && event === 1) || sample < .12 ? 1 : sample < .26 ? 2 : 0]
+      const group = Math.floor(event / 8)
+      const session = day === 0 ? threads[group] : `sample-${day}-${group}`
+      const project = (day + group) % 3
+      if (day % 4 !== 3) sessionTitles[session] = ['优化额度卡片', '整理缓存统计', '修复分页交互'][project]
+      const estimatedFirstToken = 1 + random() * 4
+      const estimatedDuration = estimatedFirstToken + 2 + random() * 6
+      records.push({
+        id: `preview-${day}-${event}`, service: 'codex', session,
+        project: `/Projects/${['workspace', 'design-system', 'notes'][project]}`,
+        model: example.model, date: date.getTime() / 1000, tokens: { ...example.tokens },
+        reasoningEffort: ['high', 'xhigh', null][event % 3], serviceTier: example.tier,
+        isUSOnly: false, serviceTierReported: true, estimatedDuration, estimatedFirstToken,
+        speed: example.tokens.output / (estimatedDuration - estimatedFirstToken), cost: example.detail.total,
+      })
     }
   }
   for (let i = 0; i < 18; i++) {
-    const base = records[i]!
-    const unknown = i % 3 === 0, incomplete = i % 3 === 2
+    const base = records[i < 6 ? i : i * 8]!
+    const unknown = i % 3 === 0, incomplete = i >= 6 && i % 3 === 2
     records.push({ ...base, reasoningEffort: null, speed: incomplete ? null : 1200 / base.estimatedDuration!, id: `preview-antigravity-${i}`, service: 'antigravity', session: `antigravity-sample-${Math.floor(i / 3)}`, model: unknown ? 'unknown' : 'gemini-3.8-flash', tokens: { input: 2100, output: incomplete ? 0 : 1200, cached: 8400, cacheWrite: 0, cacheWriteLong: 0, inputReported: true, outputReported: !incomplete, cachedReported: true, cacheWriteReported: true }, serviceTier: 'unknown', serviceTierReported: false, cost: unknown || incomplete ? null : '0.006705' })
   }
   state.usage = { records, projectRoots: {}, sessionTitles, codexThreadParents: { [threads[1]]: threads[0], [threads[2]]: threads[1] }, localCodexThreads: [], warnings: [], scannedAt: now, fileCount: 312, refreshing: false, source: '离线示例日志' }

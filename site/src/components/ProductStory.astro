@@ -3,6 +3,7 @@ import { Icon } from '@astrojs/starlight/components'
 import tray from '../../../docs/images/showcase/tray-dark.png'
 import quota from '../../../docs/images/showcase/quota-dark.png'
 import details from '../../../docs/images/showcase/details-dark.png'
+import threads from '../../../docs/images/showcase/threads-dark.png'
 import cost from '../../../docs/images/showcase/cost-dark.png'
 import privacy from '../../../docs/images/readme/privacy.png'
 
@@ -18,14 +19,21 @@ const views = [
   {
     label: '用量明细',
     image: details,
-    crop: [186, 189, 364, 359],
-    alt: '按时间、服务和模型筛选的用量记录',
-    caption: '按项目和对话查看每条请求。能在本机定位的 Codex 对话，可直接在客户端打开。',
+    crop: [186, 198, 568, 373],
+    alt: '逐条对比模型、Token 用量、估算费用、速度和首字时间',
+    caption: '在明细中对比输出速度和首字等待时间。悬停在模型名上，查看 Codex 记录的思考强度。',
+  },
+  {
+    label: '对话分析',
+    image: threads,
+    crop: [28, 470, 445, 105],
+    alt: '对话中每条请求的用量和耗时，以及本对话和子代理的用量与费用',
+    caption: '分别查看本对话和子代理的消耗。点击时间线上的柱子，核对单次请求的耗时和费用。',
   },
   {
     label: '费用拆分',
     image: cost,
-    crop: [190, 102, 760, 556],
+    crop: [190, 88, 760, 584],
     alt: '单条请求的 Token 数量、模型单价和分项金额',
     caption: '核对输入、输出和缓存命中的费用。金额按公开或自定义的 API 单价估算，不代表订阅账单。',
   },
@@ -45,7 +53,7 @@ const views = [
   <section>
     <div class="summary">
       <h2>从额度变化<br />追溯到每条请求</h2>
-      <p>从每日趋势和活动热力图找到用量高峰，对比各个模型和项目的 Token 消耗，再逐条查看对话里的用量与估算费用。</p>
+      <p>选择 Codex 本轮 5 小时或 7 天，找出消耗最多的项目。也可以在热力图上拖选几天，对比各个模型和对话的用量。</p>
     </div>
     <div class="gallery" role="radiogroup" aria-label="分析视图">
       {views.map(({ label, image, crop: [x, y, width, height], alt, caption }, index) => (
@@ -166,7 +174,8 @@ const views = [
     .privacy img { order: 0; }
     p { font-size: 16px; }
     .gallery { gap: 20px 2px; margin-top: 24px; }
-    label span { font-size: 14px; padding-inline: clamp(9px, 3vw, 16px); }
+    label span { font-size: 14px; padding-inline: 0; }
+    label { flex: 1 0 0; }
     .preview { aspect-ratio: var(--crop); border-radius: 9px; }
     .preview img { width: var(--width); translate: var(--offset); }
     figcaption { font-size: 15px; margin-top: 18px; }
