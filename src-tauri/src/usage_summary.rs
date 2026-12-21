@@ -19,7 +19,26 @@ pub struct Summary {
     cached: u64,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Clone)]
+pub struct TrayToday {
+    pub start: i64,
+    pub revision: u64,
+    pub tokens: u64,
+    pub cost: Option<Decimal>,
+}
+
 impl Summary {
+    #[cfg(target_os = "macos")]
+    pub fn tray_today(&self, start: i64, revision: u64) -> TrayToday {
+        TrayToday {
+            start,
+            revision,
+            tokens: self.tokens,
+            cost: (self.count == 0 || self.priced > 0).then_some(self.amount),
+        }
+    }
+
     pub(super) fn merge(&mut self, other: &Summary) {
         self.tokens += other.tokens;
         self.count += other.count;

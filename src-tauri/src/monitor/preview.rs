@@ -5,6 +5,15 @@ use quota_core::{
 
 pub(super) fn populate(store: &mut Store) {
     let time = now();
+    #[cfg(target_os = "macos")]
+    {
+        store.snapshot.usage.tray_today = Some(crate::usage_summary::TrayToday {
+            start: 0,
+            revision: 0,
+            tokens: 1_280_000,
+            cost: Some(quota_core::Decimal::new(635, 2)),
+        });
+    }
     store.snapshot.quota = QuotaSnapshot {
         plan_type: Some("pro".into()),
         windows: [

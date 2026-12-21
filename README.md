@@ -38,7 +38,7 @@
 <td width="50%" valign="top">
 <p><strong>菜单栏与系统托盘</strong></p>
 <a href="docs/images/showcase/tray-dark.png"><img src="docs/images/readme/tray.png" alt="悬浮面板中的近期估算费用和 Token 活动热力图"></a>
-<p>点开悬浮面板，查看额度、近期费用和 Token 活动。关闭主窗口后仍可后台监测。</p>
+<p>点开悬浮面板，查看额度、近期费用和 Token 活动。macOS 菜单栏还可直接显示今日 Token 和估算费用。</p>
 </td>
 </tr>
 <tr>

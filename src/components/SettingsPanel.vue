@@ -62,10 +62,16 @@ async function importFolder() {
 }
 const intervals = [{ value: 30, label: '30 秒' }, { value: 60, label: '1 分钟' }, { value: 120, label: '2 分钟' }, { value: 300, label: '5 分钟' }, { value: 600, label: '10 分钟' }, { value: 1800, label: '30 分钟' }] as const
 const metrics = [{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '估算费用' }, { value: 'records', label: '用量记录数' }, { value: 'hitRate', label: '缓存命中率' }] as const
-const selectedMetrics = computed(() => metrics
-  .filter(item => props.state.settings.todayMetrics.includes(item.value))
-  .map(item => t(item.label))
-  .join(locale.value === 'en' ? ', ' : '、') || t('不显示'))
+const metricRows = computed(() => {
+  const rows = [{ key: 'todayMetrics', label: '侧栏今日用量', options: metrics } as const]
+  const menu = { key: 'trayTodayMetrics', label: '菜单栏今日用量', options: metrics.filter(item => item.value === 'tokens' || item.value === 'cost') } as const
+  return props.state.platform === 'macos' || isPreview ? [...rows, menu] : rows
+})
+function selectedMetrics(key: 'todayMetrics' | 'trayTodayMetrics') {
+  return metrics.filter(item => props.state.settings[key].includes(item.value))
+    .map(item => t(item.label))
+    .join(locale.value === 'en' ? ', ' : '、') || t('不显示')
+}
 const permissionText = computed(() => {
   const status = notificationStatus.value
   if (isPreview) return t('离线预览')
@@ -92,7 +98,7 @@ async function selectInterval(value: string) {
   intervalSelection.value = props.state.settings.refreshInterval
 }
 async function saveInterval() { if (Number.isInteger(intervalDraft.value) && intervalDraft.value >= 30) { await changeSettings({ refreshInterval: intervalDraft.value }); if (!actionError.value) intervalOpen.value = false } }
-function selectMany(key: 'todayMetrics' | 'detailColumns', value: string, checked: boolean | 'indeterminate') {
+function selectMany(key: 'todayMetrics' | 'trayTodayMetrics', value: string, checked: boolean | 'indeterminate') {
   const selected = props.state.settings[key].filter(item => item !== value)
   if (checked === true) selected.push(value)
   void changeSettings({ [key]: selected })
@@ -145,7 +151,7 @@ for (const { key } of thresholdFields) {
         <div class="setting-row"><span id="autostart-label">{{ t('登录时启动') }}</span><Switch id="autostart" aria-labelledby="autostart-label" :model-value="state.settings.launchAtLogin" @update:model-value="changeSettings({ launchAtLogin: $event })" /></div>
         <template v-if="state.platform === 'macos' || isPreview">
           <div class="setting-row">
-            <SettingLabel for="hide-dock-on-close" label="关闭窗口后隐藏程序坞图标" help="仅在菜单栏显示额度时生效。重新打开窗口后，程序坞图标会恢复。" />
+            <SettingLabel for="hide-dock-on-close" label="关闭窗口后隐藏程序坞图标" help="仅在菜单栏显示额度或今日用量时生效。重新打开窗口后，程序坞图标会恢复。" />
             <Switch id="hide-dock-on-close" :aria-label="t('关闭窗口后隐藏程序坞图标')" :model-value="state.settings.hideDockOnClose" @update:model-value="changeSettings({ hideDockOnClose: $event })" />
           </div>
           <div class="setting-row">
@@ -240,7 +246,27 @@ for (const { key } of thresholdFields) {
     </template>
 
     <template v-else>
-      <section class="surface settings-section"><h2><Table2 />{{ t('用量显示') }}</h2><div class="setting-row"><span>{{ t('侧栏今日用量') }}</span><Popover><PopoverTrigger as-child><Button variant="outline" size="sm" :aria-label="t('侧栏今日用量：{metrics}', { metrics: selectedMetrics })"><span class="metrics-label">{{ selectedMetrics }}</span><ChevronDown aria-hidden="true" /></Button></PopoverTrigger><PopoverContent class="choices-popover" align="end"><label v-for="item in metrics" :key="item.value" class="checkbox-row"><Checkbox :model-value="state.settings.todayMetrics.includes(item.value)" @update:model-value="selectMany('todayMetrics', item.value, $event)" />{{ t(item.label) }}</label></PopoverContent></Popover></div><div class="setting-row"><span>{{ t('明细可选列') }}</span><DetailColumnsMenu :selected="state.settings.detailColumns" summary /></div></section>
+      <section class="surface settings-section">
+        <h2><Table2 />{{ t('用量显示') }}</h2>
+        <div v-for="row in metricRows" :key="row.key" class="setting-row">
+          <span :id="row.key">{{ t(row.label) }}</span>
+          <Popover>
+            <PopoverTrigger as-child>
+              <Button variant="outline" size="sm" :aria-labelledby="`${row.key} ${row.key}-selected`">
+                <span :id="`${row.key}-selected`" class="metrics-label">{{ selectedMetrics(row.key) }}</span>
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent class="choices-popover" align="end">
+              <label v-for="item in row.options" :key="item.value" class="checkbox-row">
+                <Checkbox :model-value="state.settings[row.key].includes(item.value)" @update:model-value="selectMany(row.key, item.value, $event)" />
+                {{ t(item.label) }}
+              </label>
+            </PopoverContent>
+          </Popover>
+        </div>
+        <div class="setting-row"><span>{{ t('明细可选列') }}</span><DetailColumnsMenu :selected="state.settings.detailColumns" summary /></div>
+      </section>
       <section class="surface settings-section"><div class="setting-row"><h2><Wallet />{{ t('模型定价') }}</h2><Button variant="outline" size="sm" @click="pricingOpen = true">{{ t('管理定价…') }}</Button></div></section>
       <section class="surface settings-section">
         <h2><Database />{{ t('用量历史') }}</h2>

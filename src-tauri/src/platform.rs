@@ -120,7 +120,7 @@ pub(crate) fn visible_services(snapshot: &AppSnapshot) -> (bool, bool) {
 #[cfg(target_os = "macos")]
 pub fn closed_window_policy(snapshot: &AppSnapshot) -> tauri::ActivationPolicy {
     let (codex, antigravity) = visible_services(snapshot);
-    if snapshot.settings.hide_dock_on_close && (codex || antigravity) {
+    if snapshot.settings.hide_dock_on_close && (codex || antigravity || !snapshot.settings.tray_today_metrics.is_empty()) {
         tauri::ActivationPolicy::Accessory
     } else {
         tauri::ActivationPolicy::Regular
@@ -137,11 +137,11 @@ pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     taskbar_theme::sync(app);
     #[cfg(not(target_os = "macos"))]
     for (id, content) in [(CODEX_TRAY, codex), (ANTIGRAVITY_TRAY, antigravity)] {
-        apply_tray_content(app, id, content.into_iter().collect(), language, &snapshot.update);
+        apply_tray_content(app, id, content.into_iter().collect(), snapshot);
     }
     #[cfg(target_os = "macos")]
     {
-        apply_tray_content(app, MACOS_TRAY, codex.into_iter().chain(antigravity).collect(), language, &snapshot.update);
+        apply_tray_content(app, MACOS_TRAY, codex.into_iter().chain(antigravity).collect(), snapshot);
         let hidden = app
             .get_webview_window("main")
             .is_some_and(|w| !w.is_visible().unwrap_or(true));
@@ -668,10 +668,12 @@ fn update_menu_item(language: Language, update: &UpdateState) -> (String, bool) 
     }
 }
 
-fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayContent>, language: Language, update: &UpdateState) {
+fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayContent>, snapshot: &AppSnapshot) {
+    let language = snapshot.language();
     let Some(tray) = app.tray_by_id(id) else { return };
-    let _ = tray.set_visible(!sections.is_empty());
-    if sections.is_empty() {
+    let visible = !sections.is_empty() || (cfg!(target_os = "macos") && !snapshot.settings.tray_today_metrics.is_empty());
+    let _ = tray.set_visible(visible);
+    if !visible {
         app.state::<TrayCountdowns>().0.lock().unwrap().remove(id);
         return;
     }
@@ -710,11 +712,13 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
             }
             menu.append(&PredefinedMenuItem::separator(app)?)?;
         }
-        let target = if sections.len() == 1 { sections[0].service } else { "all" };
-        menu.append(&MenuItem::with_id(app, format!("refresh:quota:{target}"), language.text("刷新额度", "Refresh Quota"), true, None::<&str>)?)?;
+        if !sections.is_empty() {
+            let target = if sections.len() == 1 { sections[0].service } else { "all" };
+            menu.append(&MenuItem::with_id(app, format!("refresh:quota:{target}"), language.text("刷新额度", "Refresh Quota"), true, None::<&str>)?)?;
+        }
         menu.append(&MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?)?;
         menu.append(&MenuItem::with_id(app, "settings", language.text("设置…", "Settings…"), true, Some("CmdOrCtrl+,"))?)?;
-        let (label, enabled) = update_menu_item(language, update);
+        let (label, enabled) = update_menu_item(language, &snapshot.update);
         menu.append(&MenuItem::with_id(app, "check-updates", label, enabled, None::<&str>)?)?;
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         menu.append(&MenuItem::with_id(app, "quit", language.text("退出 Codex Quota", "Quit Codex Quota"), true, None::<&str>)?)?;
@@ -734,7 +738,7 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
     let tooltip = sections.iter().map(|section| format!("{}\n{}", section.title, section.tooltip))
         .collect::<Vec<_>>().join("\n\n");
     #[cfg(target_os = "macos")]
-    macos_tray::render(&tray, sections.into_iter().map(|section| section.row).collect(), tooltip);
+    macos_tray::render(&tray, sections.into_iter().map(|section| section.row).collect(), tooltip, snapshot);
     #[cfg(not(target_os = "macos"))]
     let _ = tray.set_tooltip(Some(format!("Codex Quota · {tooltip}")));
 }
@@ -1058,7 +1062,12 @@ fn toggle_popover(app: &AppHandle, tray_id: &str, rect: tauri::Rect) {
                     .unwrap_or(PopoverService::Codex),
                 (true, false) => PopoverService::Codex,
                 (false, true) => PopoverService::Antigravity,
-                (false, false) => return,
+                (false, false) => {
+                    drop(store);
+                    open_window(app);
+                    let _ = app.emit_to("main", "navigate", "overview");
+                    return;
+                }
             }
         }
         ANTIGRAVITY_TRAY => PopoverService::Antigravity,

@@ -64,6 +64,7 @@ pub struct Settings {
     pub refresh_interval: u64,
     pub automatic_updates: bool,
     pub today_metrics: Vec<String>,
+    pub tray_today_metrics: Vec<String>,
     pub detail_columns: Vec<String>,
 }
 
@@ -153,6 +154,10 @@ impl Settings {
                 "SUEnableAutomaticChecks",
                 flag("updates.automaticallyChecks", true),
             ),
+            tray_today_metrics: ["tokens", "cost"].into_iter()
+                .filter(|name| flag(&format!("menuBar.today.{name}"), false))
+                .map(String::from)
+                .collect(),
             today_metrics: [(1, "tokens"), (2, "cost"), (4, "records"), (8, "hitRate")]
                 .into_iter()
                 .filter(|(bit, _)| today & bit != 0)
@@ -192,6 +197,7 @@ impl Settings {
             .today_metrics
             .iter()
             .any(|v| !["tokens", "cost", "records", "hitRate"].contains(&v.as_str()))
+            || self.tray_today_metrics.iter().any(|v| !matches!(v.as_str(), "tokens" | "cost"))
             || self.detail_columns.iter().any(|v| {
                 !Self::DETAIL_COLUMNS.iter().any(|(name, _)| v == name)
             })
@@ -255,6 +261,9 @@ impl Settings {
             .map(|(bit, _)| bit)
             .sum();
         p.insert("usage.sidebarToday.v1".into(), json!(bits));
+        for name in ["tokens", "cost"] {
+            p.insert(format!("menuBar.today.{name}"), json!(self.tray_today_metrics.iter().any(|v| v == name)));
+        }
         for &(key, default) in Self::DETAIL_COLUMNS {
             let visible = self.detail_columns.iter().any(|v| v == key);
             let preference = format!("usage.columns.{key}");
@@ -317,6 +326,9 @@ pub struct UsageDetails {
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSnapshot {
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub tray_today: Option<crate::usage_summary::TrayToday>,
     pub revision: u64,
     pub record_count: usize,
     pub services: BTreeSet<String>,
