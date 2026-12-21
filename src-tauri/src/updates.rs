@@ -62,7 +62,7 @@ pub fn public_key(app: &AppHandle) -> Option<String> {
 
 pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
     let state = controller(app);
-    {
+    let previous = {
         let mut store = state.store.lock().unwrap();
         if ["checking", "downloading", "installing"]
             .contains(&store.snapshot.update.status.as_str())
@@ -72,11 +72,13 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
         if state.preview {
             return Err("离线预览不检查更新。".into());
         }
+        let previous = store.snapshot.update.clone();
         store.snapshot.update.status = "checking".into();
         store.snapshot.update.error = None;
         store.saved.next_update_check = now() + 86400.0;
         let _ = store.persist();
-    }
+        previous
+    };
     state.emit(app);
     let handle = app.clone();
     let task = tokio::spawn(async move {
@@ -166,17 +168,15 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
                 store.snapshot.update.can_install = false;
                 state.updates.lock().unwrap().pending = None;
             }
+            _ if matches!(previous.status.as_str(), "available" | "installError") => {
+                store.snapshot.update = previous;
+            }
             Ok(Err(error)) => {
                 store.snapshot.update.status = "error".into();
                 store.snapshot.update.error = Some(error);
             }
             Err(error) if error.is_cancelled() => {
-                store.snapshot.update.status = if store.snapshot.update.version.is_some() {
-                    "available"
-                } else {
-                    "idle"
-                }
-                .into();
+                store.snapshot.update.status = "idle".into();
             }
             Err(_) => {
                 store.snapshot.update.status = "error".into();
