@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronRight, Database, Wallet } from '@lucide/vue'
 import { locale, t } from '@/lib/i18n'
-import { costCardTitle, costParts, costTooltip, dateText, money, percent, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
+import { tokenCoverage, costCardTitle, costParts, costTooltip, dateText, money, percent, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
 import type { SessionCosts, UsageSummary } from '@/types'
 import SessionBreakdown from './SessionBreakdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
@@ -16,14 +16,7 @@ const props = defineProps<{
   costError: boolean
 }>()
 const expanded = ref(false)
-const coverage = computed(() => {
-  const { tokens } = props.total
-  if (!tokens) return '—'
-  const ratio = (tokens - props.unpricedTokens) / tokens
-  if (props.unpricedTokens && ratio >= 0.9995) return '<100%'
-  if (ratio > 0 && ratio < 0.0005) return '<0.1%'
-  return percent(ratio)
-})
+const coverage = computed(() => tokenCoverage(props.total.tokens, props.unpricedTokens))
 const tokens = computed(() => tokenParts(props.total))
 const fees = computed(() => costParts(props.total, props.costs))
 const cost = computed(() => summaryAmount(props.total))

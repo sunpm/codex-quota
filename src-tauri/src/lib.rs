@@ -475,6 +475,8 @@ pub fn run() {
             usage_cost::usage_cost_totals,
             usage_cost::usage_cost_buckets,
             usage_export::save_usage_csv,
+            usage_export::save_usage_png,
+            usage_query::usage_medians,
             import_antigravity_folder,
             refresh_quota,
             refresh_codex,

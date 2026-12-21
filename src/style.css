@@ -183,6 +183,8 @@ input[type=datetime-local], input[type=number] { font-variant-numeric: tabular-n
 [data-slot=native-select-icon] { width: 14px; height: 14px; right: 9px; }
 .usage-header-tools { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .usage-header-tools [data-slot=native-select-wrapper] { width: 148px; min-width: 120px; flex-shrink: 1; }
+.share-trigger { margin-inline-start: auto; }
+.share-trigger + .source-label { margin-inline-start: 0; }
 .source-label { display: flex; flex: none; align-items: center; gap: 2px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .source-info-trigger { cursor: help; }
 .source-info-tooltip { z-index: 50; max-width: 280px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--popover); color: var(--foreground); font-size: 12px; line-height: 1.6; }
@@ -371,6 +373,7 @@ th svg { display: inline; vertical-align: middle; }
 [data-slot=dialog-close]:focus-visible { opacity: 1; }
 [data-slot=dialog-title] { font-size: 16px; font-weight: 600; padding-right: 28px; }
 [data-slot=dialog-description] { color: var(--muted); font-size: 12px; line-height: 1.7; }
+.share-dialog { width: min(880px, calc(100vw - 32px)); max-width: none; padding: 20px; }
 .detail-dialog { width: min(1180px, calc(100vw - 48px)); max-width: none; max-height: calc(100dvh - 48px); display: flex; flex-direction: column; }
 .detail-dialog.session-dialog { padding: 16px; gap: 12px; background: var(--background); }
 .session-dialog .dialog-actions { margin-top: 0; }
@@ -461,8 +464,8 @@ th svg { display: inline; vertical-align: middle; }
   .usage-refresh span { display: none; }
 }
 @container page-tools (width < 520px) {
-  .usage-header-tools .usage-chart-back { width: 28px; padding: 0; }
-  .usage-chart-back span { @apply sr-only; }
+  .usage-header-tools :is(.usage-chart-back, .share-trigger) { width: 28px; padding: 0; }
+  :is(.usage-chart-back, .share-trigger) span { @apply sr-only; }
 }
 @container page-tools (width < 390px) {
   .source-label .scope-text { @apply sr-only; }

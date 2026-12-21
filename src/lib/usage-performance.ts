@@ -38,7 +38,7 @@ export function previewMatches(r: UsageRecord, key: RecordFilter, afterFirst: bo
   }
 }
 
-function median(values: number[]) {
+export function median(values: number[]) {
   const n = values.length
   if (!n) return null
   return (values[Math.floor((n - 1) / 2)]! + values[Math.floor(n / 2)]!) / 2
@@ -54,8 +54,7 @@ export function previewPerformance(records: UsageRecord[], afterFirst: boolean):
   }
   return [...groups.values()].map(rows => {
     const first = rows[0]!
-    const speeds = rows.map(r => previewSpeed(r, afterFirst)).filter(v => v !== null).sort((a, b) => a - b)
-    const waits = rows.map(r => r.estimatedFirstToken).filter(v => v != null).sort((a, b) => a - b)
+    const { speeds, waits } = performanceSamples(rows, afterFirst)
     return {
       service: first.service as UsageService, model: first.model,
       speed: median(speeds), samples: speeds.length,
@@ -64,4 +63,10 @@ export function previewPerformance(records: UsageRecord[], afterFirst: boolean):
       slowFirst: waits.filter(wait => wait >= 3).length,
     }
   })
+}
+
+export function performanceSamples(rows: UsageRecord[], afterFirst: boolean) {
+  const speeds = rows.map(r => previewSpeed(r, afterFirst)).filter(v => v !== null).sort((a, b) => a - b)
+  const waits = rows.map(r => r.estimatedFirstToken).filter(v => v != null).sort((a, b) => a - b)
+  return { speeds, waits }
 }

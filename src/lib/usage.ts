@@ -232,3 +232,11 @@ export function dailyQuotaUsage({ points }: QuotaSeries, midnight: number): stri
   if (used === 0) return '—'
   return used < 0.1 ? '>0%' : `≥${Math.floor(used * 10) / 10}%`
 }
+
+export function tokenCoverage(tokens: number, unpricedTokens: number) {
+  if (!tokens) return '—'
+  const ratio = (tokens - unpricedTokens) / tokens
+  if (unpricedTokens && ratio >= 0.9995) return '<100%'
+  if (ratio > 0 && ratio < 0.0005) return '<0.1%'
+  return percent(ratio)
+}

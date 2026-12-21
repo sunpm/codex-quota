@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { locale, t } from '@/lib/i18n'
-import { computed, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered, Search } from '@lucide/vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered, Search, Share } from '@lucide/vue'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, tokenCount, type Summary } from '@/lib/usage'
@@ -29,6 +29,8 @@ import SlidingSelection from './SlidingSelection.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
+const UsageShareDialog = defineAsyncComponent(() => import('./UsageShareDialog.vue'))
+const sharing = ref(false)
 const props = defineProps<{ state: AppSnapshot; page: Page; clock: { current: number; now: number; calendar: string } }>()
 const emit = defineEmits<{ navigate: [page: Page, returnToChart?: boolean]; ready: []; showRange: [from: number, to: number] }>()
 const { view, period, metric, sort, direction, model, search: searchInput, customRange } = useUsageFilters(() => props.page)
@@ -305,6 +307,7 @@ function openTimeRecords(from: number, to: number) {
         <UsageDateRangeMenu v-model="period" v-model:custom-range="customRange" :range :ranges />
         <label class="sr-only" for="model-filter">{{ t('模型') }}</label>
         <NativeSelect id="model-filter" :model-value="model" :title="model === 'all' ? t('全部模型') : modelName(model)" @change="model = ($event.target as HTMLSelectElement).value"><NativeSelectOption value="all">{{ t('全部模型') }}</NativeSelectOption><NativeSelectOption v-for="item in models" :key="item" :value="item">{{ modelName(item) }}</NativeSelectOption></NativeSelect>
+        <Button v-if="overview" class="share-trigger" size="sm" variant="outline" :title="t('分享用量')" :disabled="pending || switching || !total.count" @click="sharing = true"><Share /><span>{{ t('分享') }}</span></Button>
         <div class="source-label">
           <span class="scope-text" :title="state.settings.privacyMode ? undefined : state.usage.source">{{ t('本机日志') }}</span>
           <TooltipProvider :delay-duration="200"><TooltipRoot>
@@ -322,6 +325,9 @@ function openTimeRecords(from: number, to: number) {
         <h2>{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('此时间范围没有用量记录') }}</h2>
       </section>
       <UsageOverview v-else-if="total.count" v-bind="chart" :native="nativeOverview" :costs="nativeResult?.stats?.costs" :records :total :previous :unpriced-tokens :animations="state.settings.animations" @select="openTimeRecords">
+        <template v-if="sharing" #share="{ buckets, costs }">
+          <UsageShareDialog :filter="nativeResult?.filter ?? filter" :total :costs :unpriced-tokens :buckets :by-hour="chart.byHour" :records :grouped :animations="state.settings.animations" @close="sharing = false" />
+        </template>
         <UnpricedUsage :key="nativeResult?.key ?? filterKey" :filter="nativeResult?.filter ?? filter" :records :total :unpriced-tokens :state />
       </UsageOverview>
     </template>
