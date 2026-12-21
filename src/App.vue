@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useCanAnimate } from '@number-flow/vue'
 import { ChartNoAxesCombined, List, ChartPie, ChevronRight, Settings as SettingsIcon, RefreshCw, Download, X } from '@lucide/vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -45,6 +45,7 @@ const settingsSections = { general: '通用', monitoring: '监测与通知', usa
 const settingsSection = ref<SettingsSection>('general')
 const settingsExpanded = ref(initialPage === 'settings')
 let quotaChartScroll = 0
+let rankingScroll = 0
 let hiddenScroll = 0
 const numberMotionSupported = useCanAnimate()
 provide('numberAnimations', computed(() => snapshot.value.settings.animations && numberMotionSupported.value))
@@ -168,6 +169,10 @@ function navigate(value: Page, returnToChart = false) {
   hiddenScroll = 0
   const returningToQuota = value === 'quota' && chartReturn.value?.page === 'quota'
   if (page.value === 'quota' && value === 'details') quotaChartScroll = pageContent.value?.scrollTop ?? 0
+  if (chartReturn.value?.performance) {
+    if (value === 'details' && page.value === 'overview') rankingScroll = pageContent.value?.scrollTop ?? 0
+    if (returnToChart) hiddenScroll = rankingScroll
+  }
   if (returnToChart) restoreChartOverview()
   else if (value === 'overview' || returningToQuota) chartReturn.value = null
   if (value === 'quota' && !returningToQuota) {
@@ -175,6 +180,7 @@ function navigate(value: Page, returnToChart = false) {
     void execute('refresh_quota')
   }
   page.value = value
+  if (returnToChart && isPreview) void nextTick(restoreScroll)
 }
 function keydown(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey)) return

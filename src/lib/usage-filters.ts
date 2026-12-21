@@ -4,6 +4,7 @@ import { isPlainObject } from '@pmun/utils'
 import { snapshot } from './app'
 import { locale } from './i18n'
 import type { Metric, Page, ServiceFilter, UsageService } from '@/types'
+import type { ModelPerformance, RecordFilter } from './usage-performance'
 import type { SortDirection } from './table'
 import { dateTimeKey, shiftDay, startOfDay } from './usage'
 
@@ -108,11 +109,16 @@ export function serviceFor(available: UsageService[]): ServiceFilter {
 }
 export const selectedService = computed(() => serviceFor(usageServices.value))
 
-export const overviewGroupBy = ref<'model' | 'project' | 'session'>('model')
+export const overviewGroupBy = ref<'model' | 'project' | 'session' | 'performance'>('model')
 export const overviewTrendGroup = ref<'service' | 'category'>('service')
 export const overviewHitRate = ref(true)
 export const overviewTrendMetric = ref<Metric>('tokens')
+export const performanceSort = ref<keyof Omit<ModelPerformance, 'service' | 'model' | 'firstSamples'>>('speed')
+export const performanceDirection = ref<SortDirection>('desc')
+export const afterFirst = ref(false)
+export const recordFilter = ref<RecordFilter>('all')
 export const chartReturn = ref<{
+  performance?: boolean
   page: 'overview' | 'quota'
   service: ServiceFilter
   dateRange: UsageDateRange
@@ -125,11 +131,20 @@ watch(selectedService, () => {
 }, { flush: 'sync' })
 
 export function syncOverviewToDetails(view: UsageFilters['view'] = 'session') {
+  recordFilter.value = 'all'
   chartReturn.value = null
   details.value = { ...overview.value, view, search: '' }
 }
 
+export function openPerformanceRecords(row?: ModelPerformance, slow = false) {
+  chartReturn.value = { page: 'overview', performance: true, service: preferredService.value, dateRange: { ...dateRange.value }, filters: { ...overview.value } }
+  if (row) preferredService.value = row.service
+  details.value = { ...chartReturn.value.filters, view: 'record', model: row?.model ?? overview.value.model, search: '' }
+  recordFilter.value = slow ? 'slowFirst' : 'all'
+}
+
 export function openChartRecords(from: number, to: number, source: 'overview' | 'quota' = 'overview') {
+  recordFilter.value = 'all'
   chartReturn.value = { page: source, service: preferredService.value, dateRange: dateRange.value, filters: { ...overview.value } }
   if (source === 'quota') preferredService.value = 'codex'
   dateRange.value = { period: 'custom', customRange: { from, to } }

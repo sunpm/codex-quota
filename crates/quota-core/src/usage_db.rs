@@ -101,12 +101,13 @@ pub fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    db.create_scalar_function("usage_speed", 4, flags, |ctx| {
+    db.create_scalar_function("usage_speed", 5, flags, |ctx| {
         Ok(crate::usage::output_speed(
             ctx.get_raw(0).as_str()?,
             ctx.get(1)?,
             ctx.get(2)?,
             ctx.get(3)?,
+            ctx.get(4)?,
         ))
     })?;
     db.create_scalar_function("usage_lower", 1, flags, |ctx| {

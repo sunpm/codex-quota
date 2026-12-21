@@ -1,7 +1,7 @@
 <script lang="ts">
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 
-const titles = { speed: '速度怎么算', firstToken: '首字时间', hitRate: '缓存命中率怎么算' } as const
+const titles = { median: '首字中位数', p95: '首字 P95', basis: '测速口径', medianSpeed: '速度中位数', speed: '速度怎么算', firstToken: '首字时间', hitRate: '缓存命中率怎么算' } as const
 const active = ref<{ id: string; pinned: boolean }>()
 </script>
 
@@ -12,7 +12,7 @@ import { CircleHelp } from '@lucide/vue'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { Button } from '@/components/ui/button'
 
-const props = defineProps<{ metric: keyof typeof titles }>()
+const props = withDefaults(defineProps<{ metric: keyof typeof titles; afterFirst?: boolean | null }>(), { afterFirst: null })
 const title = computed(() => t(titles[props.metric]))
 const id = useId()
 const open = computed(() => active.value?.id === id)
@@ -58,7 +58,18 @@ function togglePin() {
           @escape-key-down="close" @pointer-down-outside="!$event.defaultPrevented && close()">
           <strong class="mb-0.5 block">{{ title }}</strong>
           <div :id>
-            <template v-if="metric === 'speed'">
+            <template v-if="metric === 'median' || metric === 'p95'">
+              <div>{{ t(metric === 'median' ? '一半的有效记录在这个时间内开始输出。' : '约 95% 的有效记录在这个时间内开始输出。少于 20 条时显示 —') }}</div>
+              <div>{{ t('Codex 估算到首次思考或回复的等待时间。Antigravity 的首字时间包含隐藏思考。') }}</div>
+            </template>
+            <template v-else-if="metric === 'basis' || metric === 'medianSpeed' || (metric === 'speed' && afterFirst !== null)">
+              <div v-if="metric === 'medianSpeed'">{{ t('取有效记录每秒输出 Tokens 的中位数。') }}</div>
+              <div>{{ t('端到端用输出 Tokens 除以完整响应耗时。') }}</div>
+              <div>{{ t('首字后仅计算开始输出后的时间。Antigravity 输出含隐藏思考，仅支持端到端。') }}</div>
+              <div v-if="metric === 'basis'">{{ t('慢首字 ≥ 3 秒，低速 < {speed} tok/s，大输出 ≥ 4,000 Tokens，低缓存命中率 < 50%。', { speed: afterFirst ? 30 : 20 }) }}</div>
+              <div v-else>{{ t('无输出、计时缺失或不足 1 秒、速度超过 10,000 tok/s 时显示 —') }}</div>
+            </template>
+            <template v-else-if="metric === 'speed'">
               <div>{{ t('Codex 用输出 Tokens 除以首字后耗时。') }}</div>
               <div>{{ t('Antigravity 输出含思考，除以总耗时。') }}</div>
               <div>{{ t('无输出、计时缺失或不足 1 秒、速度超过 10,000 tok/s 时显示 —') }}</div>

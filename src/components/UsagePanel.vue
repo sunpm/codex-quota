@@ -5,7 +5,9 @@ import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered,
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
 import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
-import { chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, usageRanges, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
+import PerformanceTable from './PerformanceTable.vue'
+import { filters, previewMatches, previewPerformance, previewSpeed, type ModelPerformance } from '@/lib/usage-performance'
+import { afterFirst, recordFilter, openPerformanceRecords, chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, usageRanges, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
 import { cachedUsage, queryUsageOverview, useUsageQuery, type UsagePage, type UsageSession, type UsageFilter, type RecordOrder } from '@/lib/usage-query'
 import { isDesktop, isPreview, systemCommand } from '@/lib/app'
 import { usageRecordsCsv } from '@/lib/usage-csv'
@@ -40,7 +42,7 @@ watch([searchInput, () => props.page], ([text, page], [, previousPage], onCleanu
 })
 const groupBy = overviewGroupBy
 const overview = computed(() => props.page === 'overview')
-const chartReturnLabel = computed(() => chartReturn.value?.page === 'quota' ? t('返回额度趋势') : t('返回图表'))
+const chartReturnLabel = computed(() => chartReturn.value?.performance ? t('返回排行') : chartReturn.value?.page === 'quota' ? t('返回额度趋势') : t('返回图表'))
 const now = computed(() => props.clock.now)
 const sourceRecords = computed(() => props.state.usage.records)
 const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
@@ -107,11 +109,16 @@ const previousRange = computed(() => {
 })
 const byHour = computed(() => period.value === 'cycle5h' || period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value.to - customRange.value.from <= 86400)
 const recordView = computed(() => props.page === 'details' && view.value === 'record')
+const performanceView = computed(() => overview.value && groupBy.value === 'performance')
+const performanceRows = computed(() => nativePage.value?.performance ?? previewPerformance(records.value, afterFirst.value))
+const highlightedColumn = computed(() => filters.find(item => item.key === recordFilter.value)?.column)
 const { page: tablePage, pageSize } = useTablePage('usage.summary.pageSize.v1')
 const recordOrder = ref<RecordOrder>()
 const filter = computed<UsageFilter>(() => ({
   service: selectedService.value, model: model.value, from: range.value.from, to: range.value.to, now: now.value,
   search: overview.value ? '' : search.value.trim().toLowerCase(),
+  afterFirst: recordView.value || performanceView.value ? afterFirst.value : undefined,
+  anomaly: recordView.value && recordFilter.value !== 'all' ? recordFilter.value : undefined,
   unknownModel: t('未知模型'), unknownProject: t('未知项目'),
 }))
 const starts = computed(() => {
@@ -130,7 +137,7 @@ const starts = computed(() => {
   }
   return times
 })
-const filterKey = computed(() => JSON.stringify([selectedService.value, period.value, cycle.value?.from, model.value, customRange.value, search.value]))
+const filterKey = computed(() => JSON.stringify([selectedService.value, period.value, cycle.value?.from, model.value, customRange.value, search.value, filter.value.anomaly, filter.value.afterFirst]))
 const chartParams = computed(() => ({
   starts: starts.value, range: range.value, period: period.value, byHour: byHour.value,
   service: selectedService.value, model: model.value, now: now.value,
@@ -200,7 +207,7 @@ const groups = computed(() => {
     return compareTableNumbers(aValue, bValue, direction.value) || a.key.localeCompare(b.key)
   })
 })
-const groupCount = computed(() => nativePage.value?.groupCount ?? groups.value.length)
+const groupCount = computed(() => performanceView.value ? performanceRows.value.length : nativePage.value?.groupCount ?? groups.value.length)
 const pageRows = computed(() => isDesktop ? groups.value : groups.value.slice((tablePage.value - 1) * pageSize.value, tablePage.value * pageSize.value))
 watch(groupCount, count => { tablePage.value = Math.min(tablePage.value, Math.max(1, Math.ceil(count / pageSize.value))) })
 watch([() => props.page, grouping, selectedService, period, model, search, customRange, sort, direction], () => { tablePage.value = 1 })
@@ -211,12 +218,18 @@ function selectSort(key: UsageSort) {
   if (key === 'tokens' || key === 'cost') metric.value = key
 }
 const sortState = (key: UsageSort) => sort.value === key ? direction.value === 'asc' ? 'ascending' : 'descending' : 'none'
-const matchingRecords = computed(() => {
-  if (isDesktop) return nativePage.value?.records ?? []
+const searchedRecords = computed(() => {
   const query = search.value.trim().toLowerCase()
   if (!query) return records.value
   return records.value.filter(record => `${record.service === 'codex' ? sessionTitles.value[record.session] ?? '' : ''} ${record.service} ${serviceName(record.service)} ${record.session} ${record.id} ${record.project} ${projectRoots.value[record.project] ?? ''} ${record.model} ${modelName(record.model)}`.toLowerCase().includes(query))
 })
+const measuredRecords = computed(() => searchedRecords.value.map(r => ({ ...r, speed: previewSpeed(r, afterFirst.value) })))
+const matchingRecords = computed(() => isDesktop ? nativePage.value?.records ?? []
+  : measuredRecords.value.filter(r => previewMatches(r, recordFilter.value, afterFirst.value)))
+const quickFilters = computed(() => filters.map(item => ({
+  ...item, count: isDesktop ? nativePage.value?.counts?.[item.key]
+    : measuredRecords.value.filter(r => previewMatches(r, item.key, afterFirst.value)).length,
+})))
 const summaryTotal = computed(() => {
   if (isDesktop) return total.value
   if (recordView.value) return summarize(matchingRecords.value)
@@ -259,7 +272,7 @@ const detail = computed(() => {
 const exporting = ref(false)
 async function exportRecords() {
   if (isPreview) {
-    const contents = usageRecordsCsv(matchingRecords.value)
+    const contents = usageRecordsCsv(matchingRecords.value, afterFirst.value)
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
     link.download = 'codex-quota-usage.csv'
@@ -270,6 +283,10 @@ async function exportRecords() {
   exporting.value = true
   await systemCommand('save_usage_csv', { filter: filter.value })
   exporting.value = false
+}
+function showPerformanceRecords(row?: ModelPerformance, slow = false) {
+  openPerformanceRecords(row, slow)
+  emit('navigate', 'details')
 }
 function openInDetails(targetView: 'record' | 'session' | 'project') { syncOverviewToDetails(targetView); emit('navigate', 'details') }
 function openTimeRecords(from: number, to: number) {
@@ -317,17 +334,16 @@ function openTimeRecords(from: number, to: number) {
       <div class="section-heading">
         <template v-if="page === 'overview'">
           <div class="summary-table-heading">
-            <h2><ListOrdered />{{ t('消耗排行') }}</h2>
+            <h2><ListOrdered />{{ t('排行') }}</h2>
             <SlidingSelection v-slot="{ highlight }" :selection="groupBy" class="segmented" role="group" :aria-label="t('汇总分组')">
-              <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'model', label: t('模型') }, { value: 'project', label: t('项目') }, { value: 'session', label: t('对话') }]" :key="item.value" class="segment-option" :data-selected="groupBy === item.value"><input v-if="!highlight" v-model="groupBy" class="sr-only" type="radio" name="overview-group" :value="item.value" />{{ item.label }}</component>
+              <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'model', label: t('模型') }, { value: 'project', label: t('项目') }, { value: 'session', label: t('对话') }, { value: 'performance', label: t('性能') }]" :key="item.value" class="segment-option" :data-selected="groupBy === item.value"><input v-if="!highlight" v-model="groupBy" class="sr-only" type="radio" name="overview-group" :value="item.value" />{{ item.label }}</component>
             </SlidingSelection>
             <span class="count">{{ hasUsageResult ? t('{count} 项', { count: groupCount.toLocaleString(locale) }) : '—' }}</span>
           </div>
-          <Button variant="ghost" size="sm" @click="openInDetails(groupBy === 'model' ? 'record' : groupBy)">{{ t('在明细中查看') }}<ChevronRight :size="13" /></Button>
         </template>
         <template v-else>
           <SlidingSelection v-slot="{ highlight }" :selection="view" class="segmented" role="group" :aria-label="t('明细分组')">
-            <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'record', label: t('按记录') }, { value: 'session', label: t('按对话') }, { value: 'project', label: t('按项目') }]" :key="item.value" class="segment-option" :data-selected="view === item.value"><input v-if="!highlight" v-model="view" class="sr-only" type="radio" name="detail-view" :value="item.value" @change="searchInput = ''" />{{ item.label }}</component>
+            <component :is="highlight ? 'span' : 'label'" v-for="item in [{ value: 'record', label: t('按记录') }, { value: 'session', label: t('按对话') }, { value: 'project', label: t('按项目') }]" :key="item.value" class="segment-option" :data-selected="view === item.value"><input v-if="!highlight" v-model="view" class="sr-only" type="radio" name="detail-view" :value="item.value" @change="searchInput = ''; recordFilter = 'all'" />{{ item.label }}</component>
           </SlidingSelection>
           <div class="record-actions">
             <label class="search-box">
@@ -340,8 +356,26 @@ function openTimeRecords(from: number, to: number) {
             </template>
           </div>
         </template>
+        <div v-if="overview || recordView" class="flex items-center gap-1">
+          <template v-if="performanceView || recordView">
+            <SlidingSelection v-slot="{ highlight }" :selection="Number(afterFirst)" class="segmented" role="group" :aria-label="t('测速口径')">
+              <component :is="highlight ? 'span' : 'label'" v-for="value in [false, true]" :key="String(value)" class="segment-option" :data-selected="afterFirst === value">
+                <input v-if="!highlight" v-model="afterFirst" type="radio" name="speed-basis" class="sr-only" :value />
+                {{ t(value ? '首字后' : '端到端') }}
+              </component>
+            </SlidingSelection>
+            <TableHeaderHelp metric="basis" :after-first />
+          </template>
+          <Button v-if="overview" variant="ghost" size="sm" @click="groupBy === 'performance' ? showPerformanceRecords() : openInDetails(groupBy === 'model' ? 'record' : groupBy)">{{ t('在明细中查看') }}<ChevronRight :size="13" /></Button>
+        </div>
       </div>
-      <UsageRecordTable v-if="recordView" v-show="!pending" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="filterKey" show-identity />
+      <div v-if="recordView" class="quick-filters" role="group" :aria-label="t('按记录')">
+        <Button v-for="item in quickFilters" :key="item.key" variant="ghost" size="sm" :aria-pressed="recordFilter === item.key" @click="recordFilter = item.key">
+          {{ t(item.label) }} <span class="tabular-nums">{{ item.count?.toLocaleString(locale) ?? '—' }}</span>
+        </Button>
+      </div>
+      <UsageRecordTable v-if="recordView" :highlight="highlightedColumn" :after-first v-show="!pending" :records="matchingRecords" :state="tableState" :remote-total="isDesktop ? nativePage?.total.count ?? 0 : undefined" @order="recordOrder = $event" :reset-key="filterKey" show-identity />
+      <PerformanceTable v-else-if="performanceView" :rows="performanceRows" :reset-key="filterKey" @open="showPerformanceRecords" />
       <template v-else><div v-show="!pending" ref="tableScroll" class="table-scroll"><table class="usage-table" :class="{ 'project-table': grouping === 'project' }">
         <thead><tr>
           <th class="name-column">{{ grouping === 'session' ? t('对话') : grouping === 'project' ? t('项目') : t('模型') }}</th>
@@ -384,3 +418,8 @@ function openTimeRecords(from: number, to: number) {
     <UsageDetailDialog v-if="detail && detailKey" :key="detailKey" :title="detail.name" :filter :group-key="detailKey" :kind="grouping" :records="detail.records" :session-scope="detail.scope" :state="detail.state" @close="detailKey = null" />
   </div>
 </template>
+
+<style scoped>
+.quick-filters { display: flex; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--border); padding: 7px 12px; }
+.quick-filters [aria-pressed=true] { background: color-mix(in srgb, var(--primary) 13%, transparent); color: color-mix(in srgb, var(--primary) 60%, var(--foreground)); }
+</style>

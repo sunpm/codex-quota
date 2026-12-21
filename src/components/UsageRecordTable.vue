@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { recordHitRate } from '@/lib/usage-performance'
 import { privateProject, privateSession } from '@/lib/privacy'
 import { locale, t } from '@/lib/i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchPostEffect } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { isPlainObject } from '@pmun/utils'
 import { ChevronRight } from '@lucide/vue'
 import { detailColumnLabels, detailColumnOrder, isIdentityColumn, type DetailColumnId } from '@/lib/detail-columns'
 import type { RecordOrder } from '@/lib/usage-query'
 import type { AppSnapshot, SessionTokenKind, UsageRecord } from '@/types'
-import { basename, billingTierLabel, dateText, exactMoney, knownTokens, modelName, money, reportedTokenCount, serviceName, shortTokens, tokenCount } from '@/lib/usage'
+import { percent, basename, billingTierLabel, dateText, exactMoney, knownTokens, modelName, money, reportedTokenCount, serviceName, shortTokens, tokenCount } from '@/lib/usage'
 import { compareTableNumbers, useTablePagination, type SortDirection } from '@/lib/table'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import TablePagination from './TablePagination.vue'
@@ -16,7 +17,7 @@ import TableHeaderHelp from './TableHeaderHelp.vue'
 import TableSortButton from './TableSortButton.vue'
 import UsageRecordDialog from './UsageRecordDialog.vue'
 
-const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string; remoteTotal?: number }>()
+const props = defineProps<{ records: UsageRecord[]; state: AppSnapshot; showIdentity?: boolean; resetKey?: string; remoteTotal?: number; highlight?: string | null; afterFirst?: boolean | null }>()
 const emit = defineEmits<{ order: [value: RecordOrder] }>()
 const selectedId = ref<string | null>(null)
 const selected = computed(() => selectedId.value ? props.records.find(record => record.id === selectedId.value) : undefined)
@@ -66,6 +67,7 @@ const allColumns = computed<Column[]>(() => {
       width: 100, min: locale.value === 'en' ? 100 : 88, numeric: true, sortValue: r => r.speed,
       value: r => r.speed === null ? '—' : `≈${r.speed.toFixed(1)} t/s`,
     },
+    hitRate: { width: 122, min: 110, numeric: true, sortValue: recordHitRate, value: r => percent(recordHitRate(r)) },
     firstToken: { width: firstTokenWidth, min: firstTokenWidth, numeric: true, sortValue: r => r.estimatedFirstToken ?? null, value: r => r.estimatedFirstToken != null ? `≈${r.estimatedFirstToken.toFixed(2)}s` : '—' },
     session: {
       width: 168, min: 120,
@@ -105,7 +107,7 @@ const widths = useLocalStorage<Record<string, number>>('usage.detail.widths.v1',
     write: JSON.stringify,
   },
 })
-const sort = ref('time')
+const sort = ref(props.highlight === 'firstToken' && columns.value.some(c => c.id === 'firstToken') ? 'firstToken' : 'time')
 const direction = ref<SortDirection>('desc')
 const sortedRecords = computed(() => {
   if (props.remoteTotal !== undefined) return props.records
@@ -118,7 +120,15 @@ watch([page, pageSize, sort, direction], () => {
 }, { immediate: true })
 const tableScroll = ref<HTMLElement | null>(null)
 watch([sort, direction, () => props.resetKey], () => { page.value = 1 }, { flush: 'sync' })
-watch([page, pageSize, sort, direction, () => props.resetKey], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
+watch([page, pageSize, sort, direction, () => props.resetKey], () => {
+  tableScroll.value?.scrollTo(props.highlight ? tableScroll.value.scrollLeft : 0, 0)
+}, { flush: 'post' })
+const hasRecords = computed(() => !!props.records.length)
+watchPostEffect(() => {
+  const index = columns.value.findIndex(column => column.id === props.highlight)
+  if (index < 0 || !hasRecords.value) return
+  tableScroll.value?.querySelectorAll('th')[index]?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+})
 watch(columns, visible => { if (!visible.some(column => column.id === sort.value)) { sort.value = 'time'; direction.value = 'desc' } })
 function selectSort(column: Column) {
   direction.value = sort.value === column.id && direction.value === 'desc' ? 'asc' : 'desc'
@@ -153,7 +163,7 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
         </colgroup>
         <thead><tr>
           <th v-for="column in columns" :key="column.id" :class="{ number: column.numeric }" :aria-sort="column.sortValue ? sort === column.id ? direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined">
-            <TableHeaderHelp v-if="column.id === 'speed' || column.id === 'firstToken'" :metric="column.id">
+            <TableHeaderHelp v-if="column.id === 'speed' || column.id === 'firstToken' || column.id === 'hitRate'" :metric="column.id" :after-first="showIdentity ? afterFirst : null">
               <TableSortButton title="" :label="column.label" :active="sort === column.id" :direction @click="selectSort(column)" />
             </TableHeaderHelp>
             <TableSortButton v-else-if="column.sortValue" :label="column.label" :active="sort === column.id" :direction @click="selectSort(column)" />
@@ -165,7 +175,7 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
         </tr></thead>
         <tbody>
           <tr v-for="record in pageRows" :key="record.id" :class="{ chosen: selectedId === record.id }" @click="openRecord(record, $event)">
-            <td v-for="column in columns" :key="column.id" :class="{ number: column.numeric, 'model-cell': column.id === 'model', 'unpriced-text': column.id === 'cost' && record.cost === null }" :title="column.title ? column.title(record) : column.value(record)">
+            <td v-for="column in columns" :key="column.id" :class="{ number: column.numeric, 'filter-match': column.id === highlight, 'model-cell': column.id === 'model', 'unpriced-text': column.id === 'cost' && record.cost === null }" :title="column.title ? column.title(record) : column.value(record)">
               <button v-if="column.id === 'time'" class="record-link" :aria-label="t('查看 {time} 的用量记录', { time: dateText(record.date, true) })">{{ column.value(record) }}<ChevronRight :size="12" /></button>
               <template v-else>{{ column.value(record) }}</template>
             </td>
@@ -179,6 +189,7 @@ function stepColumn(event: KeyboardEvent, column: Column, amount: number) {
   </div>
 </template>
 <style scoped>
+.filter-match { color: var(--quota-warning); font-weight: 600; }
 .record-table-content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .detail-toolbar { display: flex; align-items: center; gap: 12px; padding: 10px 13px; flex-shrink: 0; font-size: 12px; }
 .table-scroll { flex: 1; }

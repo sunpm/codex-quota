@@ -25,6 +25,29 @@ pub struct Filter {
     search: String,
     unknown_model: String,
     unknown_project: String,
+    pub(super) after_first: Option<bool>,
+    anomaly: Option<Anomaly>,
+}
+
+#[derive(Deserialize, Copy, Clone)]
+#[serde(rename_all = "camelCase")]
+enum Anomaly {
+    SlowFirst,
+    LowSpeed,
+    LargeOutput,
+    LowCache,
+}
+
+impl Anomaly {
+    fn condition(self, after_first: bool) -> &'static str {
+        match self {
+            Self::SlowFirst => "estimated_first_token >= 3",
+            Self::LowSpeed if after_first => "measured_speed < 30",
+            Self::LowSpeed => "measured_speed < 20",
+            Self::LargeOutput => "output_reported IS NOT 0 AND output >= 4000",
+            Self::LowCache => "hit_rate < 0.5",
+        }
+    }
 }
 
 #[derive(Deserialize, Copy, Clone, PartialEq)]
@@ -34,6 +57,7 @@ enum Group {
     Session,
     Project,
     Model,
+    Performance,
 }
 
 #[derive(Deserialize, Copy, Clone)]
@@ -120,6 +144,8 @@ pub struct Page {
     total: Total,
     models: BTreeSet<String>,
     group_count: usize,
+    performance: Vec<ModelPerformance>,
+    counts: Option<AnomalyCounts>,
     groups: Vec<GroupRow>,
     records: Vec<Row>,
     metadata: Metadata,
@@ -184,7 +210,7 @@ impl Group {
         match self {
             Self::Session => "r.session",
             Self::Project => "coalesce(r.root, r.project)",
-            Self::Model => "r.model",
+            Self::Model | Self::Performance => "r.model",
             Self::Record => "r.id",
         }
     }
@@ -256,12 +282,41 @@ impl Filter {
             args.push(self.search.clone().into());
         }
         sql.push(')');
+        if matches!(group, Group::Record | Group::Performance) {
+            sql.push_str(
+                ", measured AS NOT MATERIALIZED (
+                SELECT selected.*, usage_speed(service,
+                    CASE WHEN output_reported IS NOT 0 THEN output END,
+                    estimated_duration, estimated_first_token, ?) AS measured_speed,
+                    CASE WHEN input_reported IS NOT 0 AND output_reported IS NOT 0
+                        AND cached_reported IS NOT 0 THEN cached * 1.0 / (input + cached + cache_write) END AS hit_rate
+                FROM selected)",
+            );
+            args.push(self.after_first.map(i64::from).into());
+            if let Some(kind) = self.anomaly {
+                sql.push_str(&format!(
+                    ", filtered AS NOT MATERIALIZED (SELECT * FROM measured WHERE {})",
+                    kind.condition(self.after_first == Some(true))
+                ));
+            }
+        }
         (sql, args)
+    }
+
+    fn record_source(&self) -> &'static str {
+        if self.anomaly.is_some() {
+            "filtered"
+        } else {
+            "measured"
+        }
     }
 
     pub(super) fn export_query(&self) -> (String, Vec<Value>) {
         let (mut sql, args) = self.selection(Group::Record, None);
-        sql.push_str(" SELECT * FROM selected ORDER BY date, id");
+        sql.push_str(&format!(
+            " SELECT * FROM {} ORDER BY date, id",
+            self.record_source()
+        ));
         (sql, args)
     }
 }
@@ -277,11 +332,9 @@ impl Sort {
             Self::CacheWrite => {
                 "CASE WHEN cache_write_reported IS 1 OR cache_write > 0 THEN cache_write END"
             }
-            Self::Speed => {
-                "usage_speed(service, CASE WHEN output_reported IS NOT 0 THEN output END,
-                             estimated_duration, estimated_first_token)"
-            }
+            Self::Speed => "measured_speed",
             Self::FirstToken => "estimated_first_token",
+            Self::HitRate => "hit_rate",
             _ => "date",
         }
     }
@@ -334,6 +387,99 @@ fn context(
     Ok(result)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AnomalyCounts {
+    all: usize,
+    slow_first: usize,
+    low_speed: usize,
+    large_output: usize,
+    low_cache: usize,
+}
+
+impl AnomalyCounts {
+    fn columns(after_first: bool) -> String {
+        use Anomaly::*;
+        format!(
+            "count(*) AS all_records,
+            count(*) FILTER (WHERE {}) AS slow_first,
+            count(*) FILTER (WHERE {}) AS low_speed,
+            count(*) FILTER (WHERE {}) AS large_output,
+            count(*) FILTER (WHERE {}) AS low_cache",
+            SlowFirst.condition(after_first),
+            LowSpeed.condition(after_first),
+            LargeOutput.condition(after_first),
+            LowCache.condition(after_first)
+        )
+    }
+
+    fn read(row: &rusqlite::Row<'_>) -> SqlResult<Self> {
+        Ok(Self {
+            all: row.get("all_records")?,
+            slow_first: row.get("slow_first")?,
+            low_speed: row.get("low_speed")?,
+            large_output: row.get("large_output")?,
+            low_cache: row.get("low_cache")?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelPerformance {
+    service: String,
+    model: String,
+    speed: Option<f64>,
+    samples: usize,
+    median: Option<f64>,
+    p95: Option<f64>,
+    first_samples: usize,
+    slow_first: usize,
+}
+
+fn median(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    Some((values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0)
+}
+
+fn performance(db: &Connection, sql: &str, args: &[Value]) -> SqlResult<Vec<ModelPerformance>> {
+    #[derive(Default)]
+    struct Samples {
+        speeds: Vec<f64>,
+        waits: Vec<f64>,
+    }
+    let mut models = BTreeMap::<(String, String), Samples>::new();
+    let mut query = db.prepare(&format!(
+        "{sql} SELECT service, model, measured_speed, estimated_first_token FROM measured"
+    ))?;
+    let mut rows = query.query(params_from_iter(args))?;
+    while let Some(row) = rows.next()? {
+        let samples = models.entry((row.get(0)?, row.get(1)?)).or_default();
+        samples.speeds.extend(row.get::<_, Option<f64>>(2)?);
+        samples.waits.extend(row.get::<_, Option<f64>>(3)?);
+    }
+    Ok(models
+        .into_iter()
+        .map(|((service, model), mut samples)| {
+            let waits = &mut samples.waits;
+            waits.sort_unstable_by(f64::total_cmp);
+            samples.speeds.sort_unstable_by(f64::total_cmp);
+            ModelPerformance {
+                service,
+                model,
+                speed: median(&samples.speeds),
+                samples: samples.speeds.len(),
+                median: median(waits),
+                p95: (waits.len() >= 20).then(|| waits[(waits.len() * 95).div_ceil(100) - 1]),
+                first_samples: waits.len(),
+                slow_first: waits.len() - waits.partition_point(|&wait| wait < 3.0),
+            }
+        })
+        .collect())
+}
+
 fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
     let mut result = Page::default();
     let mut models = db.prepare(
@@ -346,25 +492,51 @@ fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
 
     let (sql, mut args) = q.filter.selection(q.group, q.scope.as_ref());
     let key = q.group.key();
-    let group_count = if q.group == Group::Record {
+    let group_count = if matches!(q.group, Group::Record | Group::Performance) {
         "0".to_owned()
     } else {
         format!("count(DISTINCT {key})")
     };
+    let source = if q.group == Group::Record {
+        q.filter.record_source()
+    } else {
+        "selected"
+    };
+    let mut counts = String::new();
+    if q.group == Group::Record && q.scope.is_none() {
+        let columns = AnomalyCounts::columns(q.filter.after_first == Some(true));
+        if q.filter.anomaly.is_some() {
+            result.counts = Some(db.query_row(
+                &format!("{sql} SELECT {columns} FROM measured"),
+                params_from_iter(&args),
+                AnomalyCounts::read,
+            )?);
+        } else {
+            counts = format!(", {columns}");
+        }
+    }
     let totals = format!(
         "{sql} SELECT {TOTALS}, count(DISTINCT r.service || ':' || r.session) AS sessions,
-                {group_count} AS group_count FROM selected r"
+                {group_count} AS group_count{counts} FROM {source} r"
     );
     result.total = db.query_row(&totals, params_from_iter(&args), |row| {
         let mut total = Total::read(row)?;
         total.sessions = row.get("sessions")?;
         result.group_count = row.get("group_count")?;
+        if !counts.is_empty() {
+            result.counts = Some(AnomalyCounts::read(row)?);
+        }
         Ok(total)
     })?;
     if q.scope.is_some() {
         result.context = Some(context(db, &sql, &args, data, &mut result.metadata)?);
     }
 
+    if q.group == Group::Performance {
+        result.performance = performance(db, &sql, &args)?;
+        result.group_count = result.performance.len();
+        return Ok(result);
+    }
     let size = q.page_size.clamp(1, 100);
     let offset = q
         .page
@@ -376,11 +548,12 @@ fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
     if q.group == Group::Record {
         let order = q.sort.record();
         let mut query = db.prepare(&format!(
-            "{sql} SELECT * FROM selected ORDER BY {order} {direction} NULLS LAST, id LIMIT ? OFFSET ?"
+            "{sql} SELECT * FROM {source} ORDER BY {order} {direction} NULLS LAST, id LIMIT ? OFFSET ?"
         ))?;
         let mut rows = query.query(params_from_iter(&args))?;
         while let Some(row) = rows.next()? {
-            let item = Row::read(row)?;
+            let mut item = Row::read(row)?;
+            item.speed = row.get("measured_speed")?;
             result.metadata.include(data, &item.record);
             result.records.push(item);
         }
