@@ -193,6 +193,10 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
     {
         let mut store = state.store.lock().unwrap();
         store.snapshot.settings = settings.clone();
+        #[cfg(target_os = "macos")]
+        if settings.tray_today_metrics.is_empty() && !state.preview {
+            store.snapshot.usage.tray_today = None;
+        }
         if antigravity_source_changed {
             let mut restored = store.antigravity_readings.remove(&settings.antigravity_source).unwrap_or_default();
             restored.refreshing = store.snapshot.antigravity.refreshing;
@@ -233,6 +237,10 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
     } else if antigravity_active && antigravity_source_changed {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move { monitor::refresh_antigravity(&handle, true).await; });
+    }
+    #[cfg(target_os = "macos")]
+    if previous.tray_today_metrics != settings.tray_today_metrics {
+        state.usage_check.notify_one();
     }
     if platform::visible_services(&state.store.lock().unwrap().snapshot) == (false, false) {
         platform::remove_popover(&app);

@@ -1,5 +1,6 @@
-use super::{TrayRow, TrayValues, ANTIGRAVITY_ICON, CODEX_ICON, CODEX_TRAY};
+use super::{AppSnapshot, Language, TrayRow, TrayValues, ANTIGRAVITY_ICON, CODEX_ICON, CODEX_TRAY};
 use block2::RcBlock;
+use quota_core::Decimal;
 use objc2::{rc::Retained, runtime::Bool, AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSAccessibility, NSBezierPath, NSCellImagePosition, NSFont, NSFontAttributeName,
@@ -34,23 +35,83 @@ pub(super) fn show_progress_icons(menu: &impl tauri::menu::ContextMenu) {
     }
 }
 
-pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, description: String) {
+fn compact_tokens(tokens: u64, language: Language) -> String {
+    if tokens < 10_000 {
+        return tokens.to_string();
+    }
+    let units: &[(u64, &str)] = match language {
+        Language::Chinese => &[(100_000_000, "亿"), (10_000, "万")],
+        Language::English => &[(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")],
+    };
+    let value = Decimal::from(tokens).round_sf(3).unwrap();
+    let &(unit, suffix) = units.iter().find(|(unit, _)| value >= (*unit).into()).unwrap();
+    format!("{}{suffix}", (value / Decimal::from(unit)).normalize())
+}
+
+fn today_title(snapshot: &AppSnapshot) -> String {
+    let language = snapshot.language();
+    let today = snapshot.usage.tray_today.as_ref();
+    let metrics = &snapshot.settings.tray_today_metrics;
+    if metrics.is_empty() {
+        return String::new();
+    }
+    let mut values = Vec::new();
+    if metrics.iter().any(|v| v == "tokens") {
+        values.push(today.map_or_else(|| "—".into(), |t| compact_tokens(t.tokens, language)));
+    }
+    if metrics.iter().any(|v| v == "cost") {
+        values.push(match today.map(|t| t.cost) {
+            None => "—".into(),
+            Some(None) => language.text("未定价", "Unpriced").into(),
+            Some(Some(mut amount)) => {
+                let precision = if amount > Decimal::ZERO && amount < Decimal::new(1, 2) {
+                    amount.normalize().scale().clamp(2, 6)
+                } else {
+                    2
+                };
+                amount.rescale(precision);
+                format!("${amount}")
+            }
+        });
+    }
+    format!("{} {}", language.text("今日", "Today"), values.join(" · "))
+}
+
+pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, mut description: String, snapshot: &AppSnapshot) {
+    let today = today_title(snapshot);
+    if !today.is_empty() {
+        if !description.is_empty() { description.push('\n'); }
+        description.push_str(&today);
+    }
     let _ = tray.with_inner_tray_icon(move |tray| {
         let mtm = MainThreadMarker::new().expect("Tray updates run on the main thread");
         let Some(button) = tray.ns_status_item().and_then(|item| item.button(mtm)) else {
             return;
         };
         button.setImageScaling(NSImageScaling::ScaleNone);
-        if let [row] = rows.as_slice() {
-            let index = usize::from(row.service != CODEX_TRAY);
-            ICONS.with(|icons| button.setImage(Some(&icons[index])));
-            button.setImagePosition(NSCellImagePosition::ImageLeft);
-            button.setImageHugsTitle(true);
-            button.setAttributedTitle(&single_title(row));
-        } else {
+        let mut text = String::new();
+        match rows.as_slice() {
+            [] => button.setImage(None),
+            [row] => {
+                let index = usize::from(row.service != CODEX_TRAY);
+                ICONS.with(|icons| button.setImage(Some(&icons[index])));
+                text = match &row.values {
+                    TrayValues::Columns([left, right]) => format!("{left} {right}"),
+                    TrayValues::Single(value) => value.clone(),
+                };
+                if row.stale { text.push_str(" !"); }
+                if !today.is_empty() { text.push('\u{2003}'); }
+            }
+            _ => button.setImage(Some(&double_image(rows))),
+        }
+        text.push_str(&today);
+        if text.is_empty() {
             button.setTitle(ns_string!(""));
             button.setImagePosition(NSCellImagePosition::ImageOnly);
-            button.setImage(Some(&double_image(rows)));
+        } else {
+            button.setImagePosition(NSCellImagePosition::ImageLeft);
+            button.setImageHugsTitle(true);
+            button.setAttributedTitle(&menu_title(&text));
         }
         button.setAccessibilityLabel(Some(ns_string!("Codex Quota")));
         button.setAccessibilityValueDescription(Some(&NSString::from_str(&description)));
@@ -59,23 +120,16 @@ pub(super) fn render(tray: &tauri::tray::TrayIcon, rows: Vec<TrayRow>, descripti
     });
 }
 
-fn single_title(row: &TrayRow) -> Retained<NSAttributedString> {
+fn menu_title(text: &str) -> Retained<NSAttributedString> {
     let font = NSFont::monospacedDigitSystemFontOfSize_weight(
         NSFont::menuBarFontOfSize(0.0).pointSize(),
         unsafe { NSFontWeightRegular },
     );
     let attrs = NSDictionary::<NSString>::from_slices(&[unsafe { NSFontAttributeName }], &[&font]);
-    let mut text = match &row.values {
-        TrayValues::Columns([left, right]) => format!("{left} {right}"),
-        TrayValues::Single(value) => value.clone(),
-    };
-    if row.stale {
-        text.push_str(" !");
-    }
     unsafe {
         NSAttributedString::initWithString_attributes(
             NSAttributedString::alloc(),
-            &NSString::from_str(&text),
+            &NSString::from_str(text),
             Some(&attrs),
         )
     }

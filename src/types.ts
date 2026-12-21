@@ -52,6 +52,7 @@ export interface Settings {
   refreshInterval: number
   automaticUpdates: boolean
   todayMetrics: string[]
+  trayTodayMetrics: string[]
   detailColumns: DetailColumnId[]
 }
 export interface UsageTokens { input: number; output: number; cached: number; cacheWrite: number; cacheWriteLong: number; cacheWriteReported?: boolean | null; inputReported?: boolean | null; outputReported?: boolean | null; cachedReported?: boolean | null }

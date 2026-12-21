@@ -644,6 +644,8 @@ pub async fn read_usage(
         }
     }
     state.emit(app);
+    #[cfg(target_os = "macos")]
+    state.usage_check.notify_one();
     result
 }
 
@@ -826,6 +828,8 @@ pub async fn change_prices(
         Ok(())
     }).await.map_err(|e| e.to_string())??;
     state.emit(app);
+    #[cfg(target_os = "macos")]
+    state.usage_check.notify_one();
     Ok(())
 }
 
@@ -1051,6 +1055,33 @@ fn scan_usage_if_due(app: &AppHandle, state: &Controller, main_visible: bool) {
     });
 }
 
+#[cfg(target_os = "macos")]
+async fn refresh_tray_today(app: &AppHandle, state: &Controller) {
+    let (start, now, revision) = {
+        let store = state.store.lock().unwrap();
+        let snapshot = &store.snapshot;
+        let usage = &snapshot.usage;
+        if snapshot.settings.tray_today_metrics.is_empty() || usage.scanned_at.is_none() {
+            return;
+        }
+        let now = chrono::Local::now();
+        let Some(midnight) = now.date_naive().and_time(chrono::NaiveTime::MIN)
+            .and_local_timezone(chrono::Local).earliest() else { return };
+        let start = midnight.timestamp();
+        if usage.tray_today.as_ref().is_some_and(|t| t.start == start && t.revision == usage.revision) {
+            return;
+        }
+        (start, now.timestamp_millis() as f64 / 1000.0, usage.revision)
+    };
+    let today = crate::get_usage_today(app.clone(), "all".into(), start as f64, now).await;
+    let snapshot = {
+        let mut store = state.store.lock().unwrap();
+        store.snapshot.usage.tray_today = today.ok().map(|summary| summary.tray_today(start, revision));
+        store.snapshot.clone()
+    };
+    crate::platform::update_tray(app, &snapshot);
+}
+
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = controller(&app);
@@ -1077,6 +1108,8 @@ pub fn start(app: AppHandle) {
                 w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
             });
             scan_usage_if_due(&app, &state, visible);
+            #[cfg(target_os = "macos")]
+            refresh_tray_today(&app, &state).await;
             if usage_only {
                 continue;
             }
