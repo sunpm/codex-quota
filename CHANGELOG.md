@@ -2,6 +2,23 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.42.0](https://github.com/sunpm/codex-quota/releases/tag/v0.42.0)
+
+<!-- Release notes generated using configuration in .github/release.yml at 2e40f49140c932f2f2d21817f3dd10ba4856627a -->
+
+### What's Changed
+#### 更新内容
+* fix(dialog): 恢复应用内弹窗的进退场动画 by @sunpm in https://github.com/sunpm/codex-quota/pull/114
+* feat(settings): 重排设置并统一应用更新流程 by @sunpm in https://github.com/sunpm/codex-quota/pull/115
+* fix(updater): 检查更新失败时保留新版和重试入口 by @sunpm in https://github.com/sunpm/codex-quota/pull/116
+* feat(usage): 新增模型性能排行、双口径测速和异常记录筛选 by @sunpm in https://github.com/sunpm/codex-quota/pull/117
+* feat(tray): 支持在 macOS 菜单栏显示今日 Token 和估算费用 by @sunpm in https://github.com/sunpm/codex-quota/pull/118
+* feat(usage): 展示 Token 计价覆盖率并汇总未定价原因 by @sunpm in https://github.com/sunpm/codex-quota/pull/119
+* feat(usage): 支持在本地生成和分享用量图片 by @sunpm in https://github.com/sunpm/codex-quota/pull/120
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.41.1...v0.42.0
+
 ## [0.41.1](https://github.com/sunpm/codex-quota/releases/tag/v0.41.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at 149f2c5d67e867a09837bfa2a609b795163e4834 -->
