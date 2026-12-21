@@ -450,6 +450,28 @@ fn median(values: &[f64]) -> Option<f64> {
     Some((values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0)
 }
 
+#[tauri::command]
+pub async fn usage_medians(app: AppHandle, filter: Filter) -> Result<[Option<f64>; 2], String> {
+    query_usage(&app, move |db, _| {
+        let (sql, args) = filter.selection(Group::Performance, None, None);
+        let mut query = db.prepare(&format!(
+            "{sql} SELECT estimated_first_token, measured_speed FROM measured"
+        ))?;
+        let mut rows = query.query(params_from_iter(args))?;
+        let mut samples = [Vec::new(), Vec::new()];
+        while let Some(row) = rows.next()? {
+            for (index, values) in samples.iter_mut().enumerate() {
+                values.extend(row.get::<_, Option<f64>>(index)?);
+            }
+        }
+        Ok(samples.map(|mut values| {
+            values.sort_unstable_by(f64::total_cmp);
+            median(&values)
+        }))
+    })
+    .await
+}
+
 fn performance(db: &Connection, sql: &str, args: &[Value]) -> SqlResult<Vec<ModelPerformance>> {
     #[derive(Default)]
     struct Samples {

@@ -201,6 +201,7 @@ function openTrendRecords(index: number) {
 </script>
 
 <template>
+  <slot name="share" :buckets="visibleBuckets" :costs="totalCosts" />
   <UsageSummary :total :previous :unpriced-tokens :costs="totalCosts" :cost-error="costs === null"><slot /></UsageSummary>
   <section class="surface chart-section">
     <div class="section-heading">

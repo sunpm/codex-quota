@@ -9,7 +9,7 @@
 | [Tauri](https://github.com/tauri-apps/tauri) 与官方插件 | 桌面窗口、托盘、通知、自启动、窗口状态、更新 | MIT OR Apache-2.0 |
 | [Vue](https://github.com/vuejs/core) | 界面与响应式状态 | MIT |
 | [VueUse](https://github.com/vueuse/vueuse) | 界面偏好、交互与拖拽组件 UseSortable | MIT |
-| [SortableJS](https://github.com/SortableJS/Sortable) | 记录表列顺序拖拽 | MIT |
+| [SortableJS](https://github.com/SortableJS/Sortable) | 记录表列与分享图片模块拖拽排序 | MIT |
 | [NumberFlow for Vue](https://github.com/barvian/number-flow) | 用量、额度与倒计时数字动画 | MIT，Copyright (c) 2024 Maxwell Barvian |
 | [@pmun/utils](https://github.com/sunpm/sunpm-utils) | 类型判断、本地日期运算、分组排序、金额尾零与草稿拷贝 | MIT |
 | [Day.js](https://github.com/iamkun/dayjs) | @pmun/utils 的日期处理依赖 | MIT |

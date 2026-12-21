@@ -17,30 +17,50 @@ pub async fn save_usage_csv(
     filter: Filter,
 ) -> Result<bool, String> {
     // 保存面板可能长时间保持打开。在此之前固定内容并结束 WAL 读事务。
-    let mut source = query_usage(&app, move |db, _| {
+    let source = query_usage(&app, move |db, _| {
         Ok(write_csv(db, &filter).map_err(|error| format!("无法保存 CSV 文件：{error}")))
     })
     .await??;
+    save_export(window, source, "csv").await
+}
+
+#[tauri::command]
+pub async fn save_usage_png(
+    window: WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("PNG".into());
+    };
+    save_export(window, io::Cursor::new(bytes.clone()), "png").await
+}
+
+async fn save_export(
+    window: WebviewWindow,
+    mut source: impl io::Read + Send + 'static,
+    extension: &'static str,
+) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let format = extension.to_uppercase();
         let selection = window
             .dialog()
             .file()
             .set_parent(&window)
-            .add_filter("CSV", &["csv"])
-            .set_file_name("codex-quota-usage.csv")
+            .add_filter(&format, &[extension])
+            .set_file_name(format!("codex-quota-usage.{extension}"))
             .blocking_save_file();
         let Some(selection) = selection else {
             return Ok(false);
         };
         let path = selection.into_path().map_err(|error| error.to_string())?;
-        save_file(&path, &mut source).map_err(|error| format!("无法保存 CSV 文件：{error}"))?;
+        save_file(&path, &mut source).map_err(|error| format!("无法保存 {format} 文件：{error}"))?;
         Ok(true)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn save_file(path: &Path, source: &mut File) -> io::Result<()> {
+fn save_file(path: &Path, source: &mut impl io::Read) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     io::copy(source, &mut file)?;
     file.persist(path)?;

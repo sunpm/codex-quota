@@ -17,7 +17,8 @@ Column visibility and defaults (reviewed 2026-12-12)
   https://github.com/farion1231/cc-switch
   Copyright (c) 2025 Jason Young. MIT License in cc-switch-LICENSE.txt.
 
-Column reordering uses VueUse's UseSortable component and SortableJS.
+Table columns and sections in shared images use VueUse's UseSortable component
+and SortableJS for reordering.
 Their MIT licenses are included in dependencies-LICENSES.txt.
 
 The read-only title projection follows the upstream distinction between thread
