@@ -430,12 +430,16 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
     let mut items = Vec::new();
     let mut tooltip_lines = Vec::new();
     #[cfg(target_os = "macos")]
-    let values = [300, 10080].map(|minutes| {
+    let readings = [300, 10080].map(|minutes| {
         windows.iter()
             .find(|window| (!has_codex || window.bucket == "codex") && window.duration_minutes == Some(minutes))
             .map(|window| format!("{}%", window.remaining().floor() as u64))
-            .unwrap_or_else(|| "—".into())
     });
+    #[cfg(target_os = "macos")]
+    let values = match readings {
+        [None, Some(weekly)] => TrayValues::Single(weekly),
+        columns => TrayValues::Columns(columns.map(|value| value.unwrap_or_else(|| "—".into()))),
+    };
 
     for window in windows {
         let name = if window.bucket == "codex" {
@@ -507,7 +511,7 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
             None => language.text("Codex 额度", "Codex quota").into(),
         },
         #[cfg(target_os = "macos")]
-        row: TrayRow { service: CODEX_TRAY, values: TrayValues::Columns(values), stale: quota.error.is_some() },
+        row: TrayRow { service: CODEX_TRAY, values, stale: quota.error.is_some() },
         tooltip: tooltip_lines.join("\n"),
         items,
     }
