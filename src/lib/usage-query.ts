@@ -1,7 +1,7 @@
 import type { ModelPerformance, RecordFilter } from './usage-performance'
 import { shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import type { AppSnapshot, SessionCosts, UsageRecord, UsageSummary } from '@/types'
+import type { AppSnapshot, CostBreakdown, SessionCosts, UsageRecord, UsageSummary } from '@/types'
 import { actionError, isDesktop, usageRevision, windowVisible } from './app'
 import { shiftDay, startOfDay, type Summary } from './usage'
 
@@ -13,7 +13,15 @@ export interface UsageFilter {
 }
 export interface RecordOrder { page: number; pageSize: number; sort: string; descending: boolean }
 type Metadata = Pick<AppSnapshot['usage'], 'projectRoots' | 'sessionTitles'>
+export interface UnpricedModel {
+  reason: NonNullable<CostBreakdown['unpricedReason']>
+  service: string
+  model: string
+  tokens: number | null
+  count: number
+}
 export interface UsagePage {
+  unpricedTokens: number
   total: Summary
   models: string[]
   groupCount: number

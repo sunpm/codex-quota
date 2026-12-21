@@ -94,7 +94,7 @@ pub struct CostBreakdown {
     pub unpriced_reason: Option<UnpricedReason>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UnpricedReason {
     UnknownModel,

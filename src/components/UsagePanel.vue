@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, CircleHelp, Database, Download, ListOrdered, Search } from '@lucide/vue'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipPortal, TooltipContent } from 'reka-ui'
 import type { AppSnapshot, Metric, Page, UsageRecord } from '@/types'
-import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, type Summary } from '@/lib/usage'
+import { basename, costCardTitle, costColumnLabel, costLabel, costTooltip, dateText, metricShare, modelName, percent, serviceName, shiftDay, startOfDay, summarize, summaryMoney, tokenCount, type Summary } from '@/lib/usage'
 import PerformanceTable from './PerformanceTable.vue'
 import { filters, previewMatches, previewPerformance, previewSpeed, type ModelPerformance } from '@/lib/usage-performance'
 import { afterFirst, recordFilter, openPerformanceRecords, chartReturn, openChartRecords, overviewGroupBy, syncOverviewToDetails, selectedService, usageRanges, useUsageFilters, type UsageSort } from '@/lib/usage-filters'
@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import UsageActivity from './UsageActivity.vue'
+import UnpricedUsage from './UnpricedUsage.vue'
 import UsageOverview from './UsageOverview.vue'
 import UsageDateRangeMenu from './UsageDateRangeMenu.vue'
 import SlidingSelection from './SlidingSelection.vue'
@@ -87,7 +88,7 @@ const range = computed(() => {
 const availableRecords = computed(() => sourceRecords.value.filter(record => (selectedService.value === 'all' || record.service === selectedService.value) && record.date <= now.value))
 const canQuery = computed(() => props.state.usage.scannedAt !== null)
 const models = computed(() => {
-  const names = new Set(nativeResult.value?.service === selectedService.value ? nativeResult.value.page.models : undefined)
+  const names = new Set(nativeResult.value?.filter.service === selectedService.value ? nativeResult.value.page.models : undefined)
   for (const record of availableRecords.value) names.add(record.model)
   if (model.value !== 'all') names.add(model.value)
   return [...names].sort()
@@ -99,6 +100,8 @@ const records = computed(() => {
   return availableRecords.value.filter(record => record.date >= from && record.date < to && inModel(record))
 })
 const total = computed(() => nativePage.value?.total ?? summarize(records.value))
+const unpricedTokens = computed(() => nativePage.value?.unpricedTokens
+  ?? records.value.reduce((sum, row) => row.cost === null ? sum + tokenCount(row) : sum, 0))
 const annualRecords = computed(() => isDesktop || model.value === 'all' ? availableRecords.value : availableRecords.value.filter(inModel))
 const previousRange = computed(() => {
   if (period.value === 'all' || range.value.to <= range.value.from) return null
@@ -154,7 +157,7 @@ const nativeResult = useUsageQuery(() => {
   // 时间轴、图例和统计结果一起切换，避免把上一份数据画在新坐标上。
   const chart = overview.value ? chartParams.value : undefined
   const stats = chart && queryUsageOverview(query.filter, chart.starts, previousRange.value)
-  return Promise.all([page, stats]).then(([page, stats]) => ({ page, stats, chart, key, service: query.filter.service }))
+  return Promise.all([page, stats]).then(([page, stats]) => ({ page, stats, chart, key, filter: query.filter }))
 })
 const nativePage = computed(() => nativeResult.value?.page)
 const nativeOverview = computed(() => nativeResult.value?.stats?.overview)
@@ -318,7 +321,9 @@ function openTimeRecords(from: number, to: number) {
         <Database :size="22" />
         <h2>{{ state.usage.scannedAt === null ? t('尚未读取本机日志') : t('此时间范围没有用量记录') }}</h2>
       </section>
-      <UsageOverview v-else-if="total.count" v-bind="chart" :native="nativeOverview" :costs="nativeResult?.stats?.costs" :records :total :previous :animations="state.settings.animations" @select="openTimeRecords" />
+      <UsageOverview v-else-if="total.count" v-bind="chart" :native="nativeOverview" :costs="nativeResult?.stats?.costs" :records :total :previous :unpriced-tokens :animations="state.settings.animations" @select="openTimeRecords">
+        <UnpricedUsage :key="nativeResult?.key ?? filterKey" :filter="nativeResult?.filter ?? filter" :records :total :unpriced-tokens :state />
+      </UsageOverview>
     </template>
     <dl v-else class="surface summary-bar">
       <div><dt>{{ summaryTotal.incomplete ? t('已知用量') : t('总 Tokens') }}</dt><dd>{{ hasUsageResult ? summaryTotal.tokens.toLocaleString(locale) : '—' }}</dd></div>

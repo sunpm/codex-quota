@@ -464,6 +464,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             usage_query::get_usage_page,
+            usage_query::get_unpriced_models,
             usage_query::get_usage_overview,
             usage_query::get_usage_session,
             get_usage_today,

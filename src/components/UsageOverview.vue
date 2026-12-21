@@ -23,6 +23,7 @@ const props = defineProps<{
   service: ServiceFilter
   starts: number[]
   total: Summary
+  unpricedTokens: number
   previous: { from: number; to: number; total: SummaryTotals } | null
   range: { from: number; to: number }
   byHour: boolean
@@ -200,7 +201,7 @@ function openTrendRecords(index: number) {
 </script>
 
 <template>
-  <UsageSummary :total :previous :costs="totalCosts" :cost-error="costs === null" />
+  <UsageSummary :total :previous :unpriced-tokens :costs="totalCosts" :cost-error="costs === null"><slot /></UsageSummary>
   <section class="surface chart-section">
     <div class="section-heading">
       <h2><ChartColumn />{{ t('用量趋势') }}</h2>

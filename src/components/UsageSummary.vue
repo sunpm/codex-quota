@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Database, Wallet } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ChevronRight, Database, Wallet } from '@lucide/vue'
 import { locale, t } from '@/lib/i18n'
 import { costCardTitle, costParts, costTooltip, dateText, money, percent, summaryAmount, tokenParts, type Summary } from '@/lib/usage'
 import type { SessionCosts, UsageSummary } from '@/types'
@@ -10,10 +10,20 @@ import UsageComparison from './UsageComparison.vue'
 
 const props = defineProps<{
   total: Summary
+  unpricedTokens: number
   previous: { from: number; to: number; total: UsageSummary } | null
   costs?: SessionCosts
   costError: boolean
 }>()
+const expanded = ref(false)
+const coverage = computed(() => {
+  const { tokens } = props.total
+  if (!tokens) return '—'
+  const ratio = (tokens - props.unpricedTokens) / tokens
+  if (props.unpricedTokens && ratio >= 0.9995) return '<100%'
+  if (ratio > 0 && ratio < 0.0005) return '<0.1%'
+  return percent(ratio)
+})
 const tokens = computed(() => tokenParts(props.total))
 const fees = computed(() => costParts(props.total, props.costs))
 const cost = computed(() => summaryAmount(props.total))
@@ -73,10 +83,14 @@ const priorText = computed(() => {
       </div>
       <footer :title="costCardTitle(total)">
         <span>{{ t('API 等价估算') }}</span>
-        <span :class="{ 'unpriced-text': total.unpriced }">{{ t('已计价 {priced}/{count} 条', { priced: total.priced.toLocaleString(locale), count: total.count.toLocaleString(locale) }) }}</span>
+        <button v-if="total.unpriced" class="coverage unpriced-text" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ t('Token 计价覆盖率') }} {{ coverage }} <ChevronRight :size="14" aria-hidden="true" />
+        </button>
+        <span v-else>{{ t('Token 计价覆盖率') }} {{ coverage }}</span>
       </footer>
     </section>
   </div>
+  <slot v-if="expanded && total.unpriced" />
 </template>
 
 <style scoped>
@@ -97,6 +111,9 @@ header, footer { justify-content: space-between; flex-wrap: wrap; gap: 3px 10px;
 .token-panel :deep(dd:nth-child(2)) { color: var(--muted); font-weight: 400; font-size: 11px; }
 .usage-summary :deep(dt i) { width: 9px; height: 9px; border-radius: 2px; flex: none; }
 footer { border-top: 1px solid var(--border); padding-top: 10px; color: var(--muted); font-size: 12px; line-height: 19px; }
+.coverage { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.coverage:hover { text-decoration: underline; }
+.coverage[aria-expanded=true] svg { transform: rotate(90deg); }
 footer strong { color: var(--foreground); margin-left: 4px; font-size: 13px; }
 .token-panel footer { column-gap: 18px; }
 .token-panel footer > :first-child { margin-right: auto; }
