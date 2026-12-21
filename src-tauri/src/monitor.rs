@@ -1099,7 +1099,11 @@ pub fn start(app: AppHandle) {
                         && OFFICIAL_PRICE_SOURCES.iter()
                             .any(|(provider, _)| store.saved.can_refresh_prices(provider, false, now())),
                     store.snapshot.settings.automatic_updates
-                        && (opened || now() >= store.saved.next_update_check),
+                        && (now() >= store.saved.next_update_check
+                            || (opened && !matches!(
+                                store.snapshot.update.status.as_str(),
+                                "available" | "installError"
+                            ))),
                 )
             };
             if quota {

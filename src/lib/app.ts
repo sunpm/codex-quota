@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { AppSnapshot, NotificationStatus, Settings, UpdateState } from '@/types'
+import type { AppSnapshot, NotificationStatus, Settings } from '@/types'
 import { emptySnapshot, previewSnapshot } from './preview'
 
 export const isDesktop = isTauri()
@@ -17,8 +17,7 @@ const initial = isPreview ? previewSnapshot(new URLSearchParams(location.search)
 if (previewLanguage) initial.settings.language = previewLanguage.value
 export const snapshot = shallowRef<AppSnapshot>(initial)
 export const actionError = shallowRef<string | null>(null)
-export const manualUpdateCheck = shallowRef(false)
-export const updateResult = shallowRef<UpdateState | null>(null)
+export const updateDialogOpen = shallowRef(false)
 export const connected = shallowRef(isPreview)
 export const settings = computed(() => snapshot.value.settings)
 export const notificationStatus = shallowRef<NotificationStatus | null>(null)
@@ -116,11 +115,8 @@ export async function requestNotificationsIfNeeded() {
   }
 }
 
-export async function checkForUpdates() {
-  manualUpdateCheck.value = true
-  await execute('check_update')
-}
-export async function cancelUpdate() {
-  manualUpdateCheck.value = false
-  await execute('cancel_update')
+export const canCheckUpdate = computed(() => ['idle', 'current', 'error'].includes(snapshot.value.update.status))
+export function openUpdates() {
+  updateDialogOpen.value = isDesktop || isPreview
+  if (canCheckUpdate.value) void execute('check_update')
 }

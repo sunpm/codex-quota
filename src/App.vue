@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useCanAnimate } from '@number-flow/vue'
 import { ChartNoAxesCombined, List, ChartPie, ChevronRight, Settings as SettingsIcon, RefreshCw, Download, X } from '@lucide/vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { backendText, locale, t } from './lib/i18n'
 import { localizePreview } from './lib/preview'
 import type { Page, SettingsSection, UsageService, UsageSummary } from './types'
-import { actionError, checkForUpdates, connected, execute, initialize, isDesktop, isPreview, snapshot, updateResult, usageRevision, windowVisible } from './lib/app'
+import { actionError, connected, execute, initialize, isDesktop, isPreview, openUpdates, snapshot, usageRevision, windowVisible } from './lib/app'
 import { availableResetCredits, countdownTickMs, dateText, percent, serviceName, shortTokens, shiftDay, startOfDay, summarize, summaryMoney } from './lib/usage'
 import { chartReturn, monitoredServices, preferredService, restoreChartOverview, serviceFor, usageServices, useUsageFilters } from './lib/usage-filters'
 import { Button } from './components/ui/button'
@@ -29,6 +29,16 @@ if (isPopover) document.documentElement.classList.add('popover-mode')
 const requestedPage = searchParams.get('page')
 const initialPage: Page = requestedPage === 'overview' || requestedPage === 'details' || requestedPage === 'quota' || requestedPage === 'settings' ? requestedPage : isDesktop ? 'quota' : 'overview'
 
+const updateLabel = computed(() => {
+  const { status, version, progress } = snapshot.value.update
+  switch (status) {
+    case 'available': return t('更新至 v{version}', { version: version ?? '' })
+    case 'downloading': return t('正在下载{progress}', { progress: progress == null ? '' : ` ${Math.round(progress)}%` })
+    case 'installing': return t('正在安装…')
+    case 'installError': return t('重试更新')
+    default: return ''
+  }
+})
 const page = ref<Page>(initialPage)
 const quotaPeriod = ref(24)
 const settingsSections = { general: '通用', monitoring: '监测与通知', usage: '用量与定价' } as const
@@ -204,18 +214,7 @@ onMounted(async () => {
       navigate('quota')
       pageContent.value?.scrollTo(0, 0)
     }))
-    menuListeners.push(await getCurrentWindow().listen('check-updates', async () => {
-      const update = snapshot.value.update
-      if (update.status === 'available') {
-        updateResult.value = update
-        return
-      }
-      settingsSection.value = 'general'
-      navigate('settings')
-      await nextTick()
-      pageContent.value?.querySelector('.update-status')?.scrollIntoView({ block: 'center' })
-      void checkForUpdates()
-    }))
+    menuListeners.push(await getCurrentWindow().listen('check-updates', openUpdates))
     menuListeners.push(await listen('refresh-usage', () => { if (isUsage.value) void refreshUsage() }))
   }
 })
@@ -238,10 +237,7 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
             :aria-expanded="settingsExpanded" :aria-controls="highlight ? undefined : 'settings-sections'"
             @click="settingsExpanded ? settingsExpanded = false : navigate('settings')">
             <SettingsIcon :size="17" :stroke-width="1.6" /><span>{{ t('设置') }}</span>
-            <span class="settings-nav-icons">
-              <Download v-if="snapshot.update.version" :size="13" :aria-label="t('有新版本')" />
-              <ChevronRight class="settings-chevron" :size="14" aria-hidden="true" />
-            </span>
+            <ChevronRight class="settings-chevron" :size="14" aria-hidden="true" />
           </component>
         </SlidingSelection>
         <div id="settings-sections" class="settings-sections" :inert="!settingsExpanded">
@@ -254,7 +250,13 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
           </div>
         </div>
       </nav>
-      <div class="sidebar-bottom"><div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(pageService)">{{ t('今日 · {service}', { service: pageService === 'all' ? t('全部') : serviceName(pageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
+      <div class="sidebar-bottom">
+        <button v-if="updateLabel" class="nav-item sidebar-update" @click="openUpdates">
+          <Download v-if="snapshot.update.status === 'available'" :size="16" />
+          <RefreshCw v-else :size="15" :class="{ spinning: snapshot.update.status !== 'installError' }" />
+          {{ updateLabel }}
+        </button>
+        <div v-if="todayItems.length" class="today-summary"><h2 :title="serviceName(pageService)">{{ t('今日 · {service}', { service: pageService === 'all' ? t('全部') : serviceName(pageService) }) }}</h2><div v-for="item in todayItems" :key="item.key" :title="todayAvailable ? item.title : t('尚未读取本机日志')"><span>{{ item.label }}</span><strong>{{ todayAvailable ? item.value : '—' }}</strong></div></div><span v-if="isPreview" class="preview-label">{{ t('离线预览 · 示例数据') }}</span></div><div class="sidebar-resize" role="separator" :aria-label="t('调整侧栏宽度')" aria-orientation="vertical" tabindex="0" :aria-valuenow="sidebarWidth" :aria-valuemin="168" :aria-valuemax="300" @pointerdown="resizeSidebar" @keydown.left.prevent="sidebarWidth = Math.max(168, sidebarWidth - 8)" @keydown.right.prevent="sidebarWidth = Math.min(300, sidebarWidth + 8)" /></aside>
     <main class="main-panel">
       <header class="page-header">
         <h1>{{ title }}</h1>

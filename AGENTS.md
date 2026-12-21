@@ -1,6 +1,6 @@
 # 项目协作规则
 
-本文适用于整个仓库。部分约定参考 [cc-bar 的 Agent Guide](https://github.com/nanvon/cc-bar/blob/main/AGENTS.md)，已按本项目结构和用户约定调整；不要直接套用参考项目的 Xcode 工程、配色或发布流程。
+本文适用于整个仓库。
 
 ## 协作与授权
 

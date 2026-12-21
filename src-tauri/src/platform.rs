@@ -660,7 +660,7 @@ fn update_menu_item(language: Language, update: &UpdateState) -> (String, bool) 
         ("checking", _) => (language.text("正在检查更新…", "Checking for Updates…").into(), false),
         ("downloading", _) => (language.text("正在下载更新…", "Downloading Update…").into(), false),
         ("installing", _) => (language.text("正在安装更新…", "Installing Update…").into(), false),
-        ("available", Some(version)) => {
+        ("available" | "installError", Some(version)) => {
             let version = version.trim_start_matches('v');
             (localized_format!(language, "更新至 v{version}…", "Update to v{version}…"), true)
         }
