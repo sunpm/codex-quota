@@ -1,3 +1,4 @@
+import type { ModelPerformance, RecordFilter } from './usage-performance'
 import { shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { AppSnapshot, SessionCosts, UsageRecord, UsageSummary } from '@/types'
@@ -6,6 +7,8 @@ import { shiftDay, startOfDay, type Summary } from './usage'
 
 export interface UsageFilter {
   service: string; model: string; from: number; to: number; now: number
+  afterFirst?: boolean
+  anomaly?: Exclude<RecordFilter, 'all'>
   search: string; unknownModel: string; unknownProject: string
 }
 export interface RecordOrder { page: number; pageSize: number; sort: string; descending: boolean }
@@ -14,6 +17,8 @@ export interface UsagePage {
   total: Summary
   models: string[]
   groupCount: number
+  performance: ModelPerformance[]
+  counts: Record<RecordFilter, number> | null
   groups: { key: string; first: UsageRecord; total: Summary; last: number }[]
   records: UsageRecord[]
   metadata: Metadata

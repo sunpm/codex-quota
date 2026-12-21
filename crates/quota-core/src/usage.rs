@@ -90,6 +90,7 @@ impl UsageRecord {
             (self.tokens.output_reported != Some(false)).then_some(self.tokens.output),
             self.estimated_duration,
             self.estimated_first_token,
+            None,
         )
     }
 }
@@ -99,13 +100,15 @@ pub(crate) fn output_speed(
     output: Option<u64>,
     duration: Option<f64>,
     first: Option<f64>,
+    after_first: Option<bool>,
 ) -> Option<f64> {
     let output = output?;
     // Antigravity 的输出包含隐藏思考，思考耗时计入了首字等待。
-    let seconds = if service == "antigravity" {
-        duration?
-    } else {
-        duration? - first?
+    let seconds = match after_first {
+        Some(true) if service == "antigravity" => return None,
+        Some(false) => duration?,
+        None if service == "antigravity" => duration?,
+        _ => duration? - first?,
     };
     (output > 0 && seconds >= 1.0 && output as f64 <= 10_000.0 * seconds)
         .then(|| output as f64 / seconds)

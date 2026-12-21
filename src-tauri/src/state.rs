@@ -78,6 +78,7 @@ impl Settings {
         ("cacheWrite", false),
         ("speed", true),
         ("firstToken", true),
+        ("hitRate", true),
         ("session", true),
         ("project", true),
         ("service", true),

@@ -50,7 +50,7 @@ fn save_file(path: &Path, source: &mut File) -> io::Result<()> {
 fn write_csv(db: &Connection, filter: &Filter) -> Result<File, Box<dyn std::error::Error>> {
     let mut file = tempfile::tempfile()?;
     let mut out = io::BufWriter::new(&mut file);
-    write!(out, "\u{feff}timestamp,service,model,service_tier,tier_source,input_tokens,output_tokens,cached_tokens,cache_write_tokens,total_known_tokens,cost_usd\r\n")?;
+    write!(out, "\u{feff}timestamp,service,model,service_tier,tier_source,input_tokens,output_tokens,cached_tokens,cache_write_tokens,total_known_tokens,cost_usd,first_token_seconds,speed_basis,output_tokens_per_second\r\n")?;
     let (sql, args) = filter.export_query();
     let mut statement = db.prepare(&sql)?;
     let mut rows = statement.query(params_from_iter(&args))?;
@@ -99,6 +99,19 @@ fn write_csv(db: &Connection, filter: &Filter) -> Result<File, Box<dyn std::erro
             } else {
                 write!(out, "{value}")?;
             }
+        }
+        write!(out, ",")?;
+        if let Some(first) = r.estimated_first_token {
+            write!(out, "{first}")?;
+        }
+        let basis = if filter.after_first == Some(true) {
+            "after_first"
+        } else {
+            "end_to_end"
+        };
+        write!(out, ",{basis},")?;
+        if let Some(speed) = row.get::<_, Option<f64>>("measured_speed")? {
+            write!(out, "{speed}")?;
         }
         write!(out, "\r\n")?;
     }

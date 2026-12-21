@@ -78,6 +78,9 @@ CSV 使用带 BOM 的 UTF-8 编码。每行对应一条用量记录，金额采�
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 新增输入、输出、缓存命中和缓存写入。来源未报告的分项留空，已报告的零写作 `0`。 |
 | `total_known_tokens` | 已知分项之和。全部未知时留空。 |
 | `cost_usd` | 未经显示舍入的十进制美元估算。未定价时留空，零费用写作 `0`。 |
+| `first_token_seconds` | 等待首字的秒数，计时缺失时留空。 |
+| `speed_basis` | `end_to_end` 表示端到端，`after_first` 表示首字后。 |
+| `output_tokens_per_second` | 所选口径下每秒输出的 Token 数，无法计算时留空。 |
 
 ## 管理已保存历史
 

@@ -11,6 +11,7 @@ export const detailColumnLabels = {
   cacheWrite: '缓存写入',
   speed: '速度',
   firstToken: '首字',
+  hitRate: '缓存命中率',
   session: '对话',
   project: '项目',
   service: '服务',
