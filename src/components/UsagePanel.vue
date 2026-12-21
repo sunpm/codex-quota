@@ -48,11 +48,11 @@ const overview = computed(() => props.page === 'overview')
 const chartReturnLabel = computed(() => chartReturn.value?.performance ? t('返回排行') : chartReturn.value?.page === 'quota' ? t('返回额度趋势') : t('返回图表'))
 const now = computed(() => props.clock.now)
 const sourceRecords = computed(() => props.state.usage.records)
-const grouping = computed(() => props.page === 'details' ? view.value : groupBy.value)
+const requestedGroup = computed(() => props.page === 'details' ? view.value : groupBy.value)
 const detailKey = ref<string | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
-watch([() => props.page, grouping, selectedService], () => { detailKey.value = null })
-watch(grouping, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
+watch([() => props.page, requestedGroup, selectedService], () => { detailKey.value = null })
+watch(requestedGroup, value => { if (value !== 'session' && sort.value === 'last') { sort.value = metric.value; direction.value = 'desc' } }, { immediate: true })
 const cycles = computed(() => {
   const result = new Map<string, { from: number; duration: number }>()
   if (selectedService.value !== 'codex' || !props.state.settings.monitoringEnabled) return result
@@ -114,7 +114,6 @@ const previousRange = computed(() => {
 })
 const byHour = computed(() => period.value === 'cycle5h' || period.value === 'today' || period.value === 'yesterday' || period.value === '24h' || period.value === 'custom' && customRange.value.to - customRange.value.from <= 86400)
 const recordView = computed(() => props.page === 'details' && view.value === 'record')
-const performanceView = computed(() => overview.value && groupBy.value === 'performance')
 const performanceRows = computed(() => nativePage.value?.performance ?? previewPerformance(records.value, afterFirst.value))
 const highlightedColumn = computed(() => filters.find(item => item.key === recordFilter.value)?.column)
 const { page: tablePage, pageSize } = useTablePage('usage.summary.pageSize.v1')
@@ -122,7 +121,7 @@ const recordOrder = ref<RecordOrder>()
 const filter = computed<UsageFilter>(() => ({
   service: selectedService.value, model: model.value, from: range.value.from, to: range.value.to, now: now.value,
   search: overview.value ? '' : search.value.trim().toLowerCase(),
-  afterFirst: recordView.value || performanceView.value ? afterFirst.value : undefined,
+  afterFirst: recordView.value || requestedGroup.value === 'performance' ? afterFirst.value : undefined,
   anomaly: recordView.value && recordFilter.value !== 'all' ? recordFilter.value : undefined,
   unknownModel: t('未知模型'), unknownProject: t('未知项目'),
 }))
@@ -154,13 +153,15 @@ const nativeResult = useUsageQuery(() => {
   }
   if (!order) return null
   const key = filterKey.value
-  const query = { filter: filter.value, group: grouping.value, ...order }
+  const query = { filter: filter.value, group: requestedGroup.value, ...order }
   const page = cachedUsage<UsagePage>('get_usage_page', { query }, props.page)
   // 时间轴、图例和统计结果一起切换，避免把上一份数据画在新坐标上。
   const chart = overview.value ? chartParams.value : undefined
   const stats = chart && queryUsageOverview(query.filter, chart.starts, previousRange.value)
-  return Promise.all([page, stats]).then(([page, stats]) => ({ page, stats, chart, key, filter: query.filter }))
+  return Promise.all([page, stats]).then(([page, stats]) => ({ page, stats, chart, key, filter: query.filter, group: query.group }))
 })
+const grouping = computed(() => nativeResult.value?.group ?? requestedGroup.value)
+const performanceView = computed(() => grouping.value === 'performance')
 const nativePage = computed(() => nativeResult.value?.page)
 const nativeOverview = computed(() => nativeResult.value?.stats?.overview)
 const chart = computed(() => nativeResult.value?.chart ?? chartParams.value)
@@ -170,9 +171,9 @@ const projectRoots = computed(() => tableState.value.usage.projectRoots)
 const sessionTitles = computed(() => tableState.value.usage.sessionTitles)
 const hasUsageResult = computed(() => canQuery.value && (!isDesktop || !!nativePage.value))
 const pending = computed(() => isDesktop && canQuery.value && !nativeResult.value)
-const switching = computed(() => !!nativeResult.value && nativeResult.value.key !== filterKey.value)
+const switching = computed(() => !!nativeResult.value && (nativeResult.value.key !== filterKey.value || nativeResult.value.group !== requestedGroup.value))
 watch(pending, busy => { if (!busy) emit('ready') }, { flush: 'post' })
-watch([grouping, () => props.page, search], () => { nativeResult.value = undefined })
+watch([view, () => props.page, search], () => { nativeResult.value = undefined })
 const previous = computed(() => {
   if (nativeResult.value?.stats) return nativeResult.value.stats.previous
   if (!previousRange.value) return null
@@ -215,8 +216,8 @@ const groups = computed(() => {
 const groupCount = computed(() => performanceView.value ? performanceRows.value.length : nativePage.value?.groupCount ?? groups.value.length)
 const pageRows = computed(() => isDesktop ? groups.value : groups.value.slice((tablePage.value - 1) * pageSize.value, tablePage.value * pageSize.value))
 watch(groupCount, count => { tablePage.value = Math.min(tablePage.value, Math.max(1, Math.ceil(count / pageSize.value))) })
-watch([() => props.page, grouping, selectedService, period, model, search, customRange, sort, direction], () => { tablePage.value = 1 })
-watch([tablePage, pageSize, grouping, selectedService, period, model, search, customRange, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
+watch([() => props.page, requestedGroup, selectedService, period, model, search, customRange, sort, direction], () => { tablePage.value = 1 })
+watch([tablePage, pageSize, requestedGroup, selectedService, period, model, search, customRange, sort, direction], () => { tableScroll.value?.scrollTo(0, 0) }, { flush: 'post' })
 function selectSort(key: UsageSort) {
   direction.value = sort.value === key && direction.value === 'desc' ? 'asc' : 'desc'
   sort.value = key
