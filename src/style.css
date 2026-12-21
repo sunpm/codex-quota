@@ -1,4 +1,5 @@
 @import "tailwindcss" source(".");
+@import "tw-animate-css";
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -401,10 +402,10 @@ th svg { display: inline; vertical-align: middle; }
 .field { display: grid; gap: 7px; font-size: 12px; }
 .price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .interval-popover .muted { font-size: 11px; margin: 7px 0 13px; }
-.no-animation *, .no-animation *::before, .no-animation *::after { animation-duration: 0s; transition-duration: 0s; }
+.no-animation *, .no-animation *::before, .no-animation *::after { animation-name: none; transition-duration: 0s; }
 .spinning { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s; transition-duration: 0s; } .selection-highlight { transition-duration: 0s; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-name: none; transition-duration: 0s; } .selection-highlight { transition-duration: 0s; } }
 @media (max-width: 960px) { [data-slot=native-select-wrapper] { max-width: 165px; } }
 /* Draw focus above the presentation-only sliding highlight without moving its text. */
 .sliding-selection :is(.nav-item:focus-visible, label:has(input:focus-visible)) { position: relative; outline: none; }

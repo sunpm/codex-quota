@@ -21,6 +21,7 @@
 | [shadcn-vue](https://github.com/unovue/shadcn-vue) | 通过官方 CLI 引入的界面组件源码 | MIT；Copyright (c) 2023 unovue |
 | [Reka UI](https://github.com/unovue/reka-ui) | shadcn-vue 交互基础 | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) | 线性图标 | ISC |
+| [tw-animate-css](https://github.com/Wombosvideo/tw-animate-css) | 弹窗动画 | MIT |
 | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | 组件样式构建 | MIT |
 | [rusqlite](https://github.com/rusqlite/rusqlite) | 只读 Codex 标题及 Antigravity 本地 SQLite 数据 | MIT；SQLite 为 Public Domain |
 | [toml](https://github.com/toml-rs/toml) | 读取 Codex 的 sqlite_home 配置 | MIT OR Apache-2.0 |
