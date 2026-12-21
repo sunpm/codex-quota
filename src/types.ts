@@ -88,7 +88,7 @@ export interface AntigravityBucket { id: string; name: string; window: string | 
 export interface AntigravityGroup { name: string; buckets: AntigravityBucket[] }
 export interface AnnouncementSnapshot { events: Announcement[]; error: string | null; sourceStatus: string | null; refreshing: boolean; lastSuccess: number | null }
 export interface UpdateState {
-  status: 'idle' | 'checking' | 'available' | 'current' | 'downloading' | 'installing' | 'error'
+  status: 'idle' | 'checking' | 'available' | 'current' | 'downloading' | 'installing' | 'installError' | 'error'
   version: string | null; notes: string | null; error: string | null; progress: number | null; canInstall: boolean
 }
 export interface AppSnapshot {

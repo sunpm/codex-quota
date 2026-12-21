@@ -5,7 +5,6 @@ use crate::{
 use serde::Deserialize;
 use std::time::Duration;
 use tauri::AppHandle;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub fn installed_release_notes(app: &AppHandle, saved: &SavedState) -> Option<String> {
@@ -172,7 +171,12 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
                 store.snapshot.update.error = Some(error);
             }
             Err(error) if error.is_cancelled() => {
-                store.snapshot.update.status = "idle".into();
+                store.snapshot.update.status = if store.snapshot.update.version.is_some() {
+                    "available"
+                } else {
+                    "idle"
+                }
+                .into();
             }
             Err(_) => {
                 store.snapshot.update.status = "error".into();
@@ -200,31 +204,14 @@ pub async fn install(app: &AppHandle) -> Result<AppSnapshot, String> {
         .pending
         .clone()
         .ok_or("没有可安装的已验证更新，请先检查更新。")?;
-    let language = {
-        let store = state.store.lock().unwrap();
-        if ["downloading", "installing"].contains(&store.snapshot.update.status.as_str()) {
-            return Ok(store.snapshot.clone());
-        }
-        store.snapshot.language()
-    };
-    let confirmed = app
-        .dialog()
-        .message(quota_core::localized_format!(language,
-            "下载并安装 {}，完成后将重新打开 Codex Quota。",
-            "Download and install {}? Codex Quota will reopen after installation.",
-            update.version
-        ))
-        .title(language.text("安装更新", "Install update"))
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            language.text("安装并重启", "Install and restart").into(),
-            language.text("取消", "Cancel").into(),
-        ))
-        .blocking_show();
-    if !confirmed {
-        return Ok(state.store.lock().unwrap().snapshot.clone());
-    }
     {
         let mut store = state.store.lock().unwrap();
+        if !matches!(
+            store.snapshot.update.status.as_str(),
+            "available" | "installError"
+        ) {
+            return Ok(store.snapshot.clone());
+        }
         store.snapshot.update.status = "downloading".into();
         store.snapshot.update.progress = Some(0.0);
         store.snapshot.update.error = None;
@@ -276,7 +263,7 @@ pub async fn install(app: &AppHandle) -> Result<AppSnapshot, String> {
                     Ok(Err(error)) => error,
                     _ => "更新未完成，请重试。".into(),
                 };
-                store.snapshot.update.status = "error".into();
+                store.snapshot.update.status = "installError".into();
                 store.snapshot.update.error = Some(error);
                 state.active.send_replace(
                     store.snapshot.settings.monitoring_enabled

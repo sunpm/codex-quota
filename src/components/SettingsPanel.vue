@@ -2,12 +2,12 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backendText, quotaErrorText, locale, t, type LanguagePreference } from '@/lib/i18n'
 import { useEventListener } from '@vueuse/core'
-import { ArrowUpRight, Bell, ChevronDown, Database, Download, Settings2, Table2, Wallet } from '@lucide/vue'
+import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelsTopLeft, Settings2, Table2, Wallet } from '@lucide/vue'
 import type { AppSnapshot, Settings, SettingsSection, UsageService } from '@/types'
 import { selectedService } from '@/lib/usage-filters'
 import { privateSession } from '@/lib/privacy'
 import { dateText, serviceName } from '@/lib/usage'
-import { actionError, cancelUpdate, changeSettings, checkForUpdates, execute, isPreview, notificationGuideOpen, notificationStatus, openExternal, readNotificationStatus, requestNotificationsIfNeeded, systemCommand } from '@/lib/app'
+import { actionError, canCheckUpdate, changeSettings, execute, isPreview, notificationGuideOpen, notificationStatus, openExternal, openUpdates, readNotificationStatus, requestNotificationsIfNeeded, systemCommand } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -18,7 +18,6 @@ import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import PricingDialog from './PricingDialog.vue'
 import DetailColumnsMenu from './DetailColumnsMenu.vue'
-import ReleaseNotes from './ReleaseNotes.vue'
 import ReminderSchedule from './ReminderSchedule.vue'
 import SettingLabel from './SettingLabel.vue'
 
@@ -110,7 +109,20 @@ for (const { key } of thresholdFields) {
 <template>
   <div class="settings-page">
     <template v-if="section === 'general'">
-      <section class="surface settings-section"><h2><Settings2 />{{ t('应用偏好') }}</h2>
+      <section class="surface settings-section">
+        <div class="section-heading">
+          <h2><Download />{{ t('软件更新') }} <span class="version">{{ state.version }}</span></h2>
+          <Button variant="outline" size="sm" @click="openUpdates">
+            {{ canCheckUpdate ? t('检查更新') : state.update.status === 'checking' ? t('正在检查…') : t('查看更新') }}
+          </Button>
+        </div>
+        <div class="setting-row update-toggle">
+          <label for="auto-update">{{ t('自动检查更新') }}</label>
+          <Switch id="auto-update" :model-value="state.settings.automaticUpdates" @update:model-value="changeSettings({ automaticUpdates: $event })" />
+        </div>
+      </section>
+      <section class="surface settings-section">
+        <h2><Settings2 />{{ t('外观与隐私') }}</h2>
         <div class="setting-row">
           <label for="language">{{ t('语言') }}</label>
           <NativeSelect id="language" v-model="language">
@@ -119,11 +131,18 @@ for (const { key } of thresholdFields) {
             <NativeSelectOption value="en" lang="en">English</NativeSelectOption>
           </NativeSelect>
         </div>
-        <div class="setting-row"><label for="refresh-interval">{{ t('刷新间隔') }}</label><Popover v-model:open="intervalOpen"><PopoverAnchor as-child><NativeSelect id="refresh-interval" :model-value="intervalSelection" @change="selectInterval(($event.target as HTMLSelectElement).value)"><NativeSelectOption v-for="item in intervals" :key="item.value" :value="item.value">{{ t(item.label) }}</NativeSelectOption><NativeSelectOption v-if="!intervals.some(item => item.value === state.settings.refreshInterval)" :value="state.settings.refreshInterval">{{ t('{count} 秒', { count: state.settings.refreshInterval }) }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义…') }}</NativeSelectOption></NativeSelect></PopoverAnchor><PopoverContent class="interval-popover" align="end"><form @submit.prevent="saveInterval"><label class="field" for="custom-interval">{{ t('刷新间隔（秒）') }}<Input id="custom-interval" v-model="intervalDraft" type="number" min="30" step="1" required autofocus /></label><p class="muted">{{ t('最低 30 秒') }}</p><div class="dialog-actions"><Button size="sm" type="button" variant="outline" @click="intervalOpen = false">{{ t('取消') }}</Button><Button size="sm" type="submit">{{ t('保存') }}</Button></div></form></PopoverContent></Popover></div>
+        <div class="setting-row">
+          <SettingLabel id="animations-label" label="动画特性" help="控制数字、图表与界面过渡动画，遵循系统减少动态效果设置。" />
+          <Switch id="animations" aria-labelledby="animations-label" :model-value="state.settings.animations" @update:model-value="changeSettings({ animations: $event })" />
+        </div>
         <div class="setting-row">
           <SettingLabel for="privacy" label="隐私模式" help="用编号代替项目和对话名称，隐藏路径、搜索词和会话 ID。用量照常统计。" />
           <Switch id="privacy" :aria-label="t('隐私模式')" :model-value="state.settings.privacyMode" @update:model-value="changeSettings({ privacyMode: $event })" />
         </div>
+      </section>
+      <section class="surface settings-section">
+        <h2><PanelsTopLeft />{{ t('启动与窗口') }}</h2>
+        <div class="setting-row"><span id="autostart-label">{{ t('登录时启动') }}</span><Switch id="autostart" aria-labelledby="autostart-label" :model-value="state.settings.launchAtLogin" @update:model-value="changeSettings({ launchAtLogin: $event })" /></div>
         <template v-if="state.platform === 'macos' || isPreview">
           <div class="setting-row">
             <SettingLabel for="hide-dock-on-close" label="关闭窗口后隐藏程序坞图标" help="仅在菜单栏显示额度时生效。重新打开窗口后，程序坞图标会恢复。" />
@@ -134,16 +153,13 @@ for (const { key } of thresholdFields) {
             <Switch id="cmd-q-closes-window" :model-value="state.settings.cmdQClosesWindow" @update:model-value="changeSettings({ cmdQClosesWindow: $event })" />
           </div>
         </template>
-        <div class="setting-row"><span id="autostart-label">{{ t('登录时启动') }}</span><Switch id="autostart" aria-labelledby="autostart-label" :model-value="state.settings.launchAtLogin" @update:model-value="changeSettings({ launchAtLogin: $event })" /></div>
-        <div class="setting-row">
-          <SettingLabel id="animations-label" label="动画特性" help="控制数字、图表与界面过渡动画，遵循系统减少动态效果设置。" />
-          <Switch id="animations" aria-labelledby="animations-label" :model-value="state.settings.animations" @update:model-value="changeSettings({ animations: $event })" />
-        </div>
       </section>
-      <section class="surface settings-section"><div class="section-heading"><h2><Download />{{ t('软件更新') }} <span class="version">{{ state.version }}</span></h2><div class="setting-actions"><Button v-if="state.update.status === 'checking'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消检查') }}</Button><Button v-else-if="state.update.status === 'downloading'" variant="outline" size="sm" @click="cancelUpdate">{{ t('取消下载') }}</Button><Button v-else variant="outline" size="sm" :disabled="state.update.status === 'installing'" @click="checkForUpdates">{{ t('检查更新') }}</Button><Button v-if="state.update.canInstall" size="sm" variant="outline" :disabled="['downloading', 'installing'].includes(state.update.status)" @click="execute('install_update')">{{ t('下载并安装…') }}</Button></div></div><div class="update-status"><button class="text-link" @click="openExternal('https://github.com/sunpm/codex-quota/releases')">{{ t('发布页') }} <ArrowUpRight :size="13" /></button><span :title="state.update.error ? backendText(state.update.error) : ''">{{ state.update.error ? backendText(state.update.error) : ({ idle: '', checking: t('正在检查…'), available: t('发现新版本 {version}', { version: state.update.version ?? '' }), current: t('已是最新版本'), downloading: t('正在下载{progress}', { progress: state.update.progress != null ? ` ${Math.round(state.update.progress)}%` : '' }), installing: t('正在安装…'), error: t('检查失败') }[state.update.status]) }}</span></div><div v-if="state.update.status === 'downloading'" class="download-track"><div :style="{ width: `${state.update.progress ?? 0}%` }" /></div><div v-if="state.update.version && state.update.notes" class="release-notes"><ReleaseNotes :notes="state.update.notes" /></div><div class="setting-row update-toggle"><span id="auto-update-label">{{ t('自动检查更新') }}</span><Switch id="auto-update" aria-labelledby="auto-update-label" :model-value="state.settings.automaticUpdates" @update:model-value="changeSettings({ automaticUpdates: $event })" /></div></section>
     </template>
 
     <template v-else-if="section === 'monitoring'">
+      <section class="surface settings-section">
+        <div class="setting-row"><label for="refresh-interval">{{ t('刷新间隔') }}</label><Popover v-model:open="intervalOpen"><PopoverAnchor as-child><NativeSelect id="refresh-interval" :model-value="intervalSelection" @change="selectInterval(($event.target as HTMLSelectElement).value)"><NativeSelectOption v-for="item in intervals" :key="item.value" :value="item.value">{{ t(item.label) }}</NativeSelectOption><NativeSelectOption v-if="!intervals.some(item => item.value === state.settings.refreshInterval)" :value="state.settings.refreshInterval">{{ t('{count} 秒', { count: state.settings.refreshInterval }) }}</NativeSelectOption><NativeSelectOption value="custom">{{ t('自定义…') }}</NativeSelectOption></NativeSelect></PopoverAnchor><PopoverContent class="interval-popover" align="end"><form @submit.prevent="saveInterval"><label class="field" for="custom-interval">{{ t('刷新间隔（秒）') }}<Input id="custom-interval" v-model="intervalDraft" type="number" min="30" step="1" required autofocus /></label><p class="muted">{{ t('最低 30 秒') }}</p><div class="dialog-actions"><Button size="sm" type="button" variant="outline" @click="intervalOpen = false">{{ t('取消') }}</Button><Button size="sm" type="submit">{{ t('保存') }}</Button></div></form></PopoverContent></Popover></div>
+      </section>
       <section class="surface settings-section">
         <div class="section-heading"><h2 id="monitoring-label"><span class="service-icon codex-icon" aria-hidden="true" />{{ t('Codex 额度监测') }}</h2><Switch id="monitoring" aria-labelledby="monitoring-label" :model-value="state.settings.monitoringEnabled" @update:model-value="changeSettings({ monitoringEnabled: $event })" /></div>
         <fieldset v-if="state.settings.monitoringEnabled" class="dependent-settings" aria-labelledby="monitoring-label">
@@ -275,7 +291,6 @@ for (const { key } of thresholdFields) {
 .low-quota-setting { justify-content: flex-start; flex-wrap: wrap; gap: 8px 12px; }
 .low-quota-setting label { display: inline-flex; align-items: center; gap: 6px; }
 .low-quota-setting input { width: 70px; }
-.release-notes { white-space: normal; }
 .antigravity-setup { display: grid; gap: 8px; }
 .reminder-note { font-size: 12px; }
 </style>
