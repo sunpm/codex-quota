@@ -3,6 +3,16 @@ import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
 import type { AppSnapshot, UsageRecord, UsageSummary, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
 import { numberOptions } from './number-format'
 
+export const unpricedReasons = {
+  unknownModel: '日志未报告模型',
+  missingTokens: '日志缺少所需 Token 数',
+  unknownCacheDuration: '缓存写入时长未报告',
+  unsupportedTier: '计费档位不受支持',
+  missingRates: '缺少所需单价',
+  missingLongContextRates: '缺少长上下文单价',
+  missingMultiplier: '缺少档位倍率',
+} as const
+
 export const serviceName = (service: string) => service === 'codex' ? 'Codex' : service === 'antigravity' ? 'Antigravity' : t('全部服务')
 export const isUnknownModel = (model: string) => model === 'unknown' || model === '未知模型'
 export const modelName = (model: string) => isUnknownModel(model) ? t('未知模型') : model

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 
-const titles = { median: '首字中位数', p95: '首字 P95', basis: '测速口径', medianSpeed: '速度中位数', speed: '速度怎么算', firstToken: '首字时间', hitRate: '缓存命中率怎么算' } as const
+const titles = { pricing: 'Token 计价覆盖率', median: '首字中位数', p95: '首字 P95', basis: '测速口径', medianSpeed: '速度中位数', speed: '速度怎么算', firstToken: '首字时间', hitRate: '缓存命中率怎么算' } as const
 const active = ref<{ id: string; pinned: boolean }>()
 </script>
 
@@ -58,7 +58,11 @@ function togglePin() {
           @escape-key-down="close" @pointer-down-outside="!$event.defaultPrevented && close()">
           <strong class="mb-0.5 block">{{ title }}</strong>
           <div :id>
-            <template v-if="metric === 'median' || metric === 'p95'">
+            <template v-if="metric === 'pricing'">
+              <div>{{ t('已计价记录的已知 Token 数 ÷ 全部已知 Token 数。') }}</div>
+              <div>{{ t('表中占比按未定价记录的已知 Token 数计算。缺失的用量不参与计算，记录仍计入条数。') }}</div>
+            </template>
+            <template v-else-if="metric === 'median' || metric === 'p95'">
               <div>{{ t(metric === 'median' ? '一半的有效记录在这个时间内开始输出。' : '约 95% 的有效记录在这个时间内开始输出。少于 20 条时显示 —') }}</div>
               <div>{{ t('Codex 估算到首次思考或回复的等待时间。Antigravity 的首字时间包含隐藏思考。') }}</div>
             </template>

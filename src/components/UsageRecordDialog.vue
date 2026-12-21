@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { AppSnapshot, CostBreakdown, UsageRecord } from '@/types'
 import { isPreview } from '@/lib/app'
 import { previewCostBreakdown } from '@/lib/preview'
-import { basename, billingTierLabel, dateText, exactMoney, modelName, reportedTokenCount, serviceName, tokenCount } from '@/lib/usage'
+import { basename, billingTierLabel, dateText, exactMoney, modelName, reportedTokenCount, serviceName, tokenCount, unpricedReasons } from '@/lib/usage'
 import { Button } from '@/components/ui/button'
 import PricingDialog from './PricingDialog.vue'
 import AppDialogContent from './AppDialogContent.vue'
@@ -19,15 +19,6 @@ const detail = ref<CostBreakdown | null>(null)
 const pricingOpen = ref(false)
 const recordActions = useTemplateRef<HTMLElement>('recordActions')
 const pricingTarget = ref<{ service: string; model: string }>()
-const reasons = {
-  unknownModel: '日志未报告模型',
-  missingTokens: '日志缺少所需 Token 数',
-  unknownCacheDuration: '缓存写入时长未报告',
-  unsupportedTier: '计费档位不受支持',
-  missingRates: '缺少所需单价',
-  missingLongContextRates: '缺少长上下文单价',
-  missingMultiplier: '缺少档位倍率',
-} as const
 const editable = computed(() => ['missingRates', 'missingLongContextRates', 'missingMultiplier'].includes(detail.value?.unpricedReason ?? ''))
 function openPricing() {
   pricingTarget.value = { service: props.record.service, model: detail.value?.pricingModel ?? props.record.model }
@@ -63,7 +54,7 @@ onMounted(load)
       <template v-else-if="detail">
         <div class="table-scroll"><table class="cost-breakdown"><thead><tr><th>{{ t('用量') }}</th><th class="number">Tokens</th><th class="number">{{ t('单价 / 百万 Tokens') }}</th><th class="number">{{ t('费用') }}</th></tr></thead><tbody><tr v-for="component in components" :key="component.kind"><td>{{ labels[component.kind] }}</td><td class="number">{{ reportedTokenCount(record, component.kind) === null ? t('未报告') : component.tokens.toLocaleString(locale) }}</td><td class="number">{{ component.rate === null ? t('未知') : exactMoney(component.rate) }}</td><td class="number" :class="{ 'unpriced-text': component.amount === null }">{{ reportedTokenCount(record, component.kind) === null ? '—' : exactMoney(component.amount) }}</td></tr></tbody><tfoot><tr><th colspan="3">{{ t('合计') }}<span class="muted"> · {{ t('API 等价估算') }}</span></th><td class="number" :class="{ 'unpriced-text': detail.total === null }"><strong>{{ exactMoney(detail.total) }}</strong></td></tr></tfoot></table></div>
         <p v-if="detail.pricingModel" class="muted pricing-model">{{ t('计价模型 · {model}', { model: modelName(detail.pricingModel) }) }}</p>
-        <p v-if="detail.unpricedReason" class="unpriced-text">{{ t(reasons[detail.unpricedReason]) }}</p>
+        <p v-if="detail.unpricedReason" class="unpriced-text">{{ t(unpricedReasons[detail.unpricedReason]) }}</p>
       </template>
     </div>
     <div ref="recordActions" class="dialog-actions"><Button v-if="editable" variant="outline" @click="openPricing">{{ t('编辑模型定价…') }}</Button><Button @click="open = false">{{ t('完成') }}</Button></div>

@@ -3,7 +3,7 @@ use crate::{
     state::UsageDetails,
     usage_summary::{intervals, Summary, Total, TOTALS},
 };
-use quota_core::{usage_cost, usage_record, Decimal, UsageRecord};
+use quota_core::{usage_cost, usage_record, Decimal, UnpricedReason, UsageRecord};
 use rusqlite::{
     functions::{Aggregate, Context as SqlContext, FunctionFlags},
     params, params_from_iter,
@@ -81,6 +81,7 @@ enum Sort {
 struct Scope {
     kind: Group,
     key: String,
+    reason: Option<UnpricedReason>,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +143,7 @@ struct Context {
 #[serde(rename_all = "camelCase")]
 pub struct Page {
     total: Total,
+    unpriced_tokens: u64,
     models: BTreeSet<String>,
     group_count: usize,
     performance: Vec<ModelPerformance>,
@@ -221,7 +223,7 @@ impl Group {
 }
 
 impl Filter {
-    fn selection(&self, group: Group, scope: Option<&Scope>) -> (String, Vec<Value>) {
+    fn selection(&self, group: Group, scope: Option<&Scope>, ids: Option<String>) -> (String, Vec<Value>) {
         let mut args = vec![self.from.into(), self.to.into(), self.now.into()];
         let projects = group == Group::Project
             || !self.search.is_empty()
@@ -249,6 +251,10 @@ impl Filter {
         {
             sql.push_str(&format!(" AND r.service = ? AND {} = ?", kind.value()));
             args.extend([service.to_owned().into(), value.to_owned().into()]);
+        }
+        if let Some(ids) = ids {
+            sql.push_str(" AND r.id IN (SELECT value FROM json_each(?))");
+            args.push(ids.into());
         }
         if !self.search.is_empty() {
             if group == Group::Record {
@@ -312,7 +318,7 @@ impl Filter {
     }
 
     pub(super) fn export_query(&self) -> (String, Vec<Value>) {
-        let (mut sql, args) = self.selection(Group::Record, None);
+        let (mut sql, args) = self.selection(Group::Record, None, None);
         sql.push_str(&format!(
             " SELECT * FROM {} ORDER BY date, id",
             self.record_source()
@@ -480,6 +486,54 @@ fn performance(db: &Connection, sql: &str, args: &[Value]) -> SqlResult<Vec<Mode
         .collect())
 }
 
+fn visit_unpriced(
+    db: &Connection,
+    filter: &Filter,
+    scope: Option<&Scope>,
+    mut visit: impl FnMut(UnpricedReason, UsageRecord),
+) -> SqlResult<()> {
+    let (sql, args) = filter.selection(Group::Model, scope, None);
+    let prices = quota_core::usage_prices(db)?;
+    let mut query = db.prepare(&format!("{sql} SELECT * FROM selected WHERE cost IS NULL"))?;
+    for row in query.query_map(params_from_iter(args), usage_record)? {
+        let record = row?;
+        let detail = quota_core::price_record_breakdown(&record, &prices);
+        let reason = detail.unpriced_reason.ok_or(rusqlite::Error::InvalidQuery)?;
+        visit(reason, record);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct UnpricedModel {
+    reason: UnpricedReason,
+    service: String,
+    model: String,
+    tokens: Option<u64>,
+    count: usize,
+}
+
+#[tauri::command]
+pub async fn get_unpriced_models(app: AppHandle, filter: Filter) -> Result<Vec<UnpricedModel>, String> {
+    query_usage(&app, move |db, _| {
+        let mut groups = BTreeMap::new();
+        visit_unpriced(db, &filter, None, |reason, record| {
+            let key = (reason, record.service, record.model);
+            let (tokens, count) = groups.entry(key).or_insert((None, 0));
+            let t = record.tokens;
+            if t.input_reported != Some(false) || t.output_reported != Some(false)
+                || t.cached_reported != Some(false) || t.reported_cache_write().is_some()
+            {
+                *tokens.get_or_insert(0) += t.total();
+            }
+            *count += 1;
+        })?;
+        Ok(groups.into_iter().map(|((reason, service, model), (tokens, count))| {
+            UnpricedModel { reason, service, model, tokens, count }
+        }).collect())
+    }).await
+}
+
 fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
     let mut result = Page::default();
     let mut models = db.prepare(
@@ -490,7 +544,19 @@ fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
         .query_map(params![q.filter.now, q.filter.service], |r| r.get(0))?
         .collect::<SqlResult<_>>()?;
 
-    let (sql, mut args) = q.filter.selection(q.group, q.scope.as_ref());
+    // 先限定模型和时间，再按计价原因取 ID，让统计、排序和分页共用同一批记录。
+    let ids = if let Some(reason) = q.scope.as_ref().and_then(|s| s.reason) {
+        let mut ids = Vec::new();
+        visit_unpriced(db, &q.filter, q.scope.as_ref(), |actual, record| {
+            if actual == reason {
+                ids.push(record.id);
+            }
+        })?;
+        Some(serde_json::to_string(&ids).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?)
+    } else {
+        None
+    };
+    let (sql, mut args) = q.filter.selection(q.group, q.scope.as_ref(), ids);
     let key = q.group.key();
     let group_count = if matches!(q.group, Group::Record | Group::Performance) {
         "0".to_owned()
@@ -517,12 +583,14 @@ fn page(db: &Connection, data: &UsageDetails, q: PageQuery) -> SqlResult<Page> {
     }
     let totals = format!(
         "{sql} SELECT {TOTALS}, count(DISTINCT r.service || ':' || r.session) AS sessions,
+                coalesce(sum(r.input + r.output + r.cached + r.cache_write) FILTER (WHERE r.cost IS NULL), 0) AS unpriced_tokens,
                 {group_count} AS group_count{counts} FROM {source} r"
     );
     result.total = db.query_row(&totals, params_from_iter(&args), |row| {
         let mut total = Total::read(row)?;
         total.sessions = row.get("sessions")?;
         result.group_count = row.get("group_count")?;
+        result.unpriced_tokens = row.get("unpriced_tokens")?;
         if !counts.is_empty() {
             result.counts = Some(AnomalyCounts::read(row)?);
         }
