@@ -17,6 +17,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/componen
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
 const props = defineProps<{ title: string; filter: UsageFilter; groupKey: string; kind: string; records: UsageRecord[]; state: AppSnapshot; sessionScope?: UsageRecord[] }>()
+const open = ref(true)
 const emit = defineEmits<{ close: [] }>()
 const order = ref<RecordOrder>()
 const paged = computed(() => isDesktop && !props.sessionScope)
@@ -106,8 +107,8 @@ const tiers = computed(() => {
 })
 </script>
 <template>
-  <Dialog :open="true" @update:open="value => { if (!value) emit('close') }">
-    <AppDialogContent class="detail-dialog" :class="{ 'session-dialog': sessionScope }">
+  <Dialog v-model:open="open">
+    <AppDialogContent class="detail-dialog" @close-auto-focus="emit('close')" :class="{ 'session-dialog': sessionScope }">
       <DialogHeader :class="{ 'session-header': sessionScope }">
         <div class="detail-title">
           <DialogTitle :title="title">{{ title }}</DialogTitle>
@@ -148,7 +149,7 @@ const tiers = computed(() => {
         </div>
         <UsageRecordTable :records="visibleRecords" :state="tableState" :remote-total="paged ? total.count : undefined" @order="order = $event" :reset-key="activeThread?.id" />
       </div>
-      <div class="dialog-actions"><Button @click="emit('close')">{{ t('完成') }}</Button></div>
+      <div class="dialog-actions"><Button @click="open = false">{{ t('完成') }}</Button></div>
     </AppDialogContent>
   </Dialog>
 </template>

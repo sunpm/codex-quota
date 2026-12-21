@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from '@/lib/i18n'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useWindowFocus } from '@vueuse/core'
-import { execute, manualUpdateCheck, notificationGuideOpen, openExternal, snapshot, updateResult as result } from '@/lib/app'
+import { execute, manualUpdateCheck, notificationGuideOpen, openExternal, snapshot, updateResult } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import ReleaseNotes from './ReleaseNotes.vue'
 
+const result = computed<typeof updateResult.value>(previous => updateResult.value ?? previous ?? null)
 const windowFocused = useWindowFocus()
 let dismissedVersion: string | null = null
 watch(() => snapshot.value.update, update => {
@@ -15,16 +16,16 @@ watch(() => snapshot.value.update, update => {
   const manual = manualUpdateCheck.value
   manualUpdateCheck.value = false
   if (update.status === 'available' && (manual || update.version !== dismissedVersion)) {
-    result.value = { ...update }
+    updateResult.value = { ...update }
   }
 }, { immediate: true })
 function dismiss() {
-  if (result.value) dismissedVersion = result.value.version
-  result.value = null
+  if (updateResult.value) dismissedVersion = updateResult.value.version
+  updateResult.value = null
 }
 </script>
 <template>
-  <Dialog :open="result !== null && windowFocused && snapshot.installedReleaseNotes === null && !notificationGuideOpen" @update:open="value => { if (!value) dismiss() }">
+  <Dialog :open="updateResult !== null && windowFocused && snapshot.installedReleaseNotes === null && !notificationGuideOpen" @update:open="value => { if (!value) dismiss() }">
     <AppDialogContent class="update-result-dialog" @pointer-down-outside.prevent>
       <DialogHeader>
         <DialogTitle>{{ t('发现新版本 {version}', { version: result?.version ?? '' }) }}</DialogTitle>

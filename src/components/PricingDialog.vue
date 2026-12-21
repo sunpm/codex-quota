@@ -36,8 +36,8 @@ const fields = computed(() => [
 const modelUsage = shallowRef<Map<string, ModelUsage>>()
 if (isDesktop) {
   watch([() => props.open && !props.target && windowVisible.value, service, usageRevision], async ([open, selected], previous, onCleanup) => {
-    if (!open || selected !== previous[1]) modelUsage.value = undefined
     if (!open) return
+    if (!previous[0] || selected !== previous[1]) modelUsage.value = undefined
     let current = true
     onCleanup(() => { current = false })
     await invoke<Record<string, ModelUsage>>('get_usage_models', { service: selected }).then(
@@ -69,8 +69,8 @@ const filtered = computed(() => {
   )).sort((a, b) => Number(!!b.usage?.unpriced) - Number(!!a.usage?.unpriced) || Number(!!b.usage) - Number(!!a.usage) || a.price.model.localeCompare(b.price.model))
 })
 watch(() => props.open, open => {
-  search.value = ''; scope.value = 'all'; editing.value = null; error.value = null; updated.value = false; returnTarget.value = null
   if (!open) return
+  search.value = ''; scope.value = 'all'; editing.value = null; error.value = null; updated.value = false; returnTarget.value = null
   service.value = (props.target?.service ?? selectedService.value) === 'antigravity' ? 'antigravity' : 'codex'
   const target = props.target
   if (target) void edit(props.state.prices.find(price => price.service === target.service && price.model.toLowerCase() === target.model.toLowerCase()))

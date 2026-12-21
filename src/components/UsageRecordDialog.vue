@@ -13,6 +13,7 @@ import AppDialogContent from './AppDialogContent.vue'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 
 const props = defineProps<{ record: UsageRecord; state: AppSnapshot }>()
+const open = ref(true)
 const emit = defineEmits<{ close: []; restoreFocus: [] }>()
 const detail = ref<CostBreakdown | null>(null)
 const pricingOpen = ref(false)
@@ -48,7 +49,7 @@ onMounted(load)
 </script>
 
 <template>
-  <Dialog :open="true" @update:open="value => { if (!value) emit('close') }"><AppDialogContent class="cost-dialog" @close-auto-focus.prevent="emit('restoreFocus')"><DialogHeader><DialogTitle>{{ t('用量记录') }}</DialogTitle><DialogDescription>{{ dateText(record.date, true) }} · {{ serviceName(record.service) }} · {{ modelName(record.model) }}</DialogDescription></DialogHeader>
+  <Dialog v-model:open="open"><AppDialogContent class="cost-dialog" @close-auto-focus.prevent="emit('restoreFocus'); emit('close')"><DialogHeader><DialogTitle>{{ t('用量记录') }}</DialogTitle><DialogDescription>{{ dateText(record.date, true) }} · {{ serviceName(record.service) }} · {{ modelName(record.model) }}</DialogDescription></DialogHeader>
     <div class="record-cost-body">
       <dl class="record-identity">
         <div><dt>{{ t('对话') }}</dt><dd>{{ state.settings.privacyMode ? privateSession(record.service, record.session) : title }}</dd></div>
@@ -65,7 +66,7 @@ onMounted(load)
         <p v-if="detail.unpricedReason" class="unpriced-text">{{ t(reasons[detail.unpricedReason]) }}</p>
       </template>
     </div>
-    <div ref="recordActions" class="dialog-actions"><Button v-if="editable" variant="outline" @click="openPricing">{{ t('编辑模型定价…') }}</Button><Button @click="emit('close')">{{ t('完成') }}</Button></div>
+    <div ref="recordActions" class="dialog-actions"><Button v-if="editable" variant="outline" @click="openPricing">{{ t('编辑模型定价…') }}</Button><Button @click="open = false">{{ t('完成') }}</Button></div>
     <PricingDialog v-if="pricingTarget" v-model:open="pricingOpen" :state="state" :target="pricingTarget" @saved="load" @restore-focus="recordActions?.querySelector<HTMLButtonElement>(loading ? 'button:last-child' : 'button')?.focus()" />
   </AppDialogContent></Dialog>
 </template>
