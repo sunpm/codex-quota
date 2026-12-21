@@ -13,11 +13,12 @@ const props = withDefaults(defineProps<{
 const animate = inject<Ref<boolean>>('numberAnimations')
 const format = computed(() => numberOptions(props.kind, props.value ?? 0))
 const timing = { duration: 240, easing: 'ease-out' }
+const spinTiming = { duration: 400, easing: 'ease-out' }
 </script>
 
 <template>
   <span v-if="value === null">{{ empty }}</span>
   <NumberFlow v-else-if="animate" :value :format :locales="locale" :suffix
-    :transform-timing="timing" :opacity-timing="timing" />
+    :spin-timing="spinTiming" :transform-timing="timing" :opacity-timing="timing" />
   <span v-else>{{ value.toLocaleString(locale, format) }}{{ suffix }}</span>
 </template>
