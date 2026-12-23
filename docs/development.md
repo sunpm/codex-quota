@@ -77,7 +77,7 @@ macOS 与 Windows 共用 `node scripts/build.mjs`，安装包输出到 `dist/`�
 bash scripts/test.sh
 ```
 
-`scripts/test.sh` 包含 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`，无需在它之前重复执行；该入口执行编译检查，不代表已覆盖运行时行为。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 编译 Apple Silicon、Intel 和 Windows 目标。
+`scripts/test.sh` 包含 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`，无需在它之前重复执行；该入口执行编译检查，不代表已覆盖运行时行为。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 仅在 PR 和推送到 `main` 时运行。Apple Silicon 和 Intel 分别使用 `macos-15` 和 `macos-15-intel` 原生编译，Windows x64 使用 `windows-latest`。
 
 新增依赖后按既有流程运行 `node scripts/collect-licenses.mjs` 重新生成随包许可。
 
