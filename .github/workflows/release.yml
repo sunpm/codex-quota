@@ -17,7 +17,7 @@ jobs:
   release:
     permissions:
       contents: write
-    uses: sunpm/tauri-release-workflows/.github/workflows/tauri-release.yml@cd91470f8fa2375a20aae698eccadd15fcc37252
+    uses: sunpm/tauri-release-workflows/.github/workflows/tauri-release.yml@e15c32c602e395bbbb053ce46d60c7746d1aefb8
     with:
       publish: ${{ github.event_name == 'push' }}
       artifact-paths: |
