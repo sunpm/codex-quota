@@ -7,28 +7,43 @@ use std::time::Duration;
 use tauri::AppHandle;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+const SHOWN_VERSION: &str = "updates.lastShownReleaseNotesVersion";
+const PREVIEWED_VERSION: &str = "updates.previewedReleaseNotesVersion";
+
 pub fn installed_release_notes(app: &AppHandle, saved: &SavedState) -> Option<String> {
     let notes = include_str!(concat!(env!("OUT_DIR"), "/installed-release-notes.md")).trim();
     let version = app.package_info().version.to_string();
-    let shown = saved
-        .preferences
-        .get("updates.lastShownReleaseNotesVersion")
-        .and_then(serde_json::Value::as_str);
-    (!notes.is_empty() && shown != Some(version.as_str())).then(|| notes.to_string())
+    let shown = [SHOWN_VERSION, PREVIEWED_VERSION].iter().any(|key| {
+        saved
+            .preferences
+            .get(*key)
+            .is_some_and(|value| value == &version)
+    });
+    (!notes.is_empty() && !shown).then(|| notes.to_string())
 }
 
 #[tauri::command]
-pub fn mark_release_notes_shown(app: AppHandle) -> Result<AppSnapshot, String> {
+pub fn mark_release_notes_shown(app: AppHandle, preview: bool) -> Result<AppSnapshot, String> {
     let state = controller(&app);
     let snapshot = {
         let mut store = state.store.lock().unwrap();
-        if store.snapshot.installed_release_notes.is_some() {
-            let mut saved = store.saved.clone();
-            saved.preferences.insert(
-                "updates.lastShownReleaseNotesVersion".into(),
-                serde_json::json!(store.snapshot.version),
-            );
+        let mut saved = store.saved.clone();
+        if preview {
+            let Some(version) = &store.snapshot.update.version else {
+                return Ok(store.snapshot.clone());
+            };
+            saved
+                .preferences
+                .insert(PREVIEWED_VERSION.into(), version.clone().into());
+        }
+        // 预览下一版时也保留当前版的已读状态，选择「稍后」后重启仍然有效。
+        saved
+            .preferences
+            .insert(SHOWN_VERSION.into(), store.snapshot.version.clone().into());
+        if saved.preferences != store.saved.preferences {
             store.commit(saved)?;
+        }
+        if !preview {
             store.snapshot.installed_release_notes = None;
         }
         store.snapshot.clone()
@@ -101,8 +116,15 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
             let updater = builder.build().map_err(|_| "更新配置不可用。")?;
             match updater.check().await {
                 Ok(update) => {
-                    return Ok(update
-                        .map(|update| (update.version.clone(), update.body.clone(), Some(update))))
+                    return Ok(update.map(|update| {
+                        let published_at = update.date.map(|date| date.unix_timestamp());
+                        (
+                            update.version.clone(),
+                            published_at,
+                            update.body.clone(),
+                            Some(update),
+                        )
+                    }))
                 }
                 // The latest stable release can still be a Sparkle release without latest.json.
                 Err(tauri_plugin_updater::Error::ReleaseNotFound) => {}
@@ -113,6 +135,7 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
             #[derive(Deserialize)]
             struct Release {
                 tag_name: String,
+                published_at: Option<chrono::DateTime<chrono::Utc>>,
                 body: Option<String>,
                 prerelease: bool,
                 draft: bool,
@@ -142,7 +165,13 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
             let version = semver::Version::parse(release.tag_name.trim_start_matches('v'))
                 .map_err(|_| "发布版本格式不兼容。")?;
             if !release.draft && !release.prerelease && version > handle.package_info().version {
-                Ok(Some((version.to_string(), release.body, None)))
+                let published_at = release.published_at.map(|date| date.timestamp());
+                Ok(Some((
+                    version.to_string(),
+                    published_at,
+                    release.body,
+                    None,
+                )))
             } else {
                 Ok(None)
             }
@@ -154,9 +183,10 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
     {
         let mut store = state.store.lock().unwrap();
         match result {
-            Ok(Ok(Some((version, notes, update)))) => {
+            Ok(Ok(Some((version, published_at, notes, update)))) => {
                 store.snapshot.update.status = "available".into();
                 store.snapshot.update.version = Some(version);
+                store.snapshot.update.published_at = published_at;
                 store.snapshot.update.notes = notes;
                 store.snapshot.update.can_install = update.is_some();
                 state.updates.lock().unwrap().pending = update;
@@ -164,6 +194,7 @@ pub async fn check(app: &AppHandle) -> Result<AppSnapshot, String> {
             Ok(Ok(None)) => {
                 store.snapshot.update.status = "current".into();
                 store.snapshot.update.version = None;
+                store.snapshot.update.published_at = None;
                 store.snapshot.update.notes = None;
                 store.snapshot.update.can_install = false;
                 state.updates.lock().unwrap().pending = None;

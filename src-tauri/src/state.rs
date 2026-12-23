@@ -371,6 +371,7 @@ pub struct DisplayPrice {
 pub struct UpdateState {
     pub status: String,
     pub version: Option<String>,
+    pub published_at: Option<i64>,
     pub notes: Option<String>,
     pub error: Option<String>,
     pub progress: Option<f64>,
@@ -381,6 +382,7 @@ impl Default for UpdateState {
         Self {
             status: "idle".into(),
             version: None,
+            published_at: None,
             notes: None,
             error: None,
             progress: None,

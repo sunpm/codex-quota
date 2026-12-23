@@ -13,7 +13,7 @@ const dismissed = ref(false)
 async function dismiss() {
   if (saving.value) return
   saving.value = true
-  await execute('mark_release_notes_shown')
+  await execute('mark_release_notes_shown', { preview: false })
   dismissed.value = true
   saving.value = false
 }
@@ -21,15 +21,11 @@ async function dismiss() {
 
 <template>
   <Dialog :open="snapshot.installedReleaseNotes !== null && !dismissed" @update:open="value => { if (!value) dismiss() }">
-    <AppDialogContent class="installed-notes-dialog" :aria-describedby="undefined">
+    <AppDialogContent :aria-describedby="undefined">
       <DialogHeader><DialogTitle>{{ t('{version} 更新说明', { version: snapshot.version }) }}</DialogTitle></DialogHeader>
-      <div class="installed-notes-content"><ReleaseNotes v-if="notes" :notes="notes" /></div>
-      <div class="dialog-actions"><Button :disabled="saving" @click="dismiss">{{ t('完成') }}</Button></div>
+      <ReleaseNotes :notes="notes" :version="snapshot.version">
+        <Button :disabled="saving" @click="dismiss">{{ t('完成') }}</Button>
+      </ReleaseNotes>
     </AppDialogContent>
   </Dialog>
 </template>
-
-<style scoped>
-.installed-notes-dialog { width: min(640px, calc(100vw - 48px)); max-width: none; }
-.installed-notes-content { max-height: min(480px, calc(100vh - 220px)); overflow: auto; }
-</style>
