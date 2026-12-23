@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { releaseNotes } from './release-notes.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { help: { type: 'boolean' } } })
@@ -66,8 +67,7 @@ async function main() {
   manifest.version = version
   writeFileSync('package.json', JSON.stringify(manifest, null, 2) + '\n')
   writeFileSync('src-tauri/Cargo.toml', cargo.replace(cargoVersion, `version = "${version}"`))
-  // 版本使用二级标题，GitHub 生成内容的标题降一级，保留完整的变更说明。
-  const section = `## [${version}](https://github.com/${repository}/releases/tag/${tag})\n\n${notes.replace(/^(#{1,5}) /gm, '#$1 ')}\n\n`
+  const section = `## [${version}](https://github.com/${repository}/releases/tag/${tag})\n\n${releaseNotes(notes)}\n\n`
   writeFileSync('CHANGELOG.md', changelog.slice(0, firstVersion) + section + changelog.slice(firstVersion))
   run('cargo', ['tree', '--offline', '--depth', '0', '--manifest-path', 'src-tauri/Cargo.toml'])
   run('pnpm', ['build'])
