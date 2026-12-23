@@ -6,8 +6,8 @@ import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTri
 import { ChevronLeft, ChevronUp, Moon, Pin, PinOff, RefreshCw, Settings, Sun } from '@lucide/vue'
 import { actionError, connected, execute, isDesktop, isPreview, usageRevision, windowVisible } from '@/lib/app'
 import { previewTraySummary } from '@/lib/preview'
-import { locale, quotaErrorText, t } from '@/lib/i18n'
-import { availableResetCredits, compactCountdown, dateText, dayKey, nextCreditExpiry, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney } from '@/lib/usage'
+import { locale, quotaRefreshStatus, t } from '@/lib/i18n'
+import { availableResetCredits, compactCountdown, dateText, dayKey, nextCreditExpiry, quotaExpired, quotaLabel, shiftDay, shortTokens, startOfDay, summarize, summaryMoney, visibleBucket } from '@/lib/usage'
 import type { AppSnapshot, TraySummary, UsageService } from '@/types'
 import ActivityTooltip from './ActivityTooltip.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
@@ -172,7 +172,7 @@ const expiry = computed(() => nextCreditExpiry(availableResetCredits(props.state
 const agGroups = computed(() => props.state.antigravity.groups.map(group => ({
   name: props.state.settings.antigravitySource === 'ide' && group.name === 'IDE 本地快照' ? t('IDE 本地快照') : group.name,
   buckets: group.buckets.map(bucket => ({
-    ...bucket,
+    ...visibleBucket(bucket, props.now),
     shortWindow: bucket.window === '5h' ? '5h' : bucket.window === 'weekly' ? '7d' : '',
   })),
 })))
@@ -185,12 +185,12 @@ const agBuckets = computed(() => agGroups.value.flatMap(group =>
 ))
 
 const agQuotas = computed(() => {
-  const minima = new Map<string, { label: string; title: string; remaining: number; resetsAt: number | null }>()
+  const minima = new Map<string, { label: string; title: string; remaining: number | null; resetsAt: number | null }>()
   for (const bucket of agBuckets.value) {
-    if (bucket.disabled || bucket.remainingPercent === null) continue
+    if (bucket.disabled || (bucket.remainingPercent === null && !bucket.expired)) continue
     const label = bucket.shortWindow
     const current = minima.get(label)
-    if (!current || bucket.remainingPercent < current.remaining) {
+    if (!current || (bucket.remainingPercent !== null && (current.remaining === null || bucket.remainingPercent < current.remaining))) {
       minima.set(label, { label, title: bucket.groupName + ' · ' + bucket.name, remaining: bucket.remainingPercent, resetsAt: bucket.resetsAt })
     }
   }
@@ -203,14 +203,17 @@ const agSourceLabel = computed(() => ({
   cli: 'CLI',
 }[props.state.settings.antigravitySource]))
 
-const quotaRows = computed(() => service.value === 'codex' ? codexQuotas.value : agQuotas.value)
+const quotaRows = computed(() => service.value === 'codex'
+  ? codexQuotas.value.map(row => quotaExpired(row.resetsAt, props.now) ? { ...row, remaining: null } : row)
+  : agQuotas.value)
 const activeQuota = computed(() => quotaRows.value[0])
 const quotaHeading = computed(() => {
   if (service.value === 'antigravity') return t('最低剩余')
   return activeQuota.value?.label === '' ? t('个人支出限额') : t('剩余额度')
 })
 
-function quotaColor(remaining: number) {
+function quotaColor(remaining: number | null) {
+  if (remaining === null) return 'unknown'
   return remaining <= 0 ? 'exhausted' : remaining <= 20 ? 'warning' : 'normal'
 }
 
@@ -221,13 +224,11 @@ function resetText(resetsAt: number | null) {
 }
 
 const quotaBusy = computed(() => service.value === 'codex' ? props.state.quota.refreshing : props.state.antigravity.refreshing)
+const refreshStatus = computed(() => quotaRefreshStatus(service.value === 'codex' ? props.state.quota : props.state.antigravity, props.now))
 const activeError = computed(() => {
-  if (service.value === 'codex') {
-    if (!props.state.settings.monitoringEnabled) return t('Codex 监测已关闭，可在设置中开启。')
-    return props.state.quota.error ? quotaErrorText(props.state.quota.error, props.state.quota.retrySeconds) : null
-  }
-  if (!props.state.settings.antigravityEnabled) return t('Antigravity 监测已关闭，可在设置中开启。')
-  return props.state.antigravity.error ? quotaErrorText(props.state.antigravity.error, props.state.antigravity.retrySeconds) : null
+  if (service.value === 'codex' && !props.state.settings.monitoringEnabled) return t('Codex 监测已关闭，可在设置中开启。')
+  if (service.value === 'antigravity' && !props.state.settings.antigravityEnabled) return t('Antigravity 监测已关闭，可在设置中开启。')
+  return refreshStatus.value.message
 })
 
 const costBars = computed(() => {
@@ -335,7 +336,7 @@ const lastUpdatedText = computed(() => {
 async function refreshNow() {
   refreshPending.value = true
   await Promise.all([
-    execute(service.value === 'codex' ? 'refresh_codex' : 'refresh_antigravity'),
+    !refreshStatus.value.limited && execute(service.value === 'codex' ? 'refresh_codex' : 'refresh_antigravity'),
     execute('scan_usage', { rescan: false }),
   ])
   refreshPending.value = false
@@ -442,9 +443,11 @@ async function togglePin() {
             <div v-for="row in quotaRows" :key="row.title" class="popover-quota-row" :class="quotaColor(row.remaining)" :title="row.title">
               <span v-if="row.label || service === 'antigravity'" class="popover-window">{{ row.label || t('额度') }}</span>
               <div class="popover-meter" aria-hidden="true">
-                <span v-for="index in 5" :key="index"><i :style="{ width: Math.min(100, Math.max(0, row.remaining * 5 - (index - 1) * 100)) + '%' }" /></span>
+                <template v-if="row.remaining !== null">
+                  <span v-for="index in 5" :key="index"><i :style="{ width: Math.min(100, Math.max(0, row.remaining * 5 - (index - 1) * 100)) + '%' }" /></span>
+                </template>
               </div>
-              <strong><AnimatedNumber :value="Math.floor(row.remaining)" suffix="%" /></strong>
+              <strong><AnimatedNumber :value="row.remaining === null ? null : Math.floor(row.remaining)" suffix="%" /></strong>
               <span class="popover-reset-time" :title="row.resetsAt === null ? t('重置时间未知') : new Date(row.resetsAt * 1000).toLocaleString(locale)">{{ resetText(row.resetsAt) }}</span>
             </div>
           </div>
@@ -470,7 +473,7 @@ async function togglePin() {
           </div>
           <div v-if="accountLimit" class="popover-kv-row" :title="accountLimit.resetsAt === null ? t('重置时间未知') : dateText(accountLimit.resetsAt, true)">
             <span class="glass-sub">{{ t('个人支出限额') }}</span>
-            <strong>{{ t('剩余 {percent}%', { percent: Math.floor(accountLimit.remainingPercent) }) }}</strong>
+            <strong>{{ quotaExpired(accountLimit.resetsAt, now) ? '—' : t('剩余 {percent}%', { percent: Math.floor(accountLimit.remainingPercent) }) }}</strong>
           </div>
           <div v-if="state.quota.resetCredits" class="popover-reset-meta">
             <div class="popover-kv-row">
@@ -494,7 +497,7 @@ async function togglePin() {
               v-for="group in agGroups"
               :key="group.name"
               class="popover-kv-row popover-ag-row"
-              :title="group.buckets.map(b => `${b.name}: ${b.disabled ? t('未启用') : b.remainingPercent === null ? t('未知') : `${Math.floor(b.remainingPercent)}%`}`).join('\n')"
+              :title="group.buckets.map(b => `${b.name}: ${b.remainingPercent === null ? b.empty : `${Math.floor(b.remainingPercent)}%`}`).join('\n')"
             >
               <span class="popover-ag-name">{{ group.name }}</span>
               <span class="popover-ag-values">
@@ -502,10 +505,10 @@ async function togglePin() {
                   v-for="bucket in group.buckets"
                   :key="bucket.id"
                   class="popover-ag-chip tabular-nums"
-                  :class="bucket.disabled || bucket.remainingPercent === null ? 'unknown' : quotaColor(bucket.remainingPercent)"
+                  :class="quotaColor(bucket.remainingPercent)"
                 >
                   <span v-if="bucket.shortWindow" class="popover-ag-win">{{ bucket.shortWindow }}</span>
-                  {{ bucket.disabled ? t('未启用') : bucket.remainingPercent === null ? t('未知') : `${Math.floor(bucket.remainingPercent)}%` }}
+                  {{ bucket.remainingPercent === null ? bucket.empty : `${Math.floor(bucket.remainingPercent)}%` }}
                 </span>
               </span>
             </div>
@@ -593,8 +596,8 @@ async function togglePin() {
             type="button"
             class="popover-circle-btn"
             :disabled="refreshing"
-            :aria-label="t('刷新')"
-            :title="t('刷新')"
+            :aria-label="refreshStatus.limited ? t('刷新本机用量') : t('刷新')"
+            :title="refreshStatus.limited ? t('刷新本机用量') : t('刷新')"
             @click="refreshNow"
           >
             <RefreshCw :size="13" :class="{ spinning: refreshing }" />
@@ -614,7 +617,7 @@ async function togglePin() {
 
     <button v-if="isPreview" type="button" class="popover-preview-trigger" @click="previewHidden = !previewHidden">
       <span class="popover-trigger-dot" :class="activeQuota ? quotaColor(activeQuota.remaining) : 'unknown'" />
-      <span class="tabular-nums">{{ activeQuota ? `${activeQuota.title} ${Math.floor(activeQuota.remaining)}% · ${resetText(activeQuota.resetsAt)}` : 'Codex Quota' }}</span>
+      <span class="tabular-nums">{{ activeQuota ? `${activeQuota.title} ${activeQuota.remaining === null ? '—' : Math.floor(activeQuota.remaining) + '%'} · ${resetText(activeQuota.resetsAt)}` : 'Codex Quota' }}</span>
     </button>
   </div>
 </template>

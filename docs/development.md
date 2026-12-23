@@ -37,7 +37,9 @@ pnpm dev
 
 `?preview&antigravity=weekly-only` 提供两个模型组各一项周额度的离线场景，用于检查普通身份的额度排列；默认预览保留多额度与单额度组混合的场景。
 
-默认 Codex 预览包含跨越正常、预警和耗尽状态的历史曲线、重置后的采样断线，以及三张到期时间不同的重置卡，可检查分段颜色和各卡独立倒计时。
+默认 Codex 预览包含跨越正常、预警和耗尽状态的历史曲线、重置后的采样断线，以及三张到期时间不同的重置卡，可检查分段颜色和各卡独立倒计时。切换到「7 天」核对每日消耗，示例包含跨零点的增量、同日多次重置、确认无消耗和缺少采样的日期。
+
+在 `?preview&page=quota` 后追加 `&quota=reset` 查看已到重置时间的 5 小时窗口，点击刷新可模拟读到下一轮额度。`&quota=limited` 让该窗口在 6 秒后到期，18 秒后解除刷新限制。`&quota=stale` 仅模拟普通网络错误，可立即重试。使用 `&antigravity=reset` 检查最低余量排除到期模型，`&antigravity=limited` 检查 CLI 首次读取受限时的提示与设置按钮。
 
 在 `?preview&page=quota` 后追加 `&cards=none`、`single`、`simultaneous`、`later`、`expired` 或 `partial`，分别查看零张、单张、同刻到期、超过一天、已到期和部分未知的示例。悬浮面板支持相同参数。
 
@@ -56,6 +58,8 @@ CODEX_QUOTA_PREVIEW=1 CODEX_QUOTA_DATA_DIR="$PWD/work/native-preview" pnpm tauri
 ```
 
 `CODEX_QUOTA_PREVIEW` 停止监测和日志扫描，`CODEX_QUOTA_DATA_DIR` 隔离设置与历史并跳过旧偏好导入，两者配合避免读取真实账号或历史。验收结束后退出应用并删除本次临时目录；正常启动不设置这两个变量。
+
+将上述命令中的 `CODEX_QUOTA_PREVIEW=1` 换为 `CODEX_QUOTA_PREVIEW=reset`，可在独立预览中观察 Codex 5 小时窗口在启动 30 秒后隐藏余量，周额度仍显示 62%，60 秒后解除刷新限制。此场景仅模拟界面时间变化，未发起真实额度请求。
 
 同时设置这两个变量时，新的空目录默认启用两项匿名额度样例。Codex 显示 85% 和 62%，Antigravity CLI 的 5 小时最低值来自 Claude / GPT（75%），周最低值来自 Argon（68%）。在设置中将来源切换到 IDE 可查看无窗口类型的 78%，切换到桌面 App 可查看仅周额度的 100%。再次启动沿用隔离目录内的偏好。正式版正在运行时，可在上述命令末尾加 `--config '{"identifier":"local.codexquota.traypreview"}'`，为预览使用独立应用标识。
 

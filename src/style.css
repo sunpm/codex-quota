@@ -272,6 +272,8 @@ th svg { display: inline; vertical-align: middle; }
 .quota-window h3 { font-size: 14px; font-weight: 600; }
 .quota-window.warning { --quota-color: var(--quota-warning); }
 .quota-window.exhausted { --quota-color: var(--quota-exhausted); }
+.quota-window.expired { --quota-color: var(--muted); }
+.quota-window.expired .quota-track { visibility: hidden; }
 .quota-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; }
 .quota-label-row strong { display: flex; align-items: baseline; gap: 6px; color: var(--quota-color); font-size: 30px; line-height: 1.2; letter-spacing: -.4px; }
 .quota-label-row strong small { font-size: 12px; font-weight: 400; letter-spacing: 0; }
@@ -298,6 +300,13 @@ th svg { display: inline; vertical-align: middle; }
 .quota-chart { min-width: 0; }
 .quota-chart-heading { display: flex; align-items: center; min-height: 26px; gap: 4px 8px; flex-wrap: wrap; }
 .quota-chart-heading > :first-child { margin-right: auto; color: var(--foreground); font-weight: 550; }
+.quota-daily { margin-top: 12px; border-top: 1px solid var(--border); }
+.quota-daily :is(th, td) { padding: 7px 5px; }
+.quota-daily th:first-child { left: 0; top: auto; color: var(--foreground); padding-left: 0; }
+.quota-daily thead th:first-child, .quota-daily tr > :last-child { font-weight: 600; }
+.quota-daily tr > :last-child { padding-right: 0; }
+.quota-daily tbody tr:nth-child(even) { background: transparent; }
+.quota-daily tbody tr:last-child > * { padding-bottom: 0; border-bottom: 0; }
 .quota-account { color: var(--muted); font-size: 12px; }
 .quota-windows-grid + .quota-account { border-top: 1px solid var(--border); margin-top: 15px; padding-top: 12px; }
 .quota-account strong { color: var(--foreground); font-size: 13px; }

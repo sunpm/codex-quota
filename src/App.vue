@@ -129,10 +129,14 @@ let clock: ReturnType<typeof setTimeout> | undefined
 function nextTickDelay(current: number) {
   const tomorrow = shiftDay(startOfDay(new Date(current * 1000)), 1).getTime() - current * 1000
   let delay = Math.max(1000, tomorrow)
+  for (const retry of [snapshot.value.quota.retry, snapshot.value.antigravity.retry]) {
+    if (retry && retry.at > current) delay = Math.min(delay, Math.ceil((retry.at - current) * 1000))
+  }
   if (isPopover || liveUsageRange.value) delay = Math.min(delay, 60_000 - current * 1000 % 60_000)
   if (isPopover || page.value === 'quota') {
     const deadlines = [
       ...snapshot.value.quota.windows.map(window => window.resetsAt),
+      snapshot.value.quota.individualLimit?.resetsAt,
       ...availableResetCredits(snapshot.value.quota.resetCredits).map(credit => credit.expiresAt),
       ...snapshot.value.antigravity.groups.flatMap(group => group.buckets.map(bucket => bucket.resetsAt)),
     ]
@@ -282,7 +286,7 @@ onBeforeUnmount(() => { clearTimeout(clock); unlisten?.(); menuListeners.forEach
           <button class="text-link" @click="settingsSection = 'monitoring'; navigate('settings')">{{ t('监测与通知') }}</button>
         </div>
         <QuotaPanel v-else-if="page === 'quota' && windowVisible" :selected-service="pageService" v-model:period="quotaPeriod" :state="viewState" :now @navigate="navigate" @vue:mounted="restoreScroll" />
-        <SettingsPanel v-else-if="page === 'settings'" :section="settingsSection" :state="viewState" />
+        <SettingsPanel v-else-if="page === 'settings'" :section="settingsSection" :state="viewState" :now />
       </div>
     </main>
     <UpdateResultDialog />

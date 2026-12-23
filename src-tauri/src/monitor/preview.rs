@@ -48,6 +48,12 @@ pub(super) fn populate(store: &mut Store) {
         ..Default::default()
     };
 
+    if std::env::var("CODEX_QUOTA_PREVIEW").as_deref() == Ok("reset") {
+        store.snapshot.quota.windows[0].resets_at = Some(time + 30.0);
+        store.snapshot.quota.error = Some("服务请求过于频繁。".into());
+        store.snapshot.quota.retry = Some(crate::state::QuotaRetry { at: time + 60.0, limited: true });
+    }
+
     let bucket =
         |name: &str, window: Option<&str>, percent, delay: Option<f64>| AntigravityBucket {
             id: format!("{name}-{}", window.unwrap_or("model")),

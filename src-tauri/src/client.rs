@@ -285,7 +285,7 @@ impl CodexClient {
                 let limited = error.code == 429 || status == Some(429);
                 return Err(ClientError {
                     message: if limited {
-                        "服务请求过于频繁，等待限流冷却。".into()
+                        "服务请求过于频繁。".into()
                     } else {
                         crate::i18n::QuotaError::with_argument(
                             "Codex 额度请求失败（{code}），请确认登录和网络状态。", "{code}",

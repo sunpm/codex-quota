@@ -276,6 +276,25 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, Serialize)]
+pub struct QuotaRetry {
+    pub at: f64,
+    pub limited: bool,
+}
+
+impl QuotaRetry {
+    pub fn from_schedule(schedule: &RefreshSchedule) -> Option<Self> {
+        let time = now();
+        if schedule.rate_limited_until > time {
+            Some(Self { at: schedule.rate_limited_until, limited: true })
+        } else if schedule.failures > 0 && schedule.next_attempt > time {
+            Some(Self { at: schedule.next_attempt, limited: false })
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaSnapshot {
@@ -286,7 +305,7 @@ pub struct QuotaSnapshot {
     pub reset_credits: Option<RateLimitResetCredits>,
     pub history: BTreeMap<String, QuotaSeries>,
     pub error: Option<crate::i18n::QuotaError>,
-    pub retry_seconds: Option<u64>,
+    pub retry: Option<QuotaRetry>,
     pub last_success: Option<f64>,
     pub refreshing: bool,
 }
@@ -306,7 +325,7 @@ pub struct AnnouncementSnapshot {
 pub struct AntigravitySnapshot {
     pub groups: Vec<quota_core::AntigravityGroup>,
     pub error: Option<crate::i18n::QuotaError>,
-    pub retry_seconds: Option<u64>,
+    pub retry: Option<QuotaRetry>,
     pub last_success: Option<f64>,
     pub refreshing: bool,
     pub requires_action: bool,

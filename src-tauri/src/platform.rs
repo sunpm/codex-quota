@@ -1,6 +1,6 @@
 use crate::{
     monitor::{self, controller},
-    state::{AntigravitySource, AppSnapshot, UpdateState},
+    state::{AntigravitySource, AppSnapshot, QuotaRetry, UpdateState},
 };
 use quota_core::{localized_format, CodexCredits, Language};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
@@ -130,8 +130,17 @@ pub fn closed_window_policy(snapshot: &AppSnapshot) -> tauri::ActivationPolicy {
 pub fn update_tray(app: &AppHandle, snapshot: &AppSnapshot) {
     let language = snapshot.language();
     let (codex_visible, antigravity_visible) = visible_services(snapshot);
-    let codex = codex_visible.then(|| codex_tray_content(snapshot, language));
-    let antigravity = antigravity_visible.then(|| antigravity_tray_content(snapshot, language));
+    let time = crate::state::now();
+    let codex = codex_visible.then(|| codex_tray_content(snapshot, language, time));
+    let antigravity = antigravity_visible.then(|| antigravity_tray_content(snapshot, language, time));
+    // 关窗或限流时也要在到期的那一刻重算菜单栏数字、进度图标和刷新入口。
+    let next_change = codex.iter().chain(&antigravity).flat_map(|section| {
+        section.items.iter().filter_map(|item| match item {
+            TrayMenuItemSpec::Quota { resets_at, .. } => *resets_at,
+            _ => None,
+        }).chain(section.retry.map(|retry| retry.at))
+    }).filter(|at| *at > time).min_by(f64::total_cmp);
+    *app.state::<TrayCountdowns>().next_change.lock().unwrap() = next_change;
     // 系统主题切换不一定触发窗口主题事件，随每次托盘更新复查任务栏颜色。
     #[cfg(windows)]
     taskbar_theme::sync(app);
@@ -168,6 +177,7 @@ enum TrayMenuItemSpec {
 
 struct TrayContent {
     service: &'static str,
+    retry: Option<QuotaRetry>,
     title: String,
     #[cfg(target_os = "macos")]
     row: TrayRow,
@@ -189,7 +199,10 @@ enum TrayValues {
 }
 
 #[derive(Default)]
-struct TrayCountdowns(Mutex<HashMap<&'static str, Vec<TrayCountdown>>>);
+struct TrayCountdowns {
+    items: Mutex<HashMap<&'static str, Vec<TrayCountdown>>>,
+    next_change: Mutex<Option<f64>>,
+}
 
 struct TrayCountdown {
     language: Language,
@@ -422,8 +435,17 @@ fn plan_label(plan: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent {
+fn percent_text(value: Option<f64>) -> String {
+    value.map_or_else(|| "—".into(), |v| format!("{}%", v.floor() as u64))
+}
+
+fn codex_tray_content(snapshot: &AppSnapshot, language: Language, time: f64) -> TrayContent {
     let quota = &snapshot.quota;
+    let retry = quota.retry.filter(|r| r.at > time);
+    let stale = quota.error.is_some() || retry.is_some_and(|r| r.limited);
+    let remaining = |window: &quota_core::QuotaWindow| {
+        window.resets_at.is_none_or(|at| at > time).then(|| window.remaining())
+    };
     let mut windows: Vec<_> = quota.windows.iter().collect();
     windows.sort_by_key(|window| (window.bucket != "codex", window.duration_minutes.unwrap_or(i64::MAX)));
     let has_codex = windows.first().is_some_and(|window| window.bucket == "codex");
@@ -433,7 +455,7 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
     let readings = [300, 10080].map(|minutes| {
         windows.iter()
             .find(|window| (!has_codex || window.bucket == "codex") && window.duration_minutes == Some(minutes))
-            .map(|window| format!("{}%", window.remaining().floor() as u64))
+            .map(|window| percent_text(remaining(window)))
     });
     #[cfg(target_os = "macos")]
     let values = match readings {
@@ -447,24 +469,26 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
         } else {
             format!("{} · {}", window.name, window.display_label(language))
         };
-        let remaining = window.remaining().floor() as u64;
+        let percent = remaining(window);
+        let value = percent_text(percent);
         items.push(TrayMenuItemSpec::Quota {
-            label: localized_format!(language, "{name} · 剩余 {remaining}%", "{name} · {remaining}% remaining"),
-            remaining_percent: Some(window.remaining()),
+            label: localized_format!(language, "{name} · 剩余 {value}", "{name} · {value} remaining"),
+            remaining_percent: percent,
             resets_at: window.resets_at,
         });
         if !has_codex || window.bucket == "codex" {
             let reset = reset_time(language, window.resets_at);
-            tooltip_lines.push(localized_format!(language, "{name}：剩余 {remaining}%{reset}", "{name}: {remaining}% remaining{reset}"));
+            tooltip_lines.push(localized_format!(language, "{name}：剩余 {value}{reset}", "{name}: {value} remaining{reset}"));
         }
     }
 
     if let Some(limit) = &quota.individual_limit {
-        let remaining = limit.remaining_percent;
-        let label = localized_format!(language, "个人支出限额 · 剩余 {remaining}%", "Individual spending limit · {remaining}% remaining");
         let resets_at = limit.resets_at.map(|time| time as f64);
+        let remaining = resets_at.is_none_or(|at| at > time).then_some(limit.remaining_percent);
+        let value = percent_text(remaining);
+        let label = localized_format!(language, "个人支出限额 · 剩余 {value}", "Individual spending limit · {value} remaining");
         tooltip_lines.push(format!("{label}{}", reset_time(language, resets_at)));
-        items.push(TrayMenuItemSpec::Quota { label, remaining_percent: Some(remaining), resets_at });
+        items.push(TrayMenuItemSpec::Quota { label, remaining_percent: remaining, resets_at });
     }
     if let Some(credits) = &quota.credits {
         let balance = match credits {
@@ -489,12 +513,11 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
         }
     }
 
-    if let Some(error) = &quota.error {
-        let message = error.tray_text(language, quota.retry_seconds);
+    if let Some(message) = crate::i18n::quota_error_text(quota.error.as_ref(), retry, language) {
         items.push(TrayMenuItemSpec::Info(format!("⚠️ {message}")));
         tooltip_lines.push(message);
     }
-    if let Some(note) = quota_timestamp(language, quota.last_success, quota.error.is_some(), false) {
+    if let Some(note) = quota_timestamp(language, quota.last_success, stale, false) {
         tooltip_lines.push(note.clone());
         items.push(TrayMenuItemSpec::Info(note));
     }
@@ -506,12 +529,13 @@ fn codex_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent
 
     TrayContent {
         service: CODEX_TRAY,
+        retry,
         title: match &quota.plan_type {
             Some(plan) => format!("Codex · {}", plan_label(plan)),
             None => language.text("Codex 额度", "Codex quota").into(),
         },
         #[cfg(target_os = "macos")]
-        row: TrayRow { service: CODEX_TRAY, values, stale: quota.error.is_some() },
+        row: TrayRow { service: CODEX_TRAY, values, stale },
         tooltip: tooltip_lines.join("\n"),
         items,
     }
@@ -535,13 +559,14 @@ fn antigravity_name(group: &str, name: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn antigravity_summary(snapshot: &AppSnapshot, language: Language, tooltip: &mut Vec<String>) -> TrayValues {
+fn antigravity_summary(snapshot: &AppSnapshot, language: Language, tooltip: &mut Vec<String>, time: f64) -> TrayValues {
     let buckets = snapshot.antigravity.groups.iter()
         .flat_map(|group| group.buckets.iter().map(move |bucket| (group, bucket)))
         .filter(|(_, bucket)| !bucket.disabled);
     let has_window_type = buckets.clone().any(|(_, bucket)| matches!(bucket.window.as_deref(), Some("5h" | "weekly")));
     let mut minimum = |window: Option<&str>, label: &str| {
         let selected = buckets.clone()
+            .filter(|(_, bucket)| bucket.resets_at.is_none_or(|at| at > time))
             .filter(|(_, bucket)| window.is_none() || bucket.window.as_deref() == window)
             .filter_map(|(group, bucket)| Some((group, bucket, bucket.remaining_percent?)))
             .min_by(|a, b| a.2.total_cmp(&b.2));
@@ -568,18 +593,21 @@ fn antigravity_summary(snapshot: &AppSnapshot, language: Language, tooltip: &mut
     ])
 }
 
-fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayContent {
+fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language, time: f64) -> TrayContent {
     let quota = &snapshot.antigravity;
+    let retry = quota.retry.filter(|r| r.at > time);
+    let stale = quota.error.is_some() || retry.is_some_and(|r| r.limited);
     let mut items = Vec::new();
     let mut tooltip_lines = Vec::new();
     #[cfg(target_os = "macos")]
-    let values = antigravity_summary(snapshot, language, &mut tooltip_lines);
+    let values = antigravity_summary(snapshot, language, &mut tooltip_lines, time);
     #[cfg(not(target_os = "macos"))]
     {
         let mut buckets = quota.groups.iter().flat_map(|group| &group.buckets).filter(|bucket| !bucket.disabled);
-        let minimum = buckets.clone().filter_map(|bucket| bucket.remaining_percent).reduce(f64::min);
-        let value = minimum.map(|value| format!("{}%", value.floor() as u64)).unwrap_or_else(|| "--".into());
-        let status = if quota.error.is_some() { " !" } else if quota.refreshing { " …" } else if buckets.any(|bucket| bucket.remaining_percent.is_none()) { " ?" } else { "" };
+        let minimum = buckets.clone().filter(|b| b.resets_at.is_none_or(|at| at > time))
+            .filter_map(|bucket| bucket.remaining_percent).reduce(f64::min);
+        let value = percent_text(minimum);
+        let status = if stale { " !" } else if quota.refreshing { " …" } else if buckets.any(|bucket| bucket.remaining_percent.is_none()) { " ?" } else { "" };
         tooltip_lines.push(localized_format!(language, "最低已知剩余 {value}{status}", "Lowest known remaining quota: {value}{status}"));
     }
 
@@ -594,12 +622,16 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
                 _ => language.text("额度", "Quota"),
             };
             let display_name = antigravity_name(group_name, &bucket.name);
+            let expired = bucket.resets_at.is_some_and(|at| at <= time);
+            let remaining_percent = bucket.remaining_percent.filter(|_| !expired);
             #[cfg(not(target_os = "macos"))]
             {
                 let detail = format!("{group_name} · {window} · {} [{}]", bucket.name, bucket.id);
                 tooltip_lines.push(if bucket.disabled {
                     localized_format!(language, "{detail}：未启用", "{detail}: disabled")
-                } else if let Some(percent) = bucket.remaining_percent {
+                } else if expired {
+                    localized_format!(language, "{detail}：等待实际重置", "{detail}: awaiting reset")
+                } else if let Some(percent) = remaining_percent {
                     let remaining = percent.floor() as u64;
                     let reset = reset_time(language, bucket.resets_at);
                     localized_format!(language, "{detail}：剩余 {remaining}%{reset}", "{detail}: {remaining}% remaining{reset}")
@@ -611,20 +643,20 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
                 items.push(TrayMenuItemSpec::ActionNote(localized_format!(language, "{display_name} · {window} · 未启用", "{display_name} · {window} · Disabled")));
                 continue;
             }
-            let label = match bucket.remaining_percent {
+            let label = match remaining_percent {
                 Some(percent) => localized_format!(language, "{display_name} · {window} · 剩余 {}%", "{display_name} · {window} · {}% remaining", percent.floor() as u64),
+                None if expired => localized_format!(language, "{display_name} · {window} · 剩余 —", "{display_name} · {window} · — remaining"),
                 None => localized_format!(language, "{display_name} · {window} · 剩余未知", "{display_name} · {window} · Remaining quota unknown"),
             };
             items.push(TrayMenuItemSpec::Quota {
                 label,
-                remaining_percent: bucket.remaining_percent,
+                remaining_percent,
                 resets_at: bucket.resets_at,
             });
         }
     }
 
-    if let Some(error) = &quota.error {
-        let message = error.tray_text(language, quota.retry_seconds);
+    if let Some(message) = crate::i18n::quota_error_text(quota.error.as_ref(), retry, language) {
         let message = if !quota.groups.is_empty() && quota.last_success.is_none() {
             localized_format!(language, "上次额度数据已过期：{message}", "Quota data is stale: {message}")
         } else {
@@ -635,7 +667,7 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
     }
 
     let source = snapshot.settings.antigravity_source;
-    if let Some(note) = quota_timestamp(language, quota.last_success, quota.error.is_some(), source == AntigravitySource::Ide) {
+    if let Some(note) = quota_timestamp(language, quota.last_success, stale, source == AntigravitySource::Ide) {
         tooltip_lines.push(note.clone());
         items.push(TrayMenuItemSpec::Info(note));
     }
@@ -647,9 +679,10 @@ fn antigravity_tray_content(snapshot: &AppSnapshot, language: Language) -> TrayC
     };
     TrayContent {
         service: ANTIGRAVITY_TRAY,
+        retry,
         title: format!("Antigravity · {source_label}"),
         #[cfg(target_os = "macos")]
-        row: TrayRow { service: ANTIGRAVITY_TRAY, values, stale: quota.error.is_some() },
+        row: TrayRow { service: ANTIGRAVITY_TRAY, values, stale },
         tooltip: tooltip_lines.join("\n"),
         items,
     }
@@ -674,7 +707,7 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
     let visible = !sections.is_empty() || (cfg!(target_os = "macos") && !snapshot.settings.tray_today_metrics.is_empty());
     let _ = tray.set_visible(visible);
     if !visible {
-        app.state::<TrayCountdowns>().0.lock().unwrap().remove(id);
+        app.state::<TrayCountdowns>().items.lock().unwrap().remove(id);
         return;
     }
 
@@ -688,9 +721,10 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
             for spec in &content.items {
                 match spec {
                     TrayMenuItemSpec::Quota { label, remaining_percent, resets_at } => {
-                        let icon = create_progress_capsule_icon(*remaining_percent);
-                        let text = deadline_text(language, label, *resets_at, false, crate::state::now());
-                        let item = IconMenuItem::with_id(app, &open_id, &text, true, Some(icon), None::<&str>)?;
+                        let time = crate::state::now();
+                        let icon = resets_at.is_none_or(|at| at > time).then(|| create_progress_capsule_icon(*remaining_percent));
+                        let text = deadline_text(language, label, *resets_at, false, time);
+                        let item = IconMenuItem::with_id(app, &open_id, &text, true, icon, None::<&str>)?;
                         menu.append(&item)?;
                         countdowns.push(TrayCountdown { language, item, label: label.clone(), timestamp: *resets_at, expires: false, text });
                     }
@@ -714,7 +748,8 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
         }
         if !sections.is_empty() {
             let target = if sections.len() == 1 { sections[0].service } else { "all" };
-            menu.append(&MenuItem::with_id(app, format!("refresh:quota:{target}"), language.text("刷新额度", "Refresh Quota"), true, None::<&str>)?)?;
+            let enabled = sections.iter().any(|section| !section.retry.is_some_and(|r| r.limited));
+            menu.append(&MenuItem::with_id(app, format!("refresh:quota:{target}"), language.text("刷新额度", "Refresh Quota"), enabled, None::<&str>)?)?;
         }
         menu.append(&MenuItem::with_id(app, "open", language.text("打开面板", "Open Dashboard"), true, Some("CmdOrCtrl+0"))?)?;
         menu.append(&MenuItem::with_id(app, "settings", language.text("设置…", "Settings…"), true, Some("CmdOrCtrl+,"))?)?;
@@ -732,7 +767,7 @@ fn apply_tray_content(app: &AppHandle, id: &'static str, sections: Vec<TrayConte
             let _ = app.run_on_main_thread(move || macos_tray::show_progress_icons(&menu));
         }
         if tray.set_menu(Some(menu)).is_ok() {
-            app.state::<TrayCountdowns>().0.lock().unwrap().insert(id, countdowns);
+            app.state::<TrayCountdowns>().items.lock().unwrap().insert(id, countdowns);
         }
     }
     let tooltip = sections.iter().map(|section| format!("{}\n{}", section.title, section.tooltip))
@@ -1203,7 +1238,13 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             let app = countdown_app.clone();
             let _ = countdown_app.run_on_main_thread(move || {
                 let time = crate::state::now();
-                for countdown in app.state::<TrayCountdowns>().0.lock().unwrap().values_mut().flatten() {
+                let timers = app.state::<TrayCountdowns>();
+                if timers.next_change.lock().unwrap().is_some_and(|at| at <= time) {
+                    let snapshot = controller(&app).store.lock().unwrap().snapshot.clone();
+                    update_tray(&app, &snapshot);
+                    return;
+                }
+                for countdown in timers.items.lock().unwrap().values_mut().flatten() {
                     let text = deadline_text(countdown.language, &countdown.label, countdown.timestamp, countdown.expires, time);
                     if text != countdown.text && countdown.item.set_text(&text).is_ok() {
                         countdown.text = text;

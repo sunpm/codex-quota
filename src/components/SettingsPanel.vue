@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { backendText, quotaErrorText, locale, t, type LanguagePreference } from '@/lib/i18n'
+import { backendText, quotaRefreshStatus, locale, t, type LanguagePreference } from '@/lib/i18n'
 import { useEventListener } from '@vueuse/core'
 import { ArrowUpRight, Bell, ChevronDown, Database, Download, PanelsTopLeft, Settings2, Table2, Wallet } from '@lucide/vue'
 import type { AppSnapshot, Settings, SettingsSection, UsageService } from '@/types'
@@ -21,7 +21,8 @@ import DetailColumnsMenu from './DetailColumnsMenu.vue'
 import ReminderSchedule from './ReminderSchedule.vue'
 import SettingLabel from './SettingLabel.vue'
 
-const props = defineProps<{ state: AppSnapshot; section: SettingsSection }>()
+const props = defineProps<{ state: AppSnapshot; section: SettingsSection; now: number }>()
+const antigravityRefresh = computed(() => quotaRefreshStatus(props.state.antigravity, props.now))
 const recordCount = computed(() => props.state.usage.recordCount ?? props.state.usage.records.length)
 const language = computed({
   get: () => props.state.settings.language,
@@ -233,10 +234,10 @@ for (const { key } of thresholdFields) {
               <Switch aria-labelledby="antigravity-announcements-label" :model-value="state.settings.antigravityAnnouncementNotifications" @update:model-value="notifications('antigravityAnnouncementNotifications', $event)" />
             </div>
             <div v-if="!state.antigravity.groups.length" class="antigravity-setup">
-              <p class="notice" :class="{ warning: state.antigravity.error && !state.antigravity.refreshing }" role="status">{{ state.antigravity.refreshing ? t('正在读取额度…') : state.antigravity.error ? quotaErrorText(state.antigravity.error, state.antigravity.retrySeconds) : t('等待自动刷新') }}</p>
+              <p class="notice" :class="{ warning: antigravityRefresh.message && !state.antigravity.refreshing }" role="status">{{ state.antigravity.refreshing ? t('正在读取额度…') : antigravityRefresh.message ?? t('等待自动刷新') }}</p>
               <div class="setting-actions">
                 <button class="text-link" @click="openExternal('https://github.com/sunpm/codex-quota/blob/main/docs/usage.md#antigravity-额度')">{{ t('使用说明') }} <ArrowUpRight :size="13" /></button>
-                <Button variant="outline" size="sm" :disabled="state.antigravity.refreshing" @click="execute('refresh_antigravity')">{{ state.antigravity.refreshing ? t('读取中…') : t('重新读取') }}</Button>
+                <Button variant="outline" size="sm" :disabled="state.antigravity.refreshing || antigravityRefresh.limited" @click="execute('refresh_antigravity')">{{ state.antigravity.refreshing ? t('读取中…') : t('重新读取') }}</Button>
               </div>
             </div>
           </div>
