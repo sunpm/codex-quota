@@ -2,6 +2,30 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.43.0](https://github.com/sunpm/codex-quota/releases/tag/v0.43.0)
+
+<!-- app-summary -->
+
+### 新增
+
+* 显示近七天每日消耗并及时隐藏到期余量
+* 分类展示更新摘要，重启后不再重复弹出已读说明
+
+<details><summary>完整变更记录</summary>
+
+<!-- Release notes generated using configuration in .github/release.yml at 0a0daf8cb6109e2870290193237949f48c00ed66 -->
+
+### What's Changed
+#### 更新内容
+* feat(quota): 显示近七天每日消耗并及时隐藏到期余量 by @sunpm in https://github.com/sunpm/codex-quota/pull/122
+* ci(check): 减少重复检查并使用原生 Intel 构建机 by @sunpm in https://github.com/sunpm/codex-quota/pull/123
+* feat(updater): 分类展示更新摘要，重启后不再重复弹出已读说明 by @sunpm in https://github.com/sunpm/codex-quota/pull/124
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.42.1...v0.43.0
+
+</details>
+
 ## [0.42.1](https://github.com/sunpm/codex-quota/releases/tag/v0.42.1)
 
 <!-- Release notes generated using configuration in .github/release.yml at 48f8eec338e72ae6e20b499c5eda97ccf93f604f -->
