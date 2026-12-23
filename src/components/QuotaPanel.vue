@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { quotaErrorText, locale, t } from '@/lib/i18n'
+import { quotaRefreshStatus, locale, t } from '@/lib/i18n'
 import { ChartLine, ChevronDown, RefreshCw, Ticket } from '@lucide/vue'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { execute } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { AppSnapshot, ChartTimeHover, QuotaSeries, ServiceFilter } from '@/types'
-import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, nextCreditExpiry, quotaLabel, startOfDay } from '@/lib/usage'
+import { availableResetCredits, dailyQuotaUsage, dateText, deadlineTone, nextCreditExpiry, quotaExpired, quotaLabel, shiftDay, startOfDay } from '@/lib/usage'
 import { openChartRecords } from '@/lib/usage-filters'
 import Chart from './Chart.vue'
 import AntigravityPanel from './AntigravityPanel.vue'
@@ -20,6 +20,7 @@ const props = defineProps<{ state: AppSnapshot; now: number; selectedService: Se
 const emit = defineEmits<{ navigate: [page: 'details'] }>()
 const refreshPending = ref(false)
 const refreshing = computed(() => refreshPending.value || props.state.quota.refreshing)
+const refreshStatus = computed(() => quotaRefreshStatus(props.state.quota, props.now))
 async function refresh() {
   refreshPending.value = true
   await execute('refresh_codex')
@@ -35,13 +36,23 @@ const expiry = computed(() => {
 })
 const tone = (used: number) => used >= 100 ? 'exhausted' : used >= 80 ? 'warning' : 'normal'
 const midnight = computed(() => startOfDay(new Date(props.now * 1000)).getTime() / 1000)
+const days = computed(() => {
+  const today = new Date(midnight.value * 1000)
+  const format = new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric' })
+  const count = period.value === 168 ? 7 : 1
+  return Array.from({ length: count }, (_, i) => {
+    const date = shiftDay(today, i + 1 - count)
+    return { start: date.getTime() / 1000, label: i === count - 1 ? t('今天') : format.format(date) }
+  })
+})
 const dailyUsage = computed(() => Object.fromEntries(Object.entries(props.state.quota.history)
-  .map(([id, series]) => [id, dailyQuotaUsage(series, midnight.value)])))
+  .map(([id, series]) => [id, days.value.map((day, i) => dailyQuotaUsage(series, day.start, days.value[i + 1]?.start))])))
 const quotaWindows = computed(() => props.state.quota.windows.map(window => {
   const { durationMinutes, resetsAt } = window
+  const expired = quotaExpired(resetsAt, props.now)
   const sampledAt = props.state.quota.lastSuccess
   let pace = null
-  if (durationMinutes === 10080 && resetsAt !== null && sampledAt !== null) {
+  if (!expired && durationMinutes === 10080 && resetsAt !== null && sampledAt !== null) {
     const remaining = (resetsAt - sampledAt) / (durationMinutes * 60) * 100
     if (remaining > 0 && remaining <= 100) {
       const expectedRemaining = Math.round(remaining)
@@ -58,7 +69,7 @@ const quotaWindows = computed(() => props.state.quota.windows.map(window => {
       }
     }
   }
-  return { window, pace }
+  return { window, pace, expired }
 }))
 const chartEnd = computed(() => Math.max(Math.floor(props.now / 60) * 60, props.state.quota.lastSuccess ?? 0))
 const chartStart = computed(() => chartEnd.value - period.value * 3600)
@@ -125,7 +136,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
 <template>
   <div class="quota-page">
     <template v-if="showCodex">
-      <div v-if="state.quota.error" class="notice warning" role="status">{{ quotaErrorText(state.quota.error, state.quota.retrySeconds) }}<span v-if="state.quota.lastSuccess !== null"> {{ t('上次读数已过期。') }}</span></div>
+      <div v-if="refreshStatus.message" class="notice warning" role="status">{{ refreshStatus.message }}<span v-if="state.quota.lastSuccess !== null"> {{ t('上次读数已过期。') }}</span></div>
       <section class="surface quota-surface">
         <div class="section-heading">
           <div class="service-title-group">
@@ -135,21 +146,23 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
           </div>
           <div class="setting-actions">
             <span v-if="state.quota.lastSuccess !== null" class="muted">{{ t('上次读取 · {date}', { date: dateText(state.quota.lastSuccess, true) }) }}</span>
-            <Button variant="outline" size="sm" :disabled="refreshing" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button>
+            <Button variant="outline" size="sm" :disabled="refreshing || refreshStatus.limited" @click="refresh"><RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? t('读取中…') : t('刷新') }}</Button>
           </div>
         </div>
-        <div v-if="!state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">{{ refreshing ? t('正在读取 Codex 额度…') : t('尚无可用额度数据，请确认 Codex 已登录。') }}</div>
+        <div v-if="!refreshStatus.message && !state.quota.windows.length && !state.quota.individualLimit && !state.quota.credits && !state.quota.resetCredits" class="empty-state">
+          {{ refreshing ? t('正在读取 Codex 额度…') : state.quota.retry ? t('等待自动刷新') : t('尚无可用额度数据，请确认 Codex 已登录。') }}
+        </div>
         <div v-if="state.quota.windows.length" class="quota-windows-grid">
-          <div v-for="{ window, pace } in quotaWindows" :key="window.id" class="quota-window" :class="tone(window.usedPercent)">
+          <div v-for="{ window, pace, expired } in quotaWindows" :key="window.id" class="quota-window" :class="expired ? 'expired' : tone(window.usedPercent)">
             <div class="quota-label-row">
               <div>
                 <div class="quota-window-title">
                   <h3>{{ quotaLabel(window.durationMinutes, window.label) }}</h3>
-                  <span class="quota-daily-usage" :title="t('按本地日期累计该窗口的额度消耗。采样不全时显示已确认的下限，无法确定时显示 —。')">{{ t('今日已用 {used}', { used: dailyUsage[window.id] ?? '—' }) }}</span>
+                  <span class="quota-daily-usage" :title="t('按本地日期累计该窗口的额度消耗。采样不全时显示已确认的下限，无法确定时显示 —。')">{{ t('今日已用 {used}', { used: dailyUsage[window.id]?.at(-1) ?? '—' }) }}</span>
                 </div>
                 <small v-if="window.bucket !== 'codex'">{{ window.name }}</small>
               </div>
-              <strong><small>{{ t('剩余') }}</small><AnimatedNumber :value="Math.floor(100 - window.usedPercent)" suffix="%" /></strong>
+              <strong><small>{{ t('剩余') }}</small><AnimatedNumber :value="expired ? null : Math.floor(100 - window.usedPercent)" suffix="%" /></strong>
             </div>
             <div class="quota-track" :class="{ 'weekly-quota-track': pace }">
               <div aria-hidden="true" :style="{ width: `${100 - window.usedPercent}%` }" />
@@ -167,7 +180,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
               </TooltipRoot></TooltipProvider>
             </div>
             <div class="quota-time-row">
-              <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="deadlineTone(window.resetsAt, now)" />
+              <DeadlineCountdown :resets-at="window.resetsAt" :now="now" :data-tone="expired ? undefined : deadlineTone(window.resetsAt, now)" />
               <span v-if="window.resetsAt" class="muted">{{ t('重置 · {date}', { date: dateText(window.resetsAt) }) }}</span>
             </div>
           </div>
@@ -180,7 +193,7 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             </div>
             <div v-if="state.quota.individualLimit">
               <span>{{ t('个人支出限额') }}</span>
-              <strong>{{ t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong>
+              <strong>{{ quotaExpired(state.quota.individualLimit.resetsAt, now) ? '—' : t('剩余 {percent}%', { percent: state.quota.individualLimit.remainingPercent }) }}</strong>
               <span v-if="state.quota.individualLimit.resetsAt !== null">{{ t('重置 · {date}', { date: dateText(state.quota.individualLimit.resetsAt) }) }}</span>
             </div>
             <TooltipProvider v-if="state.quota.resetCredits?.availableCount" :delay-duration="200"><TooltipRoot :disabled="!expiry">
@@ -220,10 +233,24 @@ function showUsageAt(points: QuotaSeries['points'], timeMs: number) {
             <div class="quota-chart-heading">
               <span>{{ quotaLabel(series.window.durationMinutes, series.window.label) }}</span>
               <span v-if="hovered[series.window.id]">{{ dateText(hovered[series.window.id]!.date) }} · {{ hovered[series.window.id]!.used === null ? t('无采样') : t('已用 {percent}%', { percent: hovered[series.window.id]!.used!.toLocaleString(locale, { maximumFractionDigits: 1 }) }) }}</span>
-              <span v-else>{{ t('已用 {percent}%', { percent: latest.usedPercent.toLocaleString(locale, { maximumFractionDigits: 1 }) }) }}</span>
+              <span v-else><template v-if="quotaExpired(series.window.resetsAt, now)">{{ dateText(latest.date) }} · </template>{{ t('已用 {percent}%', { percent: latest.usedPercent.toLocaleString(locale, { maximumFractionDigits: 1 }) }) }}</span>
             </div>
             <Chart :option="option" time-hover @time-hover="inspectSample(series, $event)" @time-select="showUsageAt(points, $event)" :label="t('{window}已用百分比趋势，点击上升区段查看同期本机用量', { window: quotaLabel(series.window.durationMinutes, series.window.label) })" :height="128" :animations="state.settings.animations" />
           </div>
+        </div>
+        <div v-if="period === 168 && quotaCharts.length" class="table-scroll quota-daily">
+          <table :aria-label="t('每日消耗')">
+            <thead><tr>
+              <th scope="col">{{ t('每日消耗') }}</th>
+              <th v-for="day in days" :key="day.start" scope="col" class="number">{{ day.label }}</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="{ series: { window } } in quotaCharts" :key="window.id">
+                <th scope="row"><template v-if="window.bucket !== 'codex'">{{ window.name }} · </template>{{ quotaLabel(window.durationMinutes, window.label) }}</th>
+                <td v-for="(used, index) in dailyUsage[window.id]" :key="days[index].start" class="number">{{ used }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </template>

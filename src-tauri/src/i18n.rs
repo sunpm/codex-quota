@@ -40,17 +40,26 @@ impl QuotaError {
             None => template.clone(),
         }
     }
+}
 
-    pub fn tray_text(&self, language: Language, retry_seconds: Option<u64>) -> String {
-        let message = self.text(language);
-        match retry_seconds {
-            Some(seconds) => quota_core::localized_format!(
-                language,
-                "{message} {seconds} 秒后重试。",
-                "{message} Retrying in {seconds}s."
-            ),
-            None => message,
-        }
+pub fn quota_error_text(
+    error: Option<&QuotaError>,
+    retry: Option<crate::state::QuotaRetry>,
+    language: Language,
+) -> Option<String> {
+    let Some(retry) = retry else { return error.map(|e| e.text(language)) };
+    let date = chrono::DateTime::from_timestamp(retry.at.ceil() as i64, 0)?.with_timezone(&chrono::Local);
+    let format = if date.date_naive() == chrono::Local::now().date_naive() {
+        "%H:%M:%S"
+    } else {
+        language.text("%m-%d %H:%M:%S", "%b %-d %H:%M:%S")
+    };
+    let time = date.format(format);
+    if retry.limited {
+        Some(quota_core::localized_format!(language, "请求过于频繁，{time} 可再次刷新。", "Too many requests. Refresh again at {time}."))
+    } else {
+        let message = error?.text(language);
+        Some(quota_core::localized_format!(language, "{message} {time} 自动重试。", "{message} Retrying at {time}."))
     }
 }
 

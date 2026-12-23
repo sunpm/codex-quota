@@ -130,7 +130,12 @@ impl Controller {
         }
         let snapshot = AppSnapshot {
             system_language: crate::platform::system_language(),
-            antigravity: AntigravitySnapshot::default(),
+            antigravity: AntigravitySnapshot {
+                retry: if settings.antigravity_source == AntigravitySource::Cli {
+                    QuotaRetry::from_schedule(&saved.antigravity_schedule)
+                } else { None },
+                ..Default::default()
+            },
             antigravity_announcements: AnnouncementSnapshot {
                 events: saved.antigravity_announcements.feed.as_ref().map(|feed| feed.events.clone()).unwrap_or_default(),
                 source_status: saved.antigravity_announcements.feed.as_ref().and_then(|feed| feed.source_status(now())),
@@ -138,6 +143,7 @@ impl Controller {
             },
             quota: QuotaSnapshot {
                 history: saved.quota_history.series.clone(),
+                retry: QuotaRetry::from_schedule(&saved.schedule),
                 ..Default::default()
             },
             announcements: AnnouncementSnapshot {
@@ -469,16 +475,16 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     reset_credits: sample.reset_credits,
                     history: store.saved.quota_history.series.clone(),
                     error: None,
-                    retry_seconds: None,
+                    retry: None,
                     last_success: Some(time),
                     refreshing: false,
                 };
             }
             Some(Err(error)) => {
                 store.continuous = false;
-                let delay = store.saved.schedule.failed(error.retry_after, now());
+                store.saved.schedule.failed(error.retry_after, now());
                 store.snapshot.quota.error = Some(error.message);
-                store.snapshot.quota.retry_seconds = Some(delay.ceil() as u64);
+                store.snapshot.quota.retry = QuotaRetry::from_schedule(&store.saved.schedule);
             }
             None => {
                 store.continuous = false;
@@ -570,17 +576,18 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
                 }
                 Some(Ok(None)) => {
                     store.next_local_quota_read = next;
-                    store.snapshot.antigravity.retry_seconds = None;
+                    store.snapshot.antigravity.retry = None;
                     store.snapshot.antigravity.error = store.snapshot.antigravity.groups.is_empty()
                         .then(|| "请在 Antigravity 桌面 App 中打开「设置 → 模型」。".into());
                 }
                 Some(Err(error)) if source != AntigravitySource::Cli => {
                     store.next_local_quota_read = next;
-                    store.snapshot.antigravity.retry_seconds = None;
+                    store.snapshot.antigravity.retry = None;
                     store.snapshot.antigravity.error = Some(error.message);
                 }
                 Some(Err(error)) => {
-                    let delay = store.saved.antigravity_schedule.failed(error.retry_after, now());
+                    store.saved.antigravity_schedule.failed(error.retry_after, now());
+                    let retry = QuotaRetry::from_schedule(&store.saved.antigravity_schedule);
                     let snapshot = &mut store.snapshot.antigravity;
                     // agy can ask for sign-in transiently even with a working session.
                     let confirm_login = error.kind == FailureKind::Login
@@ -593,7 +600,7 @@ pub async fn refresh_antigravity(app: &AppHandle, force: bool) {
                     } else {
                         error.message
                     });
-                    snapshot.retry_seconds = (!snapshot.requires_action).then_some(delay.ceil() as u64);
+                    snapshot.retry = if snapshot.requires_action { None } else { retry };
                 }
                 None => {}
             }

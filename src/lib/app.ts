@@ -72,7 +72,19 @@ export async function execute(command: string, args?: Record<string, unknown>) {
     else if (command === 'reset_price') { const original = previewSnapshot().prices.find(price => price.service === args?.service && price.model === args?.model); snapshot.value = { ...snapshot.value, prices: [...snapshot.value.prices.filter(price => price.service !== args?.service || price.model !== args?.model), ...(original ? [original] : [])] } }
     else if (command === 'clear_history') snapshot.value = { ...snapshot.value, usage: { ...snapshot.value.usage, records: snapshot.value.usage.records.filter(record => record.service !== args?.service) } }
     else if (command === 'scan_usage') snapshot.value = { ...snapshot.value, usage: previewSnapshot().usage }
-    else if (command === 'refresh_codex') snapshot.value = { ...snapshot.value, quota: { ...snapshot.value.quota, lastSuccess: Date.now() / 1000, error: null } }
+    else if (command === 'refresh_codex') {
+      const now = Date.now() / 1000
+      const quota = { ...snapshot.value.quota, lastSuccess: now, error: null, retry: null }
+      const first = quota.windows[0]
+      if (first?.resetsAt && first.resetsAt <= now && first.durationMinutes) {
+        const window = { ...first, resetsAt: now + first.durationMinutes * 60, usedPercent: 3 }
+        const points = quota.history[first.id].points
+        const reading = { date: now, usedPercent: window.usedPercent, resetsAt: window.resetsAt, segment: points.at(-1)!.segment + 1 }
+        quota.windows = [window, ...quota.windows.slice(1)]
+        quota.history = { ...quota.history, [first.id]: { window, points: [...points, reading] } }
+      }
+      snapshot.value = { ...snapshot.value, quota }
+    }
     else if (command === 'cancel_update') snapshot.value = { ...snapshot.value, update: { ...snapshot.value.update, status: 'idle' } }
     else if (command === 'check_update') snapshot.value = { ...snapshot.value, update: { ...snapshot.value.update, status: 'current' } }
     else if (command === 'mark_notification_guide_shown') snapshot.value = { ...snapshot.value, notificationGuideShown: true }

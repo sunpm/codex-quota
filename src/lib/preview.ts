@@ -1,7 +1,7 @@
 import type { Message } from './i18n'
 import { defaultDetailColumns } from './detail-columns'
 import type { AppSnapshot, CostBreakdown, SessionCosts, TraySummary, UsageRecord, UsageService, UsageTokens } from '@/types'
-import { startOfDay, summarize } from './usage'
+import { shiftDay, startOfDay, summarize } from './usage'
 import officialPrices from '../../crates/quota-core/src/official-pricing.json'
 import { version } from '../../package.json'
 const usageExamples: { model: string; tokens: UsageTokens; tier: string; detail: CostBreakdown }[] = [
@@ -157,7 +157,35 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
   const params = new URLSearchParams(location.search)
   const quotaScene = params.get('quota')
   if (quotaScene === 'weekly-only') state.quota.windows = state.quota.windows.filter(window => window.durationMinutes === 10080)
-  for (const window of state.quota.windows) state.quota.history[window.id] = { window, points: Array.from({ length: 32 }, (_, index) => ({ date: now - (31 - index) * 900, usedPercent: index < 12 ? Math.min(100, 60 + index * 5) : Math.max(0, window.usedPercent - (31 - index) * .7), segment: index < 12 ? 1 : 2 })).filter((_, index) => index < 12 || index >= 16) }
+  if (quotaScene === 'reset' || quotaScene === 'limited') {
+    state.quota.windows[0].resetsAt = now + (quotaScene === 'reset' ? -60 : 6)
+  }
+  const sampledAt = quotaScene === 'reset' ? now - 120 : quotaScene === 'limited' ? now - 60 : quotaScene === 'stale' ? now - 600 : now
+  const today = startOfDay(new Date(now * 1000))
+  const midnight = (offset: number) => shiftDay(today, offset).getTime() / 1000
+  for (const window of state.quota.windows) {
+    const points = Array.from({ length: 32 }, (_, index) => ({
+      date: sampledAt - (31 - index) * 900,
+      usedPercent: index < 12 ? Math.min(100, 60 + index * 5) : Math.max(0, window.usedPercent - (31 - index) * .7),
+      segment: index < 12 ? 10 : 11,
+      resetsAt: index < 12 ? undefined : window.resetsAt ?? undefined,
+    })).filter((_, index) => index < 12 || index >= 16)
+    if (window.durationMinutes === 300) {
+      points.unshift(...[
+        [-6, 9, 63], [-4, 7, 80], [-4, 12, 52], [-3, 10, 54], [-2, 8, 36], [-1, 7, 84],
+      ].flatMap(([day, hour, used], index) => {
+        const date = midnight(day) + hour * 3600
+        const cycle = { segment: index + 3, resetsAt: date + 18000 }
+        return [{ ...cycle, date, usedPercent: 0 }, { ...cycle, date: date + 14400, usedPercent: used }]
+      }))
+    } else {
+      points.unshift(...[
+        [-6, 0, 2], [-6, 720, 10], [-6, 1439, 10], [-5, 1, 10], [-5, 1439, 20],
+        [-4, 1, 26], [-4, 60, 31], [-3, 0, 31], [-2, 0, 40], [-1, 0, 40], [-1, 720, 51],
+      ].map(([day, minute, usedPercent]) => ({ date: midnight(day) + minute * 60, usedPercent, segment: 3, resetsAt: midnight(-1) + 46800 })))
+    }
+    state.quota.history[window.id] = { window, points }
+  }
   state.settings.antigravityEnabled = true
   state.antigravity = {
     groups: [
@@ -178,7 +206,7 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
     ], error: null, lastSuccess: now, refreshing: false, requiresAction: false,
   }
   state.quota.planType = 'pro'
-  state.quota.lastSuccess = now
+  state.quota.lastSuccess = sampledAt
   state.quota.credits = { kind: 'balance', balance: '125.5' }
   const cards = params.get('cards')
   const expiries: Record<string, (number | null)[]> = {
@@ -207,17 +235,25 @@ export function previewSnapshot(scanScene: string | null = null): AppSnapshot {
     state.quota.windows[0]!.usedPercent = 0
     state.quota.windows[1]!.usedPercent = 93
     state.quota.windows[1]!.resetsAt = null
+  } else if (quotaScene === 'limited') {
+    state.quota.error = '服务请求过于频繁。'
+    state.quota.retry = { at: now + 18, limited: true }
   } else if (quotaScene === 'stale') {
     state.quota.error = 'Codex 网络连接失败，请检查网络。'
-    state.quota.retrySeconds = 60
-    state.quota.lastSuccess = now - 600
+    state.quota.retry = { at: now + 60, limited: false }
   } else if (quotaScene === 'refreshing') state.quota.refreshing = true
   const antigravityScene = params.get('antigravity')
   if (antigravityScene === 'weekly-only') {
     state.antigravity.groups = state.antigravity.groups.slice(0, 2).map(group => ({ ...group, buckets: group.buckets.filter(bucket => bucket.window === 'weekly') }))
+  } else if (antigravityScene === 'reset') {
+    state.antigravity.groups[1].buckets[0].resetsAt = now - 60
+  } else if (antigravityScene === 'limited') {
+    state.antigravity.groups = []
+    state.antigravity.lastSuccess = null
+    state.antigravity.retry = { at: now + 18, limited: true }
   } else if (antigravityScene === 'stale') {
     state.antigravity.error = 'Antigravity 网络连接失败，请检查网络。'
-    state.antigravity.retrySeconds = 60
+    state.antigravity.retry = { at: now + 60, limited: false }
     state.antigravity.lastSuccess = now - 600
   } else if (antigravityScene === 'refreshing') state.antigravity.refreshing = true
   else if (['empty', 'disabled', 'missing-cli', 'initial-loading'].includes(antigravityScene ?? '')) {

@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { usePreferredLanguages } from '@vueuse/core'
 import { snapshot } from './app'
+import type { QuotaRetry } from '@/types'
 import appMessages from '@/locales/app'
 import settingsMessages from '@/locales/settings'
 import usageMessages from '@/locales/usage'
@@ -50,7 +51,16 @@ export function backendText(message: string): string {
   return message
 }
 
-export function quotaErrorText(message: string, retrySeconds?: number | null) {
-  const error = backendText(message)
-  return retrySeconds == null ? error : t('{error} {seconds} 秒后重试。', { error, seconds: retrySeconds })
+export function quotaRefreshStatus({ error, retry }: { error: string | null; retry?: QuotaRetry | null }, now: number) {
+  const message = error && backendText(error)
+  if (!retry || retry.at <= now) return { limited: false, message }
+  const date = new Date(Math.ceil(retry.at) * 1000)
+  const sameDay = date.toDateString() === new Date(now * 1000).toDateString()
+  const time = date.toLocaleString(locale.value, {
+    ...(!sameDay && { month: 'short', day: 'numeric' }),
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  })
+  return retry.limited
+    ? { limited: true, message: t('请求过于频繁，{time} 可再次刷新。', { time }) }
+    : { limited: false, message: message && t('{error} {time} 自动重试。', { error: message, time }) }
 }

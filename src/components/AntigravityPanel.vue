@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { quotaErrorText, t } from '@/lib/i18n'
+import { computed } from 'vue'
+import { quotaRefreshStatus, t } from '@/lib/i18n'
 import { RefreshCw } from '@lucide/vue'
 import type { AppSnapshot } from '@/types'
 import { execute } from '@/lib/app'
-import { dateText } from '@/lib/usage'
+import { dateText, visibleBucket } from '@/lib/usage'
 import { Button } from '@/components/ui/button'
 import DeadlineCountdown from './DeadlineCountdown.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 import antigravityIcon from '@/assets/antigravity.svg?url'
 
-defineProps<{ state: AppSnapshot; now: number }>()
+const props = defineProps<{ state: AppSnapshot; now: number }>()
+const refresh = computed(() => quotaRefreshStatus(props.state.antigravity, props.now))
+const groups = computed(() => props.state.antigravity.groups.map(group => ({
+  ...group, buckets: group.buckets.map(bucket => visibleBucket(bucket, props.now)),
+})))
 const sourceNames = { ide: 'IDE', desktop: 'App', cli: 'CLI' } as const
 const timeLabels = { ide: '上次观察到变化', desktop: '上次读取面板', cli: '上次读取' } as const
 const tone = (remaining: number | null) => remaining === null ? 'unknown' : remaining <= 0 ? 'exhausted' : remaining <= 20 ? 'warning' : 'normal'
@@ -25,14 +30,14 @@ const tone = (remaining: number | null) => remaining === null ? 'unknown' : rema
       </div>
       <div class="setting-actions">
         <span v-if="state.antigravity.lastSuccess !== null" class="muted">{{ t(timeLabels[state.settings.antigravitySource]) }} · {{ dateText(state.antigravity.lastSuccess, true) }}</span>
-        <Button variant="outline" size="sm" :disabled="!state.settings.antigravityEnabled || state.antigravity.refreshing" @click="execute('refresh_antigravity')">
+        <Button variant="outline" size="sm" :disabled="!state.settings.antigravityEnabled || state.antigravity.refreshing || refresh.limited" @click="execute('refresh_antigravity')">
           <RefreshCw :size="14" :class="{ spinning: state.antigravity.refreshing }" />{{ state.antigravity.refreshing ? t('读取中…') : t('刷新') }}
         </Button>
       </div>
     </div>
     <p v-if="!state.settings.antigravityEnabled" class="notice">{{ t('Antigravity 监测已关闭，可在设置中开启。') }}</p>
-    <p v-if="state.antigravity.error" class="notice warning" role="status">{{ quotaErrorText(state.antigravity.error, state.antigravity.retrySeconds) }}<span v-if="state.antigravity.groups.length"> {{ t('上次读数已过期。') }}</span></p>
-    <div v-if="!state.antigravity.groups.length && !state.antigravity.error && state.settings.antigravityEnabled" class="empty-state">{{ state.antigravity.refreshing ? t('正在读取 Antigravity 额度…') : t('暂无额度数据') }}</div>
+    <p v-if="refresh.message" class="notice warning" role="status">{{ refresh.message }}<span v-if="state.antigravity.groups.length"> {{ t('上次读数已过期。') }}</span></p>
+    <div v-if="!state.antigravity.groups.length && !refresh.message && state.settings.antigravityEnabled" class="empty-state">{{ state.antigravity.refreshing ? t('正在读取 Antigravity 额度…') : t('暂无额度数据') }}</div>
     <div v-if="state.antigravity.groups.length" class="table-scroll">
       <table aria-labelledby="antigravity-heading">
         <thead><tr>
@@ -42,17 +47,17 @@ const tone = (remaining: number | null) => remaining === null ? 'unknown' : rema
           <th class="number">{{ t('倒计时') }}</th>
           <th class="number">{{ t('重置时间') }}</th>
         </tr></thead>
-        <tbody v-for="(group, index) in state.antigravity.groups" :key="index">
+        <tbody v-for="(group, index) in groups" :key="index">
           <tr v-for="(bucket, row) in group.buckets" :key="bucket.id" :class="tone(bucket.remainingPercent)" :title="bucket.name + ' · ' + t('额度桶：{id}', { id: bucket.id })">
             <th v-if="state.settings.antigravitySource === 'ide'" scope="row">{{ bucket.name }}</th>
             <th v-else-if="row === 0" scope="rowgroup" :rowspan="group.buckets.length">{{ group.name }}</th>
             <td>{{ bucket.window === '5h' ? '5h' : bucket.window === 'weekly' ? '7d' : t('额度') }}</td>
             <td>
               <div class="remaining">
-                <div v-if="!bucket.disabled && bucket.remainingPercent !== null" class="meter" aria-hidden="true">
+                <div v-if="bucket.remainingPercent !== null" class="meter" aria-hidden="true">
                   <span v-for="n in 5" :key="n"><i :style="{ width: Math.min(100, Math.max(0, bucket.remainingPercent * 5 - (n - 1) * 100)) + '%' }" /></span>
                 </div>
-                <strong><AnimatedNumber :value="bucket.disabled || bucket.remainingPercent === null ? null : Math.floor(bucket.remainingPercent)" :empty="bucket.disabled ? t('未启用') : t('未知')" suffix="%" /></strong>
+                <strong><AnimatedNumber :value="bucket.remainingPercent === null ? null : Math.floor(bucket.remainingPercent)" :empty="bucket.empty" suffix="%" /></strong>
               </div>
             </td>
             <td class="number"><DeadlineCountdown v-if="bucket.resetsAt !== null" :resets-at="bucket.resetsAt" :now /><template v-else>—</template></td>

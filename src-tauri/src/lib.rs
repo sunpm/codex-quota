@@ -199,6 +199,9 @@ async fn save_settings(app: AppHandle, settings: Settings) -> Result<AppSnapshot
         }
         if antigravity_source_changed {
             let mut restored = store.antigravity_readings.remove(&settings.antigravity_source).unwrap_or_default();
+            if settings.antigravity_source == state::AntigravitySource::Cli {
+                restored.retry = state::QuotaRetry::from_schedule(&store.saved.antigravity_schedule);
+            }
             restored.refreshing = store.snapshot.antigravity.refreshing;
             let previous_reading = std::mem::replace(&mut store.snapshot.antigravity, restored);
             if !previous_reading.groups.is_empty() {

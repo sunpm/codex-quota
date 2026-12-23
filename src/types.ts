@@ -74,6 +74,7 @@ export interface ModelPricing {
   service: string; model: string; rates: TokenRates; contextThreshold: number | null
   longContextRates: TokenRates | null; fastMultiplier: string | null; ultrafastMultiplier: string | null; custom?: boolean
 }
+export interface QuotaRetry { at: number; limited: boolean }
 export interface QuotaWindow { id: string; bucket: string; name: string; usedPercent: number; durationMinutes: number | null; resetsAt: number | null; label: string | null }
 export interface ResetCredit { id: string; resetType: string; status: string; expiresAt: number | null }
 export type CodexCredits = { kind: 'balance'; balance: string } | { kind: 'unlimited' }
@@ -96,9 +97,9 @@ export interface AppSnapshot {
   systemLanguage?: Language
   error?: string | null
   settings: Settings
-  quota: { planType?: string | null; retrySeconds?: number | null; windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
+  quota: { planType?: string | null; retry?: QuotaRetry | null; windows: QuotaWindow[]; individualLimit: { remainingPercent: number; resetsAt: number | null } | null; credits: CodexCredits | null; resetCredits: { availableCount: number; credits: ResetCredit[] | null } | null; history: Record<string, QuotaSeries>; error: string | null; lastSuccess: number | null; refreshing: boolean }
   announcements: AnnouncementSnapshot
-  antigravity: { retrySeconds?: number | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
+  antigravity: { retry?: QuotaRetry | null; groups: AntigravityGroup[]; error: string | null; lastSuccess: number | null; refreshing: boolean; requiresAction: boolean }
   antigravityAnnouncements: AnnouncementSnapshot
   usage: { services?: UsageService[]; recordCount?: number; firstRecordAt?: number | null; records: UsageRecord[]; projectRoots: Record<string, string>; sessionTitles: Record<string, string>; codexThreadParents: Record<string, string>; localCodexThreads: string[]; warnings: string[]; scannedAt: number | null; fileCount: number; refreshing: boolean; source: string }
   prices: ModelPricing[]

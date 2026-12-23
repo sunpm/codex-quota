@@ -405,7 +405,7 @@ fn classify_failure(stdout: &[u8], stderr: &[u8]) -> Option<AntigravityError> {
                 .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
         });
         return Some(AntigravityError {
-            message: "Antigravity 请求受限，稍后重试。".into(),
+            message: "Antigravity 请求受限。".into(),
             retry_after: Some(retry_after.unwrap_or(300.0).max(300.0)),
             kind: Transient,
         });

@@ -1,6 +1,6 @@
 import { locale, t } from '@/lib/i18n'
 import { addDays, formatDate, startOf, trimDecimalZeros } from '@pmun/utils'
-import type { AppSnapshot, UsageRecord, UsageSummary, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
+import type { AntigravityBucket, AppSnapshot, UsageRecord, UsageSummary, Metric, CostComponent, QuotaSeries, ResetCredit, SessionCosts, SessionTokenKind } from '@/types'
 import { numberOptions } from './number-format'
 
 export const unpricedReasons = {
@@ -200,19 +200,38 @@ export function quotaLabel(minutes: number | null, label: string | null) {
   return t('{count} 分钟额度', { count: minutes })
 }
 
-export function dailyQuotaUsage({ points }: QuotaSeries, midnight: number): string {
+export function quotaExpired(resetsAt: number | null, now: number) {
+  return resetsAt !== null && resetsAt <= now
+}
+
+export function visibleBucket(bucket: AntigravityBucket, now: number) {
+  const expired = quotaExpired(bucket.resetsAt, now)
+  const remainingPercent = expired || bucket.disabled ? null : bucket.remainingPercent
+  const empty = bucket.disabled ? t('未启用') : expired ? '—' : t('未知')
+  return { ...bucket, remainingPercent, expired, empty }
+}
+
+export function dailyQuotaUsage({ points }: QuotaSeries, midnight: number, end = Infinity): string {
   const first = points.findIndex(point => point.date >= midnight)
-  if (first < 0) return '—'
+  if (first < 0 || points[first].date >= end) return '—'
 
   let used = 0
   let complete = points[first].date === midnight
+  let endKnown = end === Infinity
   for (let i = first; i < points.length; i++) {
     const point = points[i]
     const previous = points[i - 1]
-    if (!previous) continue
+    if (!previous || point.date === midnight) continue
+    if (previous.date >= end) break
     const increase = point.usedPercent - previous.usedPercent
     const sameCycle = point.segment === previous.segment ||
       (point.resetsAt !== undefined && point.resetsAt === previous.resetsAt && increase >= 0)
+    // 零点读数可作为前一天的终点。跨零点有增量时，无法确定其中多少发生在前一天。
+    if (point.date > end) {
+      endKnown = sameCycle && increase === 0
+      break
+    }
+    if (point.date === end) endKnown = true
     if (sameCycle) {
       if (previous.date >= midnight) used += increase
       // 跨零点的增量无法按日拆分，只有持平的读数能确定零点基线。
@@ -222,15 +241,16 @@ export function dailyQuotaUsage({ points }: QuotaSeries, midnight: number): stri
 
     if (previous.date >= midnight) complete = false
     if (previous.resetsAt !== undefined && point.resetsAt !== undefined &&
-        previous.resetsAt >= midnight && previous.resetsAt <= point.date && point.resetsAt > previous.resetsAt) {
+        previous.resetsAt >= midnight && previous.resetsAt < end && previous.resetsAt <= point.date && point.resetsAt > previous.resetsAt) {
       used += point.usedPercent
     } else if (previous.date >= midnight) {
       used += Math.max(0, increase)
     }
   }
-  if (complete) return `${used.toLocaleString(locale.value, { maximumFractionDigits: 1 })}%`
+  if (used > 0 && used < 0.1) return '>0%'
+  if (complete && endKnown) return `${used.toLocaleString(locale.value, { maximumFractionDigits: 1 })}%`
   if (used === 0) return '—'
-  return used < 0.1 ? '>0%' : `≥${Math.floor(used * 10) / 10}%`
+  return `≥${Math.floor(used * 10) / 10}%`
 }
 
 export function tokenCoverage(tokens: number, unpricedTokens: number) {
