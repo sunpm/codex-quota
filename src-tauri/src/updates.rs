@@ -244,21 +244,20 @@ pub async fn install(app: &AppHandle) -> Result<AppSnapshot, String> {
             return Ok(store.snapshot.clone());
         }
         store.snapshot.update.status = "downloading".into();
-        store.snapshot.update.progress = Some(0.0);
         store.snapshot.update.error = None;
     }
     state.emit(app);
     let handle = app.clone();
     let task = tokio::spawn(async move {
-        let mut downloaded = 0_u64;
         let bytes = update
             .download(
                 |chunk, total| {
-                    downloaded += chunk as u64;
                     let state = controller(&handle);
-                    state.store.lock().unwrap().snapshot.update.progress = total
-                        .filter(|n| *n > 0)
-                        .map(|total| downloaded as f64 / total as f64 * 100.0);
+                    {
+                        let mut store = state.store.lock().unwrap();
+                        store.snapshot.update.downloaded_bytes += chunk as u64;
+                        store.snapshot.update.total_bytes = total.filter(|n| *n > 0);
+                    }
                     state.emit(&handle);
                 },
                 || {},
@@ -283,11 +282,12 @@ pub async fn install(app: &AppHandle) -> Result<AppSnapshot, String> {
     state.updates.lock().unwrap().downloading = None;
     {
         let mut store = state.store.lock().unwrap();
+        store.snapshot.update.downloaded_bytes = 0;
+        store.snapshot.update.total_bytes = None;
         match result {
             Ok(Ok(())) => {}
             Err(error) if error.is_cancelled() => {
                 store.snapshot.update.status = "available".into();
-                store.snapshot.update.progress = None;
             }
             result => {
                 let error = match result {

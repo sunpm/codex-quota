@@ -374,7 +374,8 @@ pub struct UpdateState {
     pub published_at: Option<i64>,
     pub notes: Option<String>,
     pub error: Option<String>,
-    pub progress: Option<f64>,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
     pub can_install: bool,
 }
 impl Default for UpdateState {
@@ -385,7 +386,8 @@ impl Default for UpdateState {
             published_at: None,
             notes: None,
             error: None,
-            progress: None,
+            downloaded_bytes: 0,
+            total_bytes: None,
             can_install: false,
         }
     }

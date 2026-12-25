@@ -91,7 +91,8 @@ export interface AntigravityGroup { name: string; buckets: AntigravityBucket[] }
 export interface AnnouncementSnapshot { events: Announcement[]; error: string | null; sourceStatus: string | null; refreshing: boolean; lastSuccess: number | null }
 export interface UpdateState {
   status: 'idle' | 'checking' | 'available' | 'current' | 'downloading' | 'installing' | 'installError' | 'error'
-  version: string | null; publishedAt: number | null; notes: string | null; error: string | null; progress: number | null; canInstall: boolean
+  version: string | null; publishedAt: number | null; notes: string | null; error: string | null; canInstall: boolean
+  downloadedBytes: number; totalBytes: number | null
 }
 export interface AppSnapshot {
   systemLanguage?: Language

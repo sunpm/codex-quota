@@ -5,7 +5,7 @@ import { ChartNoAxesCombined, List, ChartPie, ChevronRight, Settings as Settings
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { backendText, locale, t } from './lib/i18n'
+import { backendText, locale, t, updateDownloadLabel } from './lib/i18n'
 import { localizePreview } from './lib/preview'
 import type { Page, SettingsSection, UsageService, UsageSummary } from './types'
 import { actionError, connected, execute, initialize, isDesktop, isPreview, openUpdates, snapshot, usageRevision, windowVisible } from './lib/app'
@@ -30,10 +30,10 @@ const requestedPage = searchParams.get('page')
 const initialPage: Page = requestedPage === 'overview' || requestedPage === 'details' || requestedPage === 'quota' || requestedPage === 'settings' ? requestedPage : isDesktop ? 'quota' : 'overview'
 
 const updateLabel = computed(() => {
-  const { status, version, progress } = snapshot.value.update
+  const { status, version } = snapshot.value.update
   switch (status) {
     case 'available': return t('更新至 v{version}', { version: version ?? '' })
-    case 'downloading': return t('正在下载{progress}', { progress: progress == null ? '' : ` ${Math.round(progress)}%` })
+    case 'downloading': return updateDownloadLabel(snapshot.value.update)
     case 'installing': return t('正在安装…')
     case 'installError': return t('重试更新')
     default: return ''

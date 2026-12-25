@@ -1,7 +1,7 @@
 import { computed } from 'vue'
 import { usePreferredLanguages } from '@vueuse/core'
 import { snapshot } from './app'
-import type { QuotaRetry } from '@/types'
+import type { QuotaRetry, UpdateState } from '@/types'
 import appMessages from '@/locales/app'
 import settingsMessages from '@/locales/settings'
 import usageMessages from '@/locales/usage'
@@ -49,6 +49,11 @@ export function backendText(message: string): string {
     if (match?.groups) return interpolate(translation, match.groups)
   }
   return message
+}
+
+export function updateDownloadLabel({ downloadedBytes, totalBytes }: UpdateState) {
+  const progress = totalBytes == null ? '' : ` ${Math.round(downloadedBytes / totalBytes * 100)}%`
+  return t('正在下载{progress}', { progress })
 }
 
 export function quotaRefreshStatus({ error, retry }: { error: string | null; retry?: QuotaRetry | null }, now: number) {
