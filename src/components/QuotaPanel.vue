@@ -91,6 +91,7 @@ const axisDate = computed(() => new Intl.DateTimeFormat(locale.value, period.val
   : { month: 'numeric', day: 'numeric' }))
 function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreOption {
   const segments = [...new Set(points.map(point => point.segment))]
+  const baseColor = '#647d93'
   return {
     grid: { left: 42, right: 12, top: 9, bottom: 23 },
     tooltip: { trigger: 'axis', showContent: false, axisPointer: { type: 'line', snap: false } },
@@ -102,13 +103,22 @@ function trend(series: QuotaSeries, points: QuotaSeries['points']): EChartsCoreO
     yAxis: { type: 'value', min: 0, max: 100, interval: 50, axisLabel: { fontSize: 10, formatter: '{value}%' }, splitLine: { lineStyle: { color: '#88888820' } } },
     visualMap: {
       type: 'piecewise', show: false, dimension: 1,
-      pieces: [{ lt: 80, color: '#647d93' }, { gte: 80, lt: 100, color: '#b87530' }, { gte: 100, color: '#c33f53' }],
+      pieces: [{ lt: 80, color: baseColor }, { gte: 80, lt: 100, color: '#b87530' }, { gte: 100, color: '#c33f53' }],
     },
     series: segments.map(segment => {
       const data = points.filter(point => point.segment === segment).map(point => [point.date * 1000, point.usedPercent])
       return {
         name: quotaLabel(series.window.durationMinutes, series.window.label), type: 'line', triggerEvent: 'line',
-        symbol: 'circle', symbolSize: 4, showSymbol: data.length === 1, lineStyle: { width: 2 }, data,
+        symbol: 'circle', symbolSize: 4, showSymbol: data.length === 1,
+        lineStyle: { width: 2 },
+        areaStyle: {
+          opacity: 0.4,
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: baseColor }, { offset: 1, color: `${baseColor}00` }],
+          },
+        },
+        data,
       }
     }),
   }
