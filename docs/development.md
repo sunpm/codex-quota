@@ -77,7 +77,13 @@ macOS 与 Windows 共用 `node scripts/build.mjs`，安装包输出到 `dist/`�
 bash scripts/test.sh
 ```
 
-`scripts/test.sh` 包含 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`，无需在它之前重复执行；该入口执行编译检查，不代表已覆盖运行时行为。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 仅在 PR 和推送到 `main` 时运行。Apple Silicon 和 Intel 分别使用 `macos-15` 和 `macos-15-intel` 原生编译，Windows x64 使用 `windows-latest`。
+`scripts/test.sh` 先运行 Codex 额度恢复回归测试，再执行 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 在 PR 和推送到 `main` 时运行测试和编译检查。Apple Silicon 和 Intel 分别使用 `macos-15` 和 `macos-15-intel`，Windows x64 使用 `windows-latest`。
+
+单独运行 [额度恢复回归测试](../crates/quota-core/tests/quota_recovery.rs) 可离线检查旧周期回退、跨重启通知去重和重置时间偏差。测试直接调用 `quota-core`，无需登录，也不会发送系统通知。
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml -p quota-core --test quota_recovery
+```
 
 新增依赖后按既有流程运行 `node scripts/collect-licenses.mjs` 重新生成随包许可。
 
@@ -154,8 +160,6 @@ pnpm --dir site dev
 `quota.lowNotifications` 控制提醒（默认关闭）。`quota.lowThreshold.fiveHour` 和 `quota.lowThreshold.weekly` 分别对应 300 分钟与 10080 分钟窗口。其他窗口使用 `quota.lowThreshold`。新键缺失时继承该旧键，未配置时用 20%；三项均接受 1–99 的整数百分比。修改阈值只清除对应时长窗口的观测基线。阈值在偏好读取和保存命令各自的入口校验，内部按类型传递。触发规则见[提醒与公开动态](notifications/README.md)。
 
 本次 `bash scripts/test.sh` 的 TypeScript 检查、Vite 构建和本机 Rust 编译通过，保留既有 chunk 大小提示。Chrome 完成一次离线设置关键流程：默认关闭、开启后阈值 `20`、保存 `25` 并切页保留、输入 `100` 被原生校验阻止，以及关闭监测时的禁用状态。Tab、方向键及 Enter 操作通过；默认、聚焦、失焦状态和相邻控件对齐均已观察。界面复用现有 Switch、Button、原生数字输入和主题，未引入设计系统变更。
-
-初次实现阶段只完成编译与离线界面验收。仓库当前没有自动化测试，本次未新增测试、临时断言或测试夹具。
 
 ### 实机补充验收（2026-11-13）
 
