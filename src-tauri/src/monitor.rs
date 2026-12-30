@@ -323,23 +323,22 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
             return;
         }
         match result {
-            Some(Ok(sample)) => {
+            Some(Ok(mut sample)) => {
                 let time = now();
                 let settings = store.snapshot.settings.clone();
                 let language = store.snapshot.language();
                 let continuous = store.continuous;
-                store.saved.quota_history.observe(
+                store.continuous = store.saved.quota_history.reconcile_and_observe(
                     &sample.fingerprint,
-                    &sample.windows,
+                    &mut sample.windows,
                     time,
                     continuous,
                     settings.refresh_interval as f64 * 3.0,
                 );
-                store.continuous = true;
                 let recovered = store
                     .saved
                     .recovery
-                    .observe(&sample.fingerprint, &sample.windows);
+                    .observe(&sample.fingerprint, &sample.windows, time);
                 if settings.recovery_notifications && !recovered.is_empty() {
                     let labels = recovered
                         .iter()
@@ -476,7 +475,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     history: store.saved.quota_history.series.clone(),
                     error: None,
                     retry: None,
-                    last_success: Some(time),
+                    last_success: store.saved.quota_history.last_observation,
                     refreshing: false,
                 };
             }

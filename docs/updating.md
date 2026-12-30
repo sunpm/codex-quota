@@ -149,9 +149,10 @@ GitHub Actions 配置：
 
 ## 验证
 
-macOS 或 Windows Git Bash 使用 `bash scripts/test.sh`，它依次运行前端类型检查与构建、Rust 编译检查。Windows PowerShell 的同等编译检查为：
+macOS 或 Windows Git Bash 使用 `bash scripts/test.sh`，它依次运行额度恢复回归测试、前端类型检查与构建、Rust 编译检查。Windows PowerShell 可执行以下命令。
 
 ```powershell
+cargo test --locked --manifest-path src-tauri/Cargo.toml -p quota-core --test quota_recovery
 pnpm build
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```

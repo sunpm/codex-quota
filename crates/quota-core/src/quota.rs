@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+// 同一周期的 Codex 重置时间实测会前后浮动 1–2 秒。
+const RESET_DRIFT_SECONDS: f64 = 2.0;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitsResponse {
@@ -224,25 +227,53 @@ pub struct RecoveryState {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct RecoveryTracker {
     pub state: Option<RecoveryState>,
+    observed_cycles: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
 impl RecoveryTracker {
-    pub fn observe(&mut self, account: &str, windows: &[QuotaWindow]) -> Vec<QuotaWindow> {
+    pub fn observe(
+        &mut self,
+        account: &str,
+        windows: &[QuotaWindow],
+        now: f64,
+    ) -> Vec<QuotaWindow> {
+        self.observed_cycles.retain(|_, windows| {
+            windows.retain(|_, deadline| *deadline > now);
+            !windows.is_empty()
+        });
         let previous = self
             .state
             .as_ref()
             .filter(|state| state.account_fingerprint == account);
-        let recovered = windows
-            .iter()
-            .filter(|window| {
-                previous
-                    .and_then(|state| state.used_by_window.get(&window.id))
-                    .is_some_and(|old| *old > 0.0 && window.used_percent == 0.0)
-            })
-            .cloned()
-            .collect();
+        let mut recovered = Vec::new();
+        for window in windows {
+            if window.used_percent != 0.0 {
+                continue;
+            }
+            if let Some(deadline) = window.resets_at {
+                if deadline <= now {
+                    continue;
+                }
+                let observed = self.observed_cycles.entry(account.into()).or_default();
+                if observed
+                    .get(&window.id)
+                    .is_some_and(|last| deadline <= last + RESET_DRIFT_SECONDS)
+                {
+                    continue;
+                }
+                // 满额期间重置时间仍可能后移，持续记录，直到首次使用后固定。
+                observed.insert(window.id.clone(), deadline);
+            }
+            if previous
+                .and_then(|state| state.used_by_window.get(&window.id))
+                .is_some_and(|used| *used > 0.0)
+            {
+                recovered.push(window.clone());
+            }
+        }
         self.state = Some(RecoveryState {
             account_fingerprint: account.into(),
             used_by_window: windows
@@ -473,14 +504,15 @@ pub struct QuotaHistory {
 }
 
 impl QuotaHistory {
-    pub fn observe(
+    /// 保留各窗口最新周期的读数。整批窗口均来自旧周期时返回 false。
+    pub fn reconcile_and_observe(
         &mut self,
         account: &str,
-        windows: &[QuotaWindow],
+        windows: &mut [QuotaWindow],
         date: f64,
         continuous: bool,
         maximum_gap: f64,
-    ) {
+    ) -> bool {
         if self.account_fingerprint.as_deref() != Some(account) {
             self.series.clear();
             self.last_observation = None;
@@ -492,6 +524,7 @@ impl QuotaHistory {
                 .retain(|point| point.date >= date - 7.0 * 86400.0);
             !series.points.is_empty()
         });
+        let mut accepted = windows.is_empty();
         for window in windows {
             let series = self
                 .series
@@ -500,6 +533,23 @@ impl QuotaHistory {
                     window: window.clone(),
                     points: Vec::new(),
                 });
+            // 缺少重置时间的采样仍按未知展示，比较周期时沿用最近一次已知时间。
+            let last_reset = series
+                .window
+                .resets_at
+                .or_else(|| series.points.iter().rev().find_map(|point| point.resets_at));
+            if let (Some(incoming), Some(current)) = (window.resets_at, last_reset) {
+                if incoming + RESET_DRIFT_SECONDS < current {
+                    // 旧周期响应不能覆盖当前窗口，也不能把保留的读数当成一次新采样。
+                    window.clone_from(&series.window);
+                    continue;
+                }
+                // 趋势与各类提醒用同一个时间标识周期，秒级偏差不应重置它们的基线。
+                if (incoming - current).abs() <= RESET_DRIFT_SECONDS {
+                    window.resets_at = Some(current);
+                }
+            }
+            accepted = true;
             let last = series.points.last();
             let connects = last.is_some_and(|point| {
                 continuous
@@ -529,6 +579,9 @@ impl QuotaHistory {
             }
             series.window = window.clone();
         }
-        self.last_observation = Some(date);
+        if accepted {
+            self.last_observation = Some(date);
+        }
+        accepted
     }
 }
