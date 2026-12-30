@@ -2,6 +2,35 @@
 
 以下按仓库 Git 标签和提交记录整理。各版本安装包与发布说明见 [GitHub Releases](https://github.com/sunpm/codex-quota/releases)。旧版本提及的其他服务属于历史功能，当前应用仅接入和展示 Codex 与 Antigravity。
 
+## [0.44.0](https://github.com/sunpm/codex-quota/releases/tag/v0.44.0)
+
+<!-- app-summary -->
+
+### 新增
+
+* 在更新窗口显示已下载大小和更新包总大小
+* 为额度消耗趋势添加渐变填充
+
+### 修复
+
+* 修复 Codex 额度重置后余量回退和重复提醒
+
+<details><summary>完整变更记录</summary>
+
+<!-- Release notes generated using configuration in .github/release.yml at 59c79a01f99a166a58b2cee3bc7d3c12f3e281dd -->
+
+### What's Changed
+#### 更新内容
+* ci(release): 更新共享发布流程并按 Mac 架构分配构建机 by @sunpm in https://github.com/sunpm/codex-quota/pull/125
+* feat(updater): 在更新窗口显示已下载大小和更新包总大小 by @sunpm in https://github.com/sunpm/codex-quota/pull/126
+* feat(quota): 为额度消耗趋势添加渐变填充 by @sunpm in https://github.com/sunpm/codex-quota/pull/127
+* fix(quota): 修复 Codex 额度重置后余量回退和重复提醒 by @sunpm in https://github.com/sunpm/codex-quota/pull/128
+
+
+**Full Changelog**: https://github.com/sunpm/codex-quota/compare/v0.43.0...v0.44.0
+
+</details>
+
 ## [0.43.0](https://github.com/sunpm/codex-quota/releases/tag/v0.43.0)
 
 <!-- app-summary -->
