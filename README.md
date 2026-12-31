@@ -69,6 +69,8 @@
 
 **macOS 13+ · Homebrew**
 
+如果之前用 DMG 安装过，先退出 Codex Quota，将原来的应用移出「应用程序」，再运行下方命令。
+
 ```sh
 brew install --cask sunpm/tap/codex-quota
 ```

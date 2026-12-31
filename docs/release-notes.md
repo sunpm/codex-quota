@@ -2,6 +2,8 @@
 
 支持 macOS 13 或更高版本。使用 Homebrew 安装时会自动选择对应芯片的版本。
 
+从 DMG 版改用 Homebrew 时，先在应用菜单中选择「退出 Codex Quota」，将原来的 **Codex Quota.app** 暂时移出「应用程序」，再运行下方命令。
+
 ```sh
 brew install --cask sunpm/tap/codex-quota
 ```
@@ -41,7 +43,13 @@ open "/Applications/Codex Quota.app"
 
 ## 更新已有版本
 
+**Homebrew 升级**　退出 Codex Quota 后运行以下命令。
+
+```sh
+brew upgrade --cask sunpm/tap/codex-quota
+```
+
 - **跨平台版（0.23 起）** 默认自动检查更新，也可前往「设置 → 通用 → 软件更新」点击「检查更新」。确认安装后，应用会下载更新并在安装完成后重启。
-- **旧 Mac 版（Swift / Sparkle）** 需要先按 `⌘Q` 退出应用，再手动安装对应芯片的 DMG。新版沿用原有设置和用量历史，之后可在应用内更新。
+- **旧 Mac 版（Swift / Sparkle）** 先按 `⌘Q` 退出旧版，再通过 Homebrew 或 DMG 安装新版。新版沿用原有设置和用量历史，之后可在应用内更新。
 
 如果安装或更新仍未完成，可附上系统版本、安装包名称和错误提示[反馈问题](https://github.com/sunpm/codex-quota/issues)。
