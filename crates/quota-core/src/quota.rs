@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub fn fingerprint(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,20 +90,7 @@ impl LimitsResponse {
                 ]
                 .into_iter()
                 .filter_map(move |(slot, value)| {
-                    let value = value.as_ref()?;
-                    let used = value.used_percent?;
-                    if !used.is_finite() || !(0.0..=100.0).contains(&used) {
-                        return None;
-                    }
-                    Some(QuotaWindow {
-                        id: format!("{key}:{slot}:{}", value.window_duration_mins.unwrap_or(0)),
-                        bucket: key.clone(),
-                        name: bucket.limit_name.clone().unwrap_or_else(|| key.clone()),
-                        used_percent: used,
-                        duration_minutes: value.window_duration_mins,
-                        resets_at: value.resets_at.filter(|v| v.is_finite()),
-                        label: None,
-                    })
+                    value.as_ref()?.window(key, slot, bucket.limit_name.as_deref())
                 })
             })
             .collect()
@@ -178,9 +170,32 @@ pub enum CodexCredits {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitWindow {
+    #[serde(alias = "used_percent")]
     pub used_percent: Option<f64>,
+    #[serde(alias = "window_minutes")]
     pub window_duration_mins: Option<i64>,
+    #[serde(alias = "resets_at")]
     pub resets_at: Option<f64>,
+}
+
+impl LimitWindow {
+    pub(crate) fn window(
+        &self,
+        bucket: &str,
+        slot: &str,
+        name: Option<&str>,
+    ) -> Option<QuotaWindow> {
+        let used_percent = self.used_percent.filter(|v| (0.0..=100.0).contains(v))?;
+        Some(QuotaWindow {
+            id: format!("{bucket}:{slot}:{}", self.window_duration_mins.unwrap_or(0)),
+            bucket: bucket.into(),
+            name: name.unwrap_or(bucket).into(),
+            used_percent,
+            duration_minutes: self.window_duration_mins,
+            resets_at: self.resets_at.filter(|v| v.is_finite()),
+            label: None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -196,6 +211,10 @@ pub struct QuotaWindow {
 }
 
 impl QuotaWindow {
+    pub(crate) fn starts_at(&self) -> Option<f64> {
+        Some(self.resets_at? - self.duration_minutes? as f64 * 60.0)
+    }
+
     pub fn remaining(&self) -> f64 {
         (100.0 - self.used_percent).clamp(0.0, 100.0)
     }
@@ -247,7 +266,12 @@ impl RecoveryTracker {
             .filter(|state| state.account_fingerprint == account);
         let mut recovered = Vec::new();
         for window in windows {
-            if window.used_percent != 0.0 {
+            let previous_used = previous
+                .and_then(|state| state.used_by_window.get(&window.id))
+                .copied();
+            let full = window.used_percent == 0.0;
+            // 满额时重置时间会随查询后移，首次使用时才确定这一轮的截止时间。
+            if !full && previous_used != Some(0.0) {
                 continue;
             }
             if let Some(deadline) = window.resets_at {
@@ -261,13 +285,9 @@ impl RecoveryTracker {
                 {
                     continue;
                 }
-                // 满额期间重置时间仍可能后移，持续记录，直到首次使用后固定。
                 observed.insert(window.id.clone(), deadline);
             }
-            if previous
-                .and_then(|state| state.used_by_window.get(&window.id))
-                .is_some_and(|used| *used > 0.0)
-            {
+            if full && previous_used.is_some_and(|used| used > 0.0) {
                 recovered.push(window.clone());
             }
         }
@@ -396,6 +416,8 @@ impl LowQuotaTracker {
 #[serde(rename_all = "camelCase")]
 struct DeadlineReminderState {
     deadline: f64,
+    #[serde(default)]
+    cycle: Option<f64>,
     observed_minutes: BTreeSet<u32>,
 }
 
@@ -415,6 +437,7 @@ impl DeadlineReminderTracker {
         &mut self,
         key: String,
         deadline: f64,
+        cycle: f64,
         now: f64,
         lead_minutes: &[u32],
     ) -> Option<u32> {
@@ -426,12 +449,14 @@ impl DeadlineReminderTracker {
             .entry(key)
             .or_insert_with(|| DeadlineReminderState {
                 deadline,
+                cycle: Some(cycle),
                 observed_minutes: BTreeSet::new(),
             });
-        if state.deadline != deadline {
-            state.deadline = deadline;
+        if state.cycle.unwrap_or(state.deadline) != cycle {
             state.observed_minutes.clear();
         }
+        state.deadline = deadline;
+        state.cycle = Some(cycle);
         let due = lead_minutes
             .iter()
             .copied()
@@ -477,12 +502,81 @@ impl RefreshSchedule {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct CreditInventory {
+    available: BTreeMap<String, Option<f64>>,
+    complete: bool,
+}
+
+impl CreditInventory {
+    fn compare(
+        previous: Option<&Self>,
+        summary: Option<&RateLimitResetCredits>,
+        now: f64,
+    ) -> (Option<Self>, bool) {
+        let Some(RateLimitResetCredits {
+            available_count,
+            credits: Some(rows),
+        }) = summary
+        else {
+            return (None, false);
+        };
+        let mut available = BTreeMap::new();
+        let mut redeemed = BTreeSet::new();
+        let mut complete = true;
+        for credit in rows {
+            if credit.reset_type != "codexRateLimits" || credit.id.is_empty() {
+                complete = false;
+                continue;
+            }
+            let id = fingerprint(&credit.id);
+            match credit.status.as_str() {
+                "available" => {
+                    available.insert(id, credit.expires_at);
+                }
+                "redeemed" => {
+                    redeemed.insert(id);
+                }
+                _ => complete = false,
+            }
+        }
+        complete &= *available_count == available.len() as u64;
+        let consumed = previous.is_some_and(|old| {
+            old.available.iter().any(|(id, expires)| {
+                // 列表可能截断。只有两次明细完整、未过期的卡消失且总数减少时才采信缺行。
+                redeemed.contains(id)
+                    || (old.complete
+                        && complete
+                        && expires.is_some_and(|time| time > now)
+                        && !available.contains_key(id)
+                        && available.len() < old.available.len())
+            })
+        });
+        (
+            Some(Self {
+                available,
+                complete,
+            }),
+            consumed,
+        )
+    }
+}
+
+#[derive(Default)]
+pub struct QuotaEvidence<'a> {
+    pub reset_credits: Option<&'a RateLimitResetCredits>,
+    pub logs: crate::QuotaLogEvidence,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaPoint {
     pub date: f64,
     pub used_percent: f64,
     pub segment: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starts_new_cycle: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -492,11 +586,24 @@ pub struct QuotaSeries {
     pub points: Vec<QuotaPoint>,
 }
 
+pub(crate) enum Cycle {
+    Stale,
+    Same(f64),
+    Baseline,
+    PossibleReset {
+        start: f64,
+        previous_date: f64,
+        previous_used: f64,
+        current: f64,
+    },
+    Reset,
+}
+
 impl QuotaSeries {
-    fn reconcile_reset(&self, window: &mut QuotaWindow, now: f64, maximum_gap: f64) -> bool {
+    pub(crate) fn cycle(&self, window: &QuotaWindow, now: f64, maximum_gap: f64) -> Cycle {
         // 缺失的时间仍按未知展示，下一次比较从历史中找最近的已知值。
         let Some(incoming) = window.resets_at else {
-            return true;
+            return Cycle::Baseline;
         };
         let Some((last, current)) = self
             .points
@@ -504,49 +611,118 @@ impl QuotaSeries {
             .rev()
             .find_map(|point| point.resets_at.map(|reset| (point, reset)))
         else {
-            return true;
+            return Cycle::Baseline;
         };
-        if incoming == current {
-            return true;
+        if incoming == current || self.window.resets_at == Some(incoming) {
+            return Cycle::Same(current);
         }
-
-        let duration = window.duration_minutes.map(|minutes| minutes as f64 * 60.0);
         if incoming < current {
             if incoming <= now {
-                return false;
+                return Cycle::Stale;
             }
-            // 提前重置时两个截止时间都还在未来。仅旧窗口覆盖的时段内应有重置前的用量。
-            if let Some(duration) = duration {
-                let start = self.points.partition_point(|p| p.date < incoming - duration);
-                let end = self.points.partition_point(|p| p.date < current - duration);
-                if self.points[start..end].iter().any(|point| {
-                    point.used_percent > 0.0 && point.resets_at.is_some_and(|reset| reset < current)
-                }) {
-                    return false;
+            if self.matches_previous_cycle(incoming, current) {
+                return Cycle::Stale;
+            }
+            if self.points.first().is_some_and(|first| {
+                first.used_percent == 0.0
+                    && first
+                        .resets_at
+                        .is_some_and(|reset| incoming < reset - maximum_gap)
+            }) {
+                return Cycle::Stale;
+            }
+        } else {
+            let start = window.starts_at();
+            if last.used_percent == 0.0 {
+                return Cycle::Baseline;
+            }
+            if let Some(start) = start {
+                if start > now {
+                    return Cycle::Same(current);
+                }
+                if start <= last.date {
+                    // 以起点前的同周期读数确认回落，不能让迟到的旧响应推迟重置。
+                    let boundary = self.points.partition_point(|point| point.date < start);
+                    if window.used_percent < last.used_percent
+                        && self.points[..boundary].last().is_some_and(|prior| {
+                            prior.resets_at == Some(current)
+                                && prior.used_percent > window.used_percent
+                        })
+                    {
+                        return Cycle::Reset;
+                    }
+                    return Cycle::Same(current);
                 }
             }
-            // 首次监测就是满额时，缺少上一轮用量。只在此时按采样间隔估计周期起点。
-            if last.used_percent == 0.0
-                && self.points.first().is_some_and(|first| {
-                    first.used_percent == 0.0
-                        && first.resets_at.is_some_and(|reset| incoming < reset - maximum_gap)
-                })
-            {
-                return false;
+            if current <= now || window.used_percent < last.used_percent {
+                return Cycle::Reset;
             }
-        } else if current <= now
-            || last.used_percent == 0.0
-            || duration.map_or_else(
-                || window.used_percent < last.used_percent,
-                |seconds| incoming - seconds > last.date,
-            )
-        {
-            // 满额时截止时间会随查询后移。使用后，新的窗口起点应晚于上次采样。
-            return true;
+            if let Some(start) = start {
+                return Cycle::PossibleReset {
+                    start,
+                    previous_date: last.date,
+                    previous_used: last.used_percent,
+                    current,
+                };
+            }
         }
-        // 活跃周期内的时间修正不改变趋势和提醒的周期标识。
-        window.resets_at = Some(current);
-        true
+        Cycle::Same(current)
+    }
+
+    fn matches_previous_cycle(&self, incoming: f64, current: f64) -> bool {
+        let Some(minutes) = self.window.duration_minutes else {
+            return false;
+        };
+        let duration = minutes as f64 * 60.0;
+        let current_start = current - duration;
+        let first = self
+            .points
+            .partition_point(|p| p.date < incoming - duration);
+        self.points[first..].windows(2).rev().any(|pair| {
+            let (prior, next) = (&pair[0], &pair[1]);
+            // 旧版没有重置标记，只有起点前用量确实回落才采信历史分界。
+            let reset = next.starts_new_cycle
+                || (prior.date < current_start && prior.used_percent > next.used_percent);
+            // 迟到的旧响应可能正好落在两次时间修正之间，按更接近的已知截止时间归属。
+            reset
+                && prior
+                    .resets_at
+                    .is_some_and(|old| (incoming - old).abs() < current - incoming)
+        })
+    }
+
+    fn push(&mut self, date: f64, used_percent: f64, cycle: Cycle, uninterrupted: bool) {
+        let resets_at = match cycle {
+            Cycle::Same(reset) => Some(reset),
+            _ => self.window.resets_at,
+        };
+        let last = self.points.last();
+        let connects = last.is_some_and(|point| {
+            uninterrupted
+                && date > point.date
+                && point.resets_at == resets_at
+                && used_percent >= point.used_percent
+                && !matches!(cycle, Cycle::Reset)
+        });
+        let segment = last.map_or(0, |point| point.segment) + u64::from(!connects);
+        let point = QuotaPoint {
+            date,
+            used_percent,
+            segment,
+            resets_at,
+            starts_new_cycle: matches!(cycle, Cycle::Reset),
+        };
+        let count = self.points.len();
+        // 五分钟内只合并同段内部采样，保留重置和中断后的起点。
+        if connects
+            && count > 1
+            && self.points[count - 2].segment == segment
+            && (self.points[count - 1].date / 300.0).floor() == (date / 300.0).floor()
+        {
+            self.points[count - 1] = point;
+        } else {
+            self.points.push(point);
+        }
     }
 }
 
@@ -556,9 +732,38 @@ pub struct QuotaHistory {
     pub account_fingerprint: Option<String>,
     pub series: BTreeMap<String, QuotaSeries>,
     pub last_observation: Option<f64>,
+    reset_inventory: Option<CreditInventory>,
 }
 
 impl QuotaHistory {
+    pub(crate) fn uninterrupted(
+        &self,
+        series: &QuotaSeries,
+        date: f64,
+        continuous: bool,
+        maximum_gap: f64,
+    ) -> bool {
+        continuous
+            && series.points.last().is_some_and(|point| {
+                Some(point.date) == self.last_observation && date - point.date <= maximum_gap
+            })
+    }
+
+    /// 窗口保留实时截止时间；趋势和提醒共用历史中的稳定周期标识。
+    pub fn tracking_windows(&self, windows: &[QuotaWindow]) -> Vec<QuotaWindow> {
+        windows
+            .iter()
+            .map(|window| {
+                let mut tracked = window.clone();
+                tracked.resets_at = self.series[&window.id]
+                    .points
+                    .last()
+                    .and_then(|p| p.resets_at);
+                tracked
+            })
+            .collect()
+    }
+
     /// 保留各窗口最新周期的读数。整批窗口均来自旧周期时返回 false。
     pub fn reconcile_and_observe(
         &mut self,
@@ -567,11 +772,13 @@ impl QuotaHistory {
         date: f64,
         continuous: bool,
         maximum_gap: f64,
+        evidence: QuotaEvidence<'_>,
     ) -> bool {
         if self.account_fingerprint.as_deref() != Some(account) {
-            self.series.clear();
-            self.last_observation = None;
-            self.account_fingerprint = Some(account.into());
+            *self = Self {
+                account_fingerprint: Some(account.into()),
+                ..Self::default()
+            };
         }
         self.series.retain(|_, series| {
             series
@@ -579,8 +786,14 @@ impl QuotaHistory {
                 .retain(|point| point.date >= date - 7.0 * 86400.0);
             !series.points.is_empty()
         });
+        let (inventory, consumed) =
+            CreditInventory::compare(self.reset_inventory.as_ref(), evidence.reset_credits, date);
         let mut accepted = windows.is_empty();
         for window in windows {
+            let uninterrupted = self
+                .series
+                .get(&window.id)
+                .is_some_and(|series| self.uninterrupted(series, date, continuous, maximum_gap));
             let series = self
                 .series
                 .entry(window.id.clone())
@@ -588,41 +801,37 @@ impl QuotaHistory {
                     window: window.clone(),
                     points: Vec::new(),
                 });
-            if !series.reconcile_reset(window, date, maximum_gap) {
-                window.clone_from(&series.window);
-                continue;
-            }
-            accepted = true;
-            let last = series.points.last();
-            let connects = last.is_some_and(|point| {
-                continuous
-                    && Some(point.date) == self.last_observation
-                    && date > point.date
-                    && date - point.date <= maximum_gap
-                    && series.window.resets_at == window.resets_at
-                    && window.used_percent >= point.used_percent
-            });
-            let segment = last.map_or(0, |point| point.segment) + u64::from(!connects);
-            let point = QuotaPoint {
-                date,
-                used_percent: window.used_percent,
-                segment,
-                resets_at: window.resets_at,
+            let logged = evidence.logs.readings.get(&window.id);
+            let credit = consumed
+                && window.bucket == "codex"
+                && matches!(window.duration_minutes, Some(300 | 10080));
+            let cycle = match series.cycle(window, date, maximum_gap) {
+                Cycle::Stale => {
+                    window.clone_from(&series.window);
+                    continue;
+                }
+                Cycle::PossibleReset { .. } if credit || logged.is_some() => Cycle::Reset,
+                Cycle::PossibleReset { current, .. } if uninterrupted => Cycle::Same(current),
+                // 中断期间可能已重置并再次消耗。只建立新基线，不据此认定发生过恢复。
+                Cycle::PossibleReset { .. } => Cycle::Baseline,
+                cycle => cycle,
             };
-            let count = series.points.len();
-            // 五分钟内只合并同段内部采样，保留重置和中断后的起点。
-            if connects
-                && count > 1
-                && series.points[count - 2].segment == segment
-                && (series.points[count - 1].date / 300.0).floor() == (date / 300.0).floor()
-            {
-                series.points[count - 1] = point;
+            accepted = true;
+            series.window.clone_from(window);
+            if let (Cycle::Reset, Some(&(time, used))) = (&cycle, logged) {
+                series.push(time, used, Cycle::Reset, false);
+                series.push(
+                    date,
+                    window.used_percent,
+                    Cycle::Baseline,
+                    date - time <= maximum_gap,
+                );
             } else {
-                series.points.push(point);
+                series.push(date, window.used_percent, cycle, uninterrupted);
             }
-            series.window = window.clone();
         }
         if accepted {
+            self.reset_inventory = inventory;
             self.last_observation = Some(date);
         }
         accepted

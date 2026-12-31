@@ -240,8 +240,10 @@ export function dailyQuotaUsage({ points }: QuotaSeries, midnight: number, end =
     }
 
     if (previous.date >= midnight) complete = false
-    if (previous.resetsAt !== undefined && point.resetsAt !== undefined &&
-        previous.resetsAt >= midnight && previous.resetsAt < end && previous.resetsAt <= point.date && point.resetsAt > previous.resetsAt) {
+    // 日内确认提前重置后，新周期已用量全部属于当天；缺少证据时只能确认净增量。
+    const scheduledReset = previous.resetsAt !== undefined && point.resetsAt !== undefined &&
+      previous.resetsAt >= midnight && previous.resetsAt < end && previous.resetsAt <= point.date && point.resetsAt > previous.resetsAt
+    if (scheduledReset || (point.startsNewCycle && previous.date >= midnight)) {
       used += point.usedPercent
     } else if (previous.date >= midnight) {
       used += Math.max(0, increase)

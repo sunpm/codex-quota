@@ -1,11 +1,11 @@
 use crate::{
     antigravity::FailureKind,
-    client::{fingerprint, CodexClient},
+    client::CodexClient,
     session_titles::TitleReader,
     state::*,
 };
 use quota_core::{
-    is_anthropic_model, localized_format, LocalUsageReader, ModelPricing, ResetAnnouncementFeed,
+    fingerprint, is_anthropic_model, localized_format, LocalUsageReader, ModelPricing, ResetAnnouncementFeed,
     OFFICIAL_PRICE_SOURCES,
 };
 use std::{
@@ -315,6 +315,25 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
         _ = activity.changed() => { client.stop().await; None },
     };
     drop(client);
+    let time = now();
+    let gap = if let Some(Ok(sample)) = &result {
+        let store = state.store.lock().unwrap();
+        store.saved.quota_history.gap(
+            &sample.fingerprint,
+            &sample.windows,
+            time,
+            store.continuous,
+            store.snapshot.settings.refresh_interval as f64 * 3.0,
+        )
+    } else {
+        None
+    };
+    let logs = if let Some(gap) = gap {
+        let home = state.codex_home.clone();
+        tauri::async_runtime::spawn_blocking(move || gap.read(&home)).await.unwrap_or_default()
+    } else {
+        Default::default()
+    };
     let mut messages: Vec<(String, String)> = Vec::new();
     {
         let mut store = state.store.lock().unwrap();
@@ -324,7 +343,6 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
         }
         match result {
             Some(Ok(mut sample)) => {
-                let time = now();
                 let settings = store.snapshot.settings.clone();
                 let language = store.snapshot.language();
                 let continuous = store.continuous;
@@ -334,11 +352,13 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     time,
                     continuous,
                     settings.refresh_interval as f64 * 3.0,
+                    quota_core::QuotaEvidence { reset_credits: sample.reset_credits.as_ref(), logs },
                 );
+                let tracked = store.saved.quota_history.tracking_windows(&sample.windows);
                 let recovered = store
                     .saved
                     .recovery
-                    .observe(&sample.fingerprint, &sample.windows, time);
+                    .observe(&sample.fingerprint, &tracked, time);
                 if settings.recovery_notifications && !recovered.is_empty() {
                     let labels = recovered
                         .iter()
@@ -352,7 +372,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                 }
                 let low_windows = store.saved.low_quota.observe(
                     &sample.fingerprint,
-                    &sample.windows,
+                    &tracked,
                     settings.low_quota_thresholds,
                     time,
                 );
@@ -387,6 +407,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                             let due = store.saved.deadline_reminders.observe(
                                 format!("credit:{key}"),
                                 expiration,
+                                expiration,
                                 time,
                                 &settings.reset_credit_reminder_minutes,
                             );
@@ -415,7 +436,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     ));
                 }
                 let mut upcoming_resets = Vec::new();
-                for window in &sample.windows {
+                for (window, cycle) in sample.windows.iter().zip(&tracked) {
                     let Some(deadline) = window.resets_at.filter(|deadline| *deadline > time)
                     else {
                         continue;
@@ -435,6 +456,7 @@ pub async fn refresh_quota(app: &AppHandle, force: bool) {
                     let due = store.saved.deadline_reminders.observe(
                         format!("quota:{key}"),
                         deadline,
+                        cycle.resets_at.unwrap_or(deadline),
                         time,
                         &minutes,
                     );

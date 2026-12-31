@@ -598,7 +598,7 @@ fn update_projects(
     Ok(())
 }
 
-fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usize) {
+pub(crate) fn collect_files(directory: &Path, files: &mut Vec<PathBuf>, failures: &mut usize) {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(_) => {
@@ -829,6 +829,18 @@ pub(crate) fn is_uuid(value: &str) -> bool {
         })
 }
 
+pub(crate) fn log_reader(path: &Path, offset: u64, size: u64) -> io::Result<BufReader<Box<dyn Read>>> {
+    let mut file = File::open(path)?;
+    let input: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "zst") {
+        // 默认读取全部拼接帧；解码器的 EOF 校验保留截断/损坏错误。
+        Box::new(zstd::stream::read::Decoder::new(file)?)
+    } else {
+        file.seek(SeekFrom::Start(offset))?;
+        Box::new(file.take(size.saturating_sub(offset)))
+    };
+    Ok(BufReader::with_capacity(256 * 1024, input))
+}
+
 fn parse_file(
     path: &Path,
     stamp: Stamp,
@@ -866,15 +878,7 @@ fn parse_file(
     let mut records = Vec::new();
     let mut invalid = previous.map_or(0, |p| p.complete_invalid_lines);
     let mut offset = previous.map_or(0, |p| p.offset);
-    let mut file = File::open(path)?;
-    let input: Box<dyn Read> = if compressed {
-        // 默认读取全部拼接帧；解码器的 EOF 校验保留截断/损坏错误。
-        Box::new(zstd::stream::read::Decoder::new(file)?)
-    } else {
-        file.seek(SeekFrom::Start(offset))?;
-        Box::new(file.take(stamp.size.saturating_sub(offset)))
-    };
-    let mut reader = BufReader::with_capacity(256 * 1024, input);
+    let mut reader = log_reader(path, offset, stamp.size)?;
     let mut line = Vec::new();
     let mut pending = Vec::new();
     loop {

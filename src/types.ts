@@ -78,7 +78,7 @@ export interface QuotaRetry { at: number; limited: boolean }
 export interface QuotaWindow { id: string; bucket: string; name: string; usedPercent: number; durationMinutes: number | null; resetsAt: number | null; label: string | null }
 export interface ResetCredit { id: string; resetType: string; status: string; expiresAt: number | null }
 export type CodexCredits = { kind: 'balance'; balance: string } | { kind: 'unlimited' }
-export interface QuotaSeries { window: QuotaWindow; points: { date: number; usedPercent: number; segment: number; resetsAt?: number }[] }
+export interface QuotaSeries { window: QuotaWindow; points: { date: number; usedPercent: number; segment: number; resetsAt?: number; startsNewCycle?: boolean }[] }
 export interface Announcement {
   id: string; type: string; displayLabel: string | null; status: string
   presentation: { status: string; scopeLabel: string | null } | null
