@@ -2,9 +2,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-// 同一周期的 Codex 重置时间实测会前后浮动 1–2 秒。
-const RESET_DRIFT_SECONDS: f64 = 2.0;
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitsResponse {
@@ -260,7 +257,7 @@ impl RecoveryTracker {
                 let observed = self.observed_cycles.entry(account.into()).or_default();
                 if observed
                     .get(&window.id)
-                    .is_some_and(|last| deadline <= last + RESET_DRIFT_SECONDS)
+                    .is_some_and(|last| deadline <= *last)
                 {
                     continue;
                 }
@@ -495,6 +492,64 @@ pub struct QuotaSeries {
     pub points: Vec<QuotaPoint>,
 }
 
+impl QuotaSeries {
+    fn reconcile_reset(&self, window: &mut QuotaWindow, now: f64, maximum_gap: f64) -> bool {
+        // 缺失的时间仍按未知展示，下一次比较从历史中找最近的已知值。
+        let Some(incoming) = window.resets_at else {
+            return true;
+        };
+        let Some((last, current)) = self
+            .points
+            .iter()
+            .rev()
+            .find_map(|point| point.resets_at.map(|reset| (point, reset)))
+        else {
+            return true;
+        };
+        if incoming == current {
+            return true;
+        }
+
+        let duration = window.duration_minutes.map(|minutes| minutes as f64 * 60.0);
+        if incoming < current {
+            if incoming <= now {
+                return false;
+            }
+            // 提前重置时两个截止时间都还在未来。仅旧窗口覆盖的时段内应有重置前的用量。
+            if let Some(duration) = duration {
+                let start = self.points.partition_point(|p| p.date < incoming - duration);
+                let end = self.points.partition_point(|p| p.date < current - duration);
+                if self.points[start..end].iter().any(|point| {
+                    point.used_percent > 0.0 && point.resets_at.is_some_and(|reset| reset < current)
+                }) {
+                    return false;
+                }
+            }
+            // 首次监测就是满额时，缺少上一轮用量。只在此时按采样间隔估计周期起点。
+            if last.used_percent == 0.0
+                && self.points.first().is_some_and(|first| {
+                    first.used_percent == 0.0
+                        && first.resets_at.is_some_and(|reset| incoming < reset - maximum_gap)
+                })
+            {
+                return false;
+            }
+        } else if current <= now
+            || last.used_percent == 0.0
+            || duration.map_or_else(
+                || window.used_percent < last.used_percent,
+                |seconds| incoming - seconds > last.date,
+            )
+        {
+            // 满额时截止时间会随查询后移。使用后，新的窗口起点应晚于上次采样。
+            return true;
+        }
+        // 活跃周期内的时间修正不改变趋势和提醒的周期标识。
+        window.resets_at = Some(current);
+        true
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct QuotaHistory {
@@ -533,21 +588,9 @@ impl QuotaHistory {
                     window: window.clone(),
                     points: Vec::new(),
                 });
-            // 缺少重置时间的采样仍按未知展示，比较周期时沿用最近一次已知时间。
-            let last_reset = series
-                .window
-                .resets_at
-                .or_else(|| series.points.iter().rev().find_map(|point| point.resets_at));
-            if let (Some(incoming), Some(current)) = (window.resets_at, last_reset) {
-                if incoming + RESET_DRIFT_SECONDS < current {
-                    // 旧周期响应不能覆盖当前窗口，也不能把保留的读数当成一次新采样。
-                    window.clone_from(&series.window);
-                    continue;
-                }
-                // 趋势与各类提醒用同一个时间标识周期，秒级偏差不应重置它们的基线。
-                if (incoming - current).abs() <= RESET_DRIFT_SECONDS {
-                    window.resets_at = Some(current);
-                }
+            if !series.reconcile_reset(window, date, maximum_gap) {
+                window.clone_from(&series.window);
+                continue;
             }
             accepted = true;
             let last = series.points.last();
