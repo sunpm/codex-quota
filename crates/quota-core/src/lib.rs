@@ -7,6 +7,7 @@ mod pricing;
 mod official_pricing;
 mod project;
 mod quota;
+mod quota_log;
 mod usage;
 mod usage_db;
 
@@ -17,6 +18,7 @@ pub use antigravity_ide::read_antigravity_ide_quota;
 pub use pricing::*;
 pub use official_pricing::*;
 pub use quota::*;
+pub use quota_log::*;
 pub use rust_decimal::Decimal;
 pub use usage::*;
 pub use usage_db::{

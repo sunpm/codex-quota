@@ -79,11 +79,17 @@ bash scripts/test.sh
 
 `scripts/test.sh` 先运行 Codex 额度恢复回归测试，再执行 `pnpm build`（TypeScript 检查与 Vite 构建）和 `cargo check --locked`。Windows 可在 Git Bash 执行此入口，PowerShell 命令见 [验证说明](updating.md#验证)。`.github/workflows/check.yml` 在 PR 和推送到 `main` 时运行测试和编译检查。Apple Silicon 和 Intel 分别使用 `macos-15` 和 `macos-15-intel`，Windows x64 使用 `windows-latest`。
 
-单独运行 [额度恢复回归测试](../crates/quota-core/tests/quota_recovery.rs) 可离线检查旧周期回退、跨重启通知去重和重置时间偏差。测试直接调用 `quota-core`，无需登录，也不会发送系统通知。
+单独运行 [额度恢复回归测试](../crates/quota-core/tests/quota_recovery.rs) 可离线检查实时截止时间、趋势分段、旧周期过滤、通知去重和中断后的日志与重置卡判断。测试直接调用 `quota-core`，无需登录，也不会发送系统通知。
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml -p quota-core --test quota_recovery
 ```
+
+Codex 额度窗口保留服务返回的最新有效截止时间。历史采样按周期归一化截止时间，用于趋势和提醒去重。若旧请求在新周期起点后才返回，结合起点前同一周期的用量判断是否发生回落。
+
+中断后若已用比例没有下降，`quota_log.rs` 只查找 `account_scoped` 为真、`creator_account_id` 指纹匹配且额度组、槽位、窗口时长一致的 `token_count` 读数。实时读数和日志各自推算的窗口起点都须晚于中断前的采样，且不晚于日志时间。取最早能确认用量回落的读数补入趋势，不补发通知。
+
+重置卡仅辅助判断 Codex 主额度组的 5 小时和 7 天窗口。已知可用卡转为 `redeemed`，或两次明细均完整、明确未到期的卡消失且可用总数减少，才视为兑换证据。缺失明细、卡片过期或仅有总数变化均不足以确认重置。
 
 新增依赖后按既有流程运行 `node scripts/collect-licenses.mjs` 重新生成随包许可。
 

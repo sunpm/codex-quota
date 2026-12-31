@@ -1,7 +1,6 @@
-use quota_core::{CodexCredits, IndividualLimit, LimitsResponse, QuotaWindow, RateLimitResetCredits};
+use quota_core::{fingerprint, CodexCredits, IndividualLimit, LimitsResponse, QuotaWindow, RateLimitResetCredits};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{path::PathBuf, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -62,10 +61,6 @@ pub struct CodexClient {
     input: Option<ChildStdin>,
     output: Option<BufReader<ChildStdout>>,
     next_id: u64,
-}
-
-pub fn fingerprint(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
 pub fn locate_executable() -> Result<PathBuf, ClientError> {
