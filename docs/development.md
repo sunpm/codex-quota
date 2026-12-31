@@ -139,6 +139,8 @@ pnpm --dir site dev
 
 独立首页使用 `site/src/pages/index.astro`，文档沿用 Starlight。首页版本来自根目录 `package.json`，更新摘要与更新日志共用 `CHANGELOG.md`。首页和安装页共用 `Downloads.astro`，指向 GitHub 最新正式版的固定附件名，命名约定见[升级与发布](updating.md)。`/demo/` 以示例数据运行桌面前端，复用根目录 Vite 配置的插件和路径别名。
 
+首页的 `ProductStory.astro` 在视口宽度达到 940px 时嵌入 `/demo/`，独立打开演示时才显示返回官网的入口。窄屏首次访问只展示 `docs/images/readme/` 中的额度、用量、对话和提醒特写。首页标题轮换独立于演示中的服务筛选，手动切换标题后停止轮换。
+
 在线体验和截图共用 `src/lib/preview.ts`。Codex 用量示例按取整后的日用量分组、时段占比和平均 Token 构成生成，固定种子打乱顺序，日期相对浏览当天计算。项目、对话、账号额度和 Antigravity 记录均为虚构。
 
 首页和 README 共用 `docs/images/showcase/` 下的中文深色截图。启动桌面前端的 `pnpm dev`，使用 `?preview` 离线示例、浏览器设备像素比 2、隐藏滚动条，以 1140 × 760 视口截取以下画面。
@@ -151,7 +153,7 @@ pnpm --dir site dev
 
 悬浮面板使用 `?preview&popover=1`，在 820 × 810 视口中只截取 `.popover-shell` 的 508 × 518 区域，保存为 `tray-dark.png`。README 封面和功能特写按 [cover.html](images/readme/cover.html) 中的尺寸和取景说明生成。更新后核对手机端特写是否完整。
 
-`/usage/` 和专题文档从[快速开始](usage.md)及各专题目录的 README 加载。专题 URL 由 frontmatter 的 `slug` 指定。`/install/` 与 GitHub Release 共用[安装说明](release-notes.md)。`/changelog/` 直接渲染仓库[版本历史](../CHANGELOG.md)，用本地 Git 标签提供日期，版本号链接到对应发行页。
+`/usage/` 和专题文档从[快速开始](usage.md)及各专题目录的 README 加载。专题 URL 由 frontmatter 的 `slug` 指定。共用文档中的跨页链接指向专题目录，例如 `../quota/#菜单栏与系统托盘`。桌面端的「使用说明」指向快速开始的 `#antigravity-额度` 锚点。`/install/` 与 GitHub Release 共用[安装说明](release-notes.md)。`/changelog/` 直接渲染仓库[版本历史](../CHANGELOG.md)，用本地 Git 标签提供日期，版本号链接到对应发行页。
 
 ## Codex 低额度提醒（2026-11-13）
 

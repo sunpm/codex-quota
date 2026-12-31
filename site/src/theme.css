@@ -15,3 +15,20 @@
   outline: 2px solid currentColor;
   outline-offset: var(--sl-outline-offset-inside);
 }
+
+.sl-markdown-content:has(> h3 > img) {
+  --sl-text-h2: var(--sl-text-2xl);
+  --sl-text-h3: var(--sl-text-xl);
+  --sl-content-gap-y: 0.75rem;
+}
+
+.sl-markdown-content a[href*="faq/#"] {
+  display: inline-block;
+}
+
+.sl-markdown-content h3 > img {
+  display: inline-block;
+  width: 1em;
+  margin-inline-end: 0.4em;
+  vertical-align: middle;
+}

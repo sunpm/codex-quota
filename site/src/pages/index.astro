@@ -5,7 +5,6 @@ import { version } from '../../../package.json'
 import icon from '../../../src-tauri/icons/128x128@2x.png'
 import codex from '../../../src/assets/openai.svg?url'
 import antigravity from '../../../src/assets/antigravity.svg?url'
-import usage from '../../../docs/images/showcase/usage-dark.png'
 import Downloads from '../components/Downloads.astro'
 import ProductStory from '../components/ProductStory.astro'
 import '../home.css'
@@ -72,26 +71,24 @@ const questions = [
             </button>
           </span><span class="end"><span>的</span>额度与用量</span>
         </h1>
-        <p class="description">随时查看剩余额度和重置时间，<br />按额度周期追踪项目用量和估算费用。</p>
+        <p class="description">查看剩余额度和重置时间，<br />按项目和对话分析本机用量与估算费用。</p>
         <div class="actions">
           <a class="primary" href="#downloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3.5Q4 21 6.5 21h11q2.5 0 2.5-2.5V15"/></svg>下载应用</a>
-          <a class="secondary" href="./demo/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5.3q0-2 1.7-1l11 6.7q1.6 1 0 2l-11 6.7q-1.7 1-1.7-1Z"/></svg>在线体验</a>
+          <a class="secondary" href="#demo">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5.3q0-2 1.7-1l11 6.7q1.6 1 0 2l-11 6.7q-1.7 1-1.7-1Z"/></svg>
+            <span>在线体验</span><span>查看示例</span>
+          </a>
         </div>
-        <p class="release"><a href="./changelog/">v{version}</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11</p>
+        <p class="release"><a href="./changelog/">v{version}</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11 x64</p>
       </section>
-      <figure class="stage">
-        <a class="window" href="./demo/" aria-label="用示例数据体验用量分析">
-          <img src={usage.src} width={usage.width} height={usage.height} fetchpriority="high" alt="Codex 近 30 天的 Token 构成、估算费用、每日用量与模型排行" />
-        </a>
-        <figcaption class="mobile-detail"><img src={usage.src} width={usage.width} height={usage.height} alt="Token 用量与缓存命中率特写" /></figcaption>
-      </figure>
 
       <ProductStory />
 
       <section id="downloads" aria-labelledby="download-title">
         <h2 id="download-title">下载 Codex Quota</h2>
-        <p class="release"><a href={repo + '/releases/latest'}>v{version} · GitHub Releases</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11</p>
+        <p class="release"><a href={repo + '/releases/latest'}>v{version} · GitHub Releases</a> <span>·</span> macOS 13+ <span>·</span> Windows 10 / 11 x64</p>
         <Downloads />
+        <a class="more" href="./install/#在-macos-上安装">用 Homebrew 安装<Icon name="right-caret" /></a>
         <a class="more" href="./install/">安装与首次打开<Icon name="right-caret" /></a>
       </section>
       <section id="updates" class="resources">
@@ -122,9 +119,8 @@ const questions = [
     <footer>
       <a class="wordmark" href="#top"><img src={icon.src} width="28" height="28" alt="" />Codex Quota</a>
       <a href="#downloads">下载应用</a>
-      <a href="./demo/">在线体验</a>
       <a href="./usage/">使用文档</a>
-      <a href="./changelog/">更新日志</a>
+      <a href="./usage/data/">数据与定价</a>
       <a href={repo}>GitHub</a>
       <a href={repo + '/issues'}>反馈问题</a>
       <a href={repo + '/blob/main/THIRD_PARTY_NOTICES.md'}>第三方许可</a>

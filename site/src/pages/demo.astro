@@ -18,6 +18,9 @@ const home = import.meta.env.BASE_URL.replace(/\/?$/, '/')
     <header class="demo-header">
       <a href={home}><Icon name="left-arrow" size="1rem" /><span id="back-label">返回 Codex Quota 官网</span></a>
     </header>
+    <script is:inline>
+      if (window !== window.top) document.querySelector('.demo-header').hidden = true
+    </script>
     <div id="app">
       <noscript>请开启 JavaScript 以使用交互演示。</noscript>
     </div>
@@ -36,12 +39,11 @@ const home = import.meta.env.BASE_URL.replace(/\/?$/, '/')
 
 <style>
   body {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     height: 100dvh;
   }
   .demo-header {
-    display: flex;
     padding-inline: 1rem;
     border-bottom: 1px solid var(--border);
     background: var(--card);
@@ -55,6 +57,6 @@ const home = import.meta.env.BASE_URL.replace(/\/?$/, '/')
     text-decoration: none;
   }
   .demo-header a:hover { text-decoration: underline; }
-  #app { min-width: 0; overflow: auto; }
+  #app { flex: 1; overflow: auto; }
   #app :global(.app-shell) { height: 100%; }
 </style>

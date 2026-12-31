@@ -19,7 +19,7 @@ import InstalledReleaseNotesDialog from './components/InstalledReleaseNotesDialo
 import NotificationGuide from './components/NotificationGuide.vue'
 import SlidingSelection from './components/SlidingSelection.vue'
 import ServiceFilter from './components/ServiceFilter.vue'
-import appIcon from '../src-tauri/icons/128x128.png'
+import appIcon from '../src-tauri/icons/128x128.png?url'
 
 const UsagePanel = defineAsyncComponent(() => import('./components/UsagePanel.vue'))
 const QuotaPanel = defineAsyncComponent(() => import('./components/QuotaPanel.vue'))
