@@ -28,3 +28,10 @@ jobs:
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  homebrew:
+    needs: release
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    uses: sunpm/homebrew-tap/.github/workflows/update-cask.yml@c73e1ebb0f305bab888d76a11a356ce9bd1f8cb7
+    secrets:
+      HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}

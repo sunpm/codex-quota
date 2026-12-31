@@ -92,6 +92,9 @@ Mac 双架构构建前用 `rustup target add aarch64-apple-darwin x86_64-apple-d
 2. 三平台安装锁定依赖，下载同一份说明，注入公钥及说明路径，校验标签与源码版本一致后运行统一构建入口；安装产物上传为 workflow artifact。
 3. 共享流程的 `publish` action 根据预期平台和本项目输出的 `release-assets-<平台>.json` 检查三套产物、版本与签名附件，生成 `latest.json` 和 `SHA256SUMS.txt`；读取 `docs/release-notes.md` 并附上本次变更，生成 `dist/release-notes.md`。应用内更新清单只包含本次变更，不重复安装提示。
 4. 安装包、签名、完整清单和校验值上传 draft Release，全部成功后才公开。预发布不替换 latest。
+5. 正式版发布成功后，`homebrew` 任务调用 [Homebrew Tap](https://github.com/sunpm/homebrew-tap) 的共享工作流，从该版本的 Apple 芯片和 Intel DMG 更新 `codex-quota` 的版本号和 SHA256。手动打包和预发布不更新 Tap。
+
+仓库 Actions Secret `HOMEBREW_TAP_KEY` 存放 Tap 专用可写部署密钥的私钥。若只有 `homebrew` 任务失败，修复后在 Actions 中重跑失败的任务即可，无需重新发布。
 
 三平台构建从同一 artifact 嵌入版本说明，汇总步骤将同一内容写入 `latest.json`，并与通用安装提示组合为 Release 正文，避免安装后与更新前看到不同说明。
 

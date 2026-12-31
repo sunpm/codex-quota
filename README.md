@@ -67,6 +67,12 @@
 
 ## 下载与安装
 
+**macOS 13+ · Homebrew**
+
+```sh
+brew install --cask sunpm/tap/codex-quota
+```
+
 | 系统 | 下载最新正式版 |
 | --- | --- |
 | macOS 13+ | [Apple Silicon](https://github.com/sunpm/codex-quota/releases/latest/download/CodexQuota-macOS-AppleSilicon.dmg) · [Intel](https://github.com/sunpm/codex-quota/releases/latest/download/CodexQuota-macOS-Intel.dmg) |
